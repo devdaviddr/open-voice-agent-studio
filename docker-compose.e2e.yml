@@ -16,6 +16,8 @@ services:
       OVAS_DEFAULT_LLM_URL: http://stub-llm:8200/v1
       OVAS_DEFAULT_LLM_MODEL: stub
       OVAS_ALLOWED_ORIGINS: '["http://localhost:${E2E_WEB_PORT:-5173}"]'
+      OVAS_TOOL_ALLOWED_HOSTS: '["stub-llm"]'   # the stub doubles as the service tools call
+      OVAS_SECRET_KEY: e2e-secret-key
     depends_on:
       stub-llm: { condition: service_healthy }
 

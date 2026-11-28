@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { healthQuery, settingsQuery, useUpdateSettings } from '@/api/workspace'
 import { PageHeader } from '@/components/layout/app-shell'
 import { SpeakCard } from '@/components/speak-card'
+import { SecretsCard } from './secrets-card'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
@@ -212,6 +213,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
         <LlmCard isOwner={isOwner} />
+        <SecretsCard isOwner={isOwner} />
       </div>
     </>
   )

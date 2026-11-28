@@ -453,6 +453,42 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/secrets': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Secrets */
+    get: operations['list_secrets_v1_secrets_get']
+    put?: never
+    /** Create Secret */
+    post: operations['create_secret_v1_secrets_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/secrets/{name}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Replace Secret */
+    put: operations['replace_secret_v1_secrets__name__put']
+    post?: never
+    /** Delete Secret */
+    delete: operations['delete_secret_v1_secrets__name__delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/sessions': {
     parameters: {
       query?: never
@@ -553,6 +589,80 @@ export interface paths {
     put?: never
     /** Stt */
     post: operations['stt_v1_stt_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/tools': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Tools */
+    get: operations['list_tools_v1_tools_get']
+    put?: never
+    /** Create Tool */
+    post: operations['create_tool_v1_tools_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/tools/{tool_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read Tool */
+    get: operations['read_tool_v1_tools__tool_id__get']
+    put?: never
+    post?: never
+    /** Delete Tool */
+    delete: operations['delete_tool_v1_tools__tool_id__delete']
+    options?: never
+    head?: never
+    /** Update Tool */
+    patch: operations['update_tool_v1_tools__tool_id__patch']
+    trace?: never
+  }
+  '/v1/tools/{tool_id}/duplicate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Duplicate Tool */
+    post: operations['duplicate_tool_v1_tools__tool_id__duplicate_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/tools/{tool_id}/try': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Try Tool
+     * @description Run the tool for real with sample arguments (FR-3). Secrets are masked in the result.
+     */
+    post: operations['try_tool_v1_tools__tool_id__try_post']
     delete?: never
     options?: never
     head?: never
@@ -1422,6 +1532,19 @@ export interface components {
       /** Ok */
       ok: boolean
     }
+    /** MaskedRequest */
+    MaskedRequest: {
+      /** Body */
+      body: string | null
+      /** Headers */
+      headers: {
+        [key: string]: string
+      }
+      /** Method */
+      method: string
+      /** Url */
+      url: string
+    }
     /** Me */
     Me: {
       /** Display Name */
@@ -1484,6 +1607,21 @@ export interface components {
        * @default false
        */
       enabled: boolean
+    }
+    /** MockResponse */
+    MockResponse: {
+      /** Body */
+      body?: unknown
+      /**
+       * Enabled
+       * @default false
+       */
+      enabled: boolean
+      /**
+       * Status
+       * @default 200
+       */
+      status: number
     }
     /** NoteData */
     NoteData: {
@@ -1630,10 +1768,49 @@ export interface components {
        */
       workspace_id: string
     }
+    /** SampleResponse */
+    SampleResponse: {
+      /** Body */
+      body?: unknown
+      /** Status */
+      status: number
+    }
+    /** SecretCreate */
+    SecretCreate: {
+      /**
+       * Name
+       * @description UPPER_SNAKE_CASE
+       */
+      name: string
+      /** Value */
+      value: string
+    }
+    /** SecretOut */
+    SecretOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Last Used At */
+      last_used_at: string | null
+      /** Name */
+      name: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+    }
     /** SecretState */
     SecretState: {
       /** Set */
       set: boolean
+    }
+    /** SecretValue */
+    SecretValue: {
+      /** Value */
+      value: string
     }
     /** SessionDetail */
     SessionDetail: {
@@ -1949,6 +2126,72 @@ export interface components {
        */
       type: 'tool_call'
     }
+    /** ToolCreate */
+    ToolCreate: {
+      definition: components['schemas']['WebhookTool']
+      /** Template */
+      template?: string | null
+    }
+    /** ToolOut */
+    ToolOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      definition: components['schemas']['WebhookTool']
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Missing Secrets */
+      missing_secrets: string[]
+      sample: components['schemas']['SampleResponse'] | null
+      /** Template */
+      template: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+    }
+    /** ToolResult */
+    ToolResult: {
+      /** Body */
+      body?: unknown
+      /** Error */
+      error?: string | null
+      /**
+       * Headers
+       * @default {}
+       */
+      headers: {
+        [key: string]: string
+      }
+      /** Latency Ms */
+      latency_ms: number
+      /** Ok */
+      ok: boolean
+      request: components['schemas']['MaskedRequest']
+      /** Status */
+      status: number | string
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated: boolean
+    }
+    /** ToolUpdate */
+    ToolUpdate: {
+      /**
+       * Clear Sample
+       * @default false
+       */
+      clear_sample: boolean
+      definition?: components['schemas']['WebhookTool'] | null
+      sample?: components['schemas']['SampleResponse'] | null
+    }
     /** Transcript */
     Transcript: {
       /** Duration Ms */
@@ -1957,6 +2200,20 @@ export interface components {
       language: string
       /** Text */
       text: string
+    }
+    /** TryIn */
+    TryIn: {
+      /** Arguments */
+      arguments?: {
+        [key: string]: unknown
+      }
+      /**
+       * Variables
+       * @description Values for {{variable}}
+       */
+      variables?: {
+        [key: string]: unknown
+      }
     }
     /** TurnSettings */
     'TurnSettings-Input': {
@@ -2109,6 +2366,65 @@ export interface components {
        */
       voice_id: string
     }
+    /**
+     * WebhookTool
+     * @description What a builder defines. Templates use {{param}}, {{secrets.NAME}} and {{variable}}.
+     */
+    WebhookTool: {
+      /** Body */
+      body?: string | null
+      /**
+       * Confirm
+       * @default false
+       */
+      confirm: boolean
+      /**
+       * Description
+       * @description When to use it
+       * @default
+       */
+      description: string
+      /** Failure Message */
+      failure_message?: string | null
+      /** Headers */
+      headers?: {
+        [key: string]: string
+      }
+      /**
+       * Kind
+       * @default webhook
+       * @constant
+       */
+      kind: 'webhook'
+      /**
+       * Method
+       * @default GET
+       * @enum {string}
+       */
+      method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+      mock?: components['schemas']['MockResponse'] | null
+      /**
+       * Name
+       * @description snake_case, unique per workspace
+       */
+      name: string
+      /** Parameters */
+      parameters?: {
+        [key: string]: unknown
+      }
+      /**
+       * Timeout Ms
+       * @default 8000
+       */
+      timeout_ms: number
+      /**
+       * Url
+       * @default https://
+       */
+      url: string
+      /** Wait Message */
+      wait_message?: string | null
+    }
     /** WorkspaceSettings */
     WorkspaceSettings: {
       /** Name */
@@ -2208,11 +2524,13 @@ export type LlmConfigUpdate = components['schemas']['LlmConfigUpdate']
 export type LlmSettingsInput = components['schemas']['LlmSettings-Input']
 export type LlmSettingsOutput = components['schemas']['LlmSettings-Output']
 export type LlmTest = components['schemas']['LlmTest']
+export type MaskedRequest = components['schemas']['MaskedRequest']
 export type Me = components['schemas']['Me']
 export type MemoryOut = components['schemas']['MemoryOut']
 export type MemoryQuery = components['schemas']['MemoryQuery']
 export type MemorySettingsInput = components['schemas']['MemorySettings-Input']
 export type MemorySettingsOutput = components['schemas']['MemorySettings-Output']
+export type MockResponse = components['schemas']['MockResponse']
 export type NoteData = components['schemas']['NoteData']
 export type NoteNodeInput = components['schemas']['NoteNode-Input']
 export type NoteNodeOutput = components['schemas']['NoteNode-Output']
@@ -2227,7 +2545,11 @@ export type RouterData = components['schemas']['RouterData']
 export type RouterNodeInput = components['schemas']['RouterNode-Input']
 export type RouterNodeOutput = components['schemas']['RouterNode-Output']
 export type RuntimeSession = components['schemas']['RuntimeSession']
+export type SampleResponse = components['schemas']['SampleResponse']
+export type SecretCreate = components['schemas']['SecretCreate']
+export type SecretOut = components['schemas']['SecretOut']
 export type SecretState = components['schemas']['SecretState']
+export type SecretValue = components['schemas']['SecretValue']
 export type SessionDetail = components['schemas']['SessionDetail']
 export type SessionEnd = components['schemas']['SessionEnd']
 export type SessionNotRunnable = components['schemas']['SessionNotRunnable']
@@ -2248,7 +2570,12 @@ export type ToolCallDataInput = components['schemas']['ToolCallData-Input']
 export type ToolCallDataOutput = components['schemas']['ToolCallData-Output']
 export type ToolCallNodeInput = components['schemas']['ToolCallNode-Input']
 export type ToolCallNodeOutput = components['schemas']['ToolCallNode-Output']
+export type ToolCreate = components['schemas']['ToolCreate']
+export type ToolOut = components['schemas']['ToolOut']
+export type ToolResult = components['schemas']['ToolResult']
+export type ToolUpdate = components['schemas']['ToolUpdate']
 export type Transcript = components['schemas']['Transcript']
+export type TryIn = components['schemas']['TryIn']
 export type TurnSettingsInput = components['schemas']['TurnSettings-Input']
 export type TurnSettingsOutput = components['schemas']['TurnSettings-Output']
 export type Validation = components['schemas']['Validation']
@@ -2259,6 +2586,7 @@ export type Version = components['schemas']['Version']
 export type VersionSummary = components['schemas']['VersionSummary']
 export type VoiceSettingsInput = components['schemas']['VoiceSettings-Input']
 export type VoiceSettingsOutput = components['schemas']['VoiceSettings-Output']
+export type WebhookTool = components['schemas']['WebhookTool']
 export type WorkspaceSettings = components['schemas']['WorkspaceSettings']
 export type WorkspaceSettingsPatch = components['schemas']['WorkspaceSettingsPatch']
 export type WorkspaceToolRefInput = components['schemas']['WorkspaceToolRef-Input']
@@ -3382,6 +3710,140 @@ export interface operations {
       }
     }
   }
+  list_secrets_v1_secrets_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SecretOut'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  create_secret_v1_secrets_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SecretCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SecretOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  replace_secret_v1_secrets__name__put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        name: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SecretValue']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SecretOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  delete_secret_v1_secrets__name__delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        name: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   list_sessions_v1_sessions_get: {
     parameters: {
       query?: {
@@ -3702,6 +4164,243 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['Transcript']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_tools_v1_tools_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ToolOut'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  create_tool_v1_tools_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ToolCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ToolOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_tool_v1_tools__tool_id__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        tool_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ToolOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  delete_tool_v1_tools__tool_id__delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        tool_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  update_tool_v1_tools__tool_id__patch: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        tool_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ToolUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ToolOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  duplicate_tool_v1_tools__tool_id__duplicate_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        tool_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ToolOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  try_tool_v1_tools__tool_id__try_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        tool_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TryIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ToolResult']
         }
       }
       /** @description Validation Error */

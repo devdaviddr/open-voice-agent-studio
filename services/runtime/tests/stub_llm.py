@@ -96,6 +96,19 @@ def models() -> dict:
     return {"object": "list", "data": [{"id": MODEL, "object": "model"}]}
 
 
+@app.api_route("/echo", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+async def echo(request: Request) -> dict:
+    """A stand-in service for tool tests: returns what it received (end-to-end suite)."""
+    body = (await request.body()).decode() or None
+    return {
+        "method": request.method,
+        "query": dict(request.query_params),
+        "authorization": request.headers.get("authorization"),
+        "body": body,
+        "slots": [{"start": "2026-12-01T14:00"}],
+    }
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}

@@ -9,6 +9,7 @@ import {
 import { agentQuery, agentsQuery, draftQuery } from '@/api/agents'
 import { meQuery } from '@/api/auth'
 import { knowledgeQuery } from '@/api/knowledge'
+import { toolQuery, toolsQuery } from '@/api/tools'
 import { llmQuery } from '@/api/llm'
 import { sessionQuery, sessionsQuery } from '@/api/sessions'
 import { AppShell } from '@/components/layout/app-shell'
@@ -16,6 +17,8 @@ import { AuthPage } from './routes/auth-page'
 import { BuilderPage } from './builder/builder-page'
 import { AgentsPage } from './routes/agents-page'
 import { KnowledgePage } from './routes/knowledge-page'
+import { ToolEditorPage } from './routes/tool-editor'
+import { ToolsPage } from './routes/tools-page'
 import { PlaygroundPage, ServicesPage, SettingsPage } from './routes/pages'
 import { SessionDetailPage, SessionsPage } from './routes/sessions-page'
 
@@ -123,6 +126,20 @@ const knowledgeRoute = createRoute({
   loader: ({ context }) => context.queryClient.ensureQueryData(knowledgeQuery),
   component: KnowledgePage,
 })
+const toolsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/tools',
+  loader: ({ context }) => context.queryClient.ensureQueryData(toolsQuery),
+  component: ToolsPage,
+})
+const toolRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/tools/$toolId',
+  loader: ({ context, params }) => context.queryClient.ensureQueryData(toolQuery(params.toolId)),
+  component: function Tool() {
+    return <ToolEditorPage toolId={toolRoute.useParams().toolId} />
+  },
+})
 const playgroundRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/playground/tts',
@@ -150,6 +167,8 @@ const routeTree = rootRoute.addChildren([
       sessionsRoute,
       sessionRoute,
       knowledgeRoute,
+      toolsRoute,
+      toolRoute,
       playgroundRoute,
       servicesRoute,
       settingsRoute,
