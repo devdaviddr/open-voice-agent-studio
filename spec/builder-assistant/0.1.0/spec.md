@@ -149,10 +149,10 @@ Op =
 
 ## 9. Open questions
 
-- **OQ-1.** Should accepted proposals be attributed in the version history (for example "via
-  assistant")? Proposed: yes, as a note on the draft revision. Owner: devdaviddr.
-- **OQ-2.** Default for "you decide": the assistant's choice, or the receptionist template's
-  pattern? Proposed: the assistant's choice, stated in the plan. Owner: devdaviddr.
+None. Resolved 2026-11-29 by the maintainer:
+- **OQ-1.** Accepted proposals are attributed: the draft revision records "via assistant" and the
+  proposal summary.
+- **OQ-2.** "You decide" means the assistant chooses and states its choice in the plan.
 
 ## Changelog
 

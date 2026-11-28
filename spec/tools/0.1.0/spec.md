@@ -190,9 +190,9 @@ POST /v1/tools/{id}/try { arguments } → { request: MaskedRequest, status, head
 
 ## 9. Open questions
 
-- **OQ-1.** Confirm the first gallery list (plan DD-6). Owner: devdaviddr.
-- **OQ-2.** Should mock also apply when a published version is tested in the console? Proposed: yes,
-  mock is a console switch per tool, whatever the target. Owner: devdaviddr.
+None. Resolved 2026-11-29 by the maintainer:
+- **OQ-1.** The first gallery is the plan DD-6 list as proposed.
+- **OQ-2.** Mock applies to every console session, whatever the target (draft or version).
 
 ## Changelog
 
