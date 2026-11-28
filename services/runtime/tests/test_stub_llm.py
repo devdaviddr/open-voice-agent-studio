@@ -86,3 +86,15 @@ async def test_calls_a_workspace_tool_then_answers_from_it(llm):
         [c.text or "" async for c in llm.stream(after, model=None, temperature=0, tools=tools)]
     )
     assert reply.startswith("From the tool: ") and "14:00" in reply
+
+
+async def test_drives_the_builder_assistant_loop(llm):
+    from ovas_core.templates import receptionist
+    from ovas_runtime.assistant import run_turn
+
+    from .test_assistant import ctx
+
+    result = await run_turn(llm, ctx(receptionist()), "Please also collect their email")
+    assert result.proposal and result.proposal["issues"] == []
+    step = await run_turn(llm, ctx(receptionist()), "Add a step called Billing")
+    assert step.proposal and "Added Agent step 'Billing'" in step.proposal["summary"]

@@ -14,6 +14,7 @@ from ovas_core.tokens import verify_session
 from ovas_core.tools import WebhookTool
 from ovas_runtime import __version__
 from ovas_runtime.api_client import ApiClient
+from ovas_runtime.assistant import run_turn
 from ovas_runtime.config import get_settings
 from ovas_runtime.llm import OpenAICompatibleLlm
 
@@ -148,3 +149,52 @@ async def stream(ws: WebSocket, session_id: str, token: str = "") -> None:
         await api.aclose()
         with contextlib.suppress(RuntimeError):  # already closed by the client
             await ws.close()
+
+
+@app.websocket("/v1/assistant/{thread_id}/stream")
+async def assistant_stream(ws: WebSocket, thread_id: str, token: str = "") -> None:
+    """The builder assistant (spec/builder-assistant, ADR-0021): one turn per user message."""
+    if verify_session(token, get_settings().internal_key) != f"assistant:{thread_id}":
+        await ws.close(code=4401, reason="Invalid or expired assistant token")
+        return
+    api = ApiClient()
+    await ws.accept()
+    try:
+        while True:
+            message = json.loads(await ws.receive_text())
+            text = str(message.get("text", "")).strip()
+            if message.get("type") != "user_message" or not text:
+                continue
+            await ws.send_json({"type": "thinking"})
+            try:
+                ctx = await api.assistant_context(thread_id)  # fresh: sees manual edits (FR-6)
+                result = await run_turn(make_llm(ctx["llm"]), ctx, text)
+            except Exception as e:  # model or network failure: say so, keep the panel usable
+                log.exception("assistant turn failed in %s", thread_id)
+                await ws.send_json(
+                    {
+                        "type": "error",
+                        "message": f"The assistant could not answer: {type(e).__name__}",
+                    }
+                )
+                continue
+            proposal_id = None
+            if result.proposal:
+                proposal_id = await api.assistant_proposal(thread_id, result.proposal)
+            reply = {
+                "role": "assistant",
+                "text": result.message,
+                "quick_replies": result.quick_replies,
+                "plan": result.plan,
+                "proposal_id": proposal_id,
+            }
+            await api.assistant_messages(
+                thread_id, [{"role": "user", "text": text}, reply], state=result.state
+            )
+            await ws.send_json({"type": "message", **reply})
+            if result.proposal:
+                await ws.send_json({"type": "proposal", "id": proposal_id, **result.proposal})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        await api.aclose()
