@@ -18,6 +18,7 @@ import type { FlowEdge, FlowNode, NodeKind } from './convert'
 import { KINDS } from './flow-components'
 import { useShallow } from 'zustand/react/shallow'
 import { MemoriesSheet } from './memories'
+import { ToolNodeInspector } from './tool-node-inspector'
 import { StepTools, ToolsSection } from './tools-section'
 import { useBuilder } from './store'
 
@@ -495,6 +496,7 @@ function NodeInspector({ node }: { node: FlowNode }) {
           </Field>
         </>
       )}
+      {node.type === 'tool_call' && <ToolNodeInspector node={node} set={set} />}
       {node.type === 'extract' && (
         <>
           <Field label="Instructions" htmlFor="extract-instr" hint="How to ask for missing details.">

@@ -6,6 +6,8 @@ from collections.abc import Iterable
 from typing import Literal
 
 import celpy
+from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
+from jsonpath_ng.parser import parse as jsonpath
 from pydantic import BaseModel
 
 from ovas_core.spec import (
@@ -18,11 +20,12 @@ from ovas_core.spec import (
     NoteNode,
     RouterNode,
     StartNode,
+    ToolCallNode,
 )
 
 TEMPLATE_VAR = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
-# Node types the MVP engine can run (spec/mvp FR-6); tool_call and handoff arrive in M3.
-SUPPORTED = {"start", "agent_step", "extract", "router", "end", "note"}
+# Node types the engine can run; handoff arrives later in M3.
+SUPPORTED = {"start", "agent_step", "extract", "router", "tool_call", "end", "note"}
 _cel = celpy.Environment()
 
 
@@ -156,6 +159,8 @@ def validate(
                     node_id=node.id,
                 )
             )
+        if isinstance(node, ToolCallNode):
+            issues += _tool_node_issues(node, edges)
         if isinstance(node, RouterNode) and any(e.condition is None for e in edges):
             issues.append(
                 Issue(
@@ -195,6 +200,13 @@ def validate(
             for t in (n.data.tools or [])
             if t.kind == "workspace"
         ]
+        tool_refs += [
+            (n.id, n.data.tool.tool_id)
+            for n in spec.graph.nodes
+            if isinstance(n, ToolCallNode)
+            and n.data.tool.kind == "workspace"
+            and n.data.tool.tool_id
+        ]
         for node_id, tool_id in tool_refs:
             if tool_id not in known_tools:
                 issues.append(
@@ -204,6 +216,44 @@ def validate(
                         node_id=node_id,
                     )
                 )
+    return issues
+
+
+def _tool_node_issues(node: ToolCallNode, edges: list) -> list[Issue]:
+    """Tool call nodes (spec/tools FR-7)."""
+    issues: list[Issue] = []
+    if node.data.tool.kind != "workspace":
+        issues.append(
+            Issue(code="tool_call_builtin", message="Choose one of your tools.", node_id=node.id)
+        )
+    elif not node.data.tool.tool_id:
+        issues.append(Issue(code="tool_call_no_tool", message="Choose a tool.", node_id=node.id))
+    for arg, expr in node.data.args.items():
+        if err := cel_error(expr):
+            issues.append(
+                Issue(
+                    code="bad_cel",
+                    message=f"Argument '{arg}' does not parse: {err}",
+                    node_id=node.id,
+                )
+            )
+    for name, path in node.data.result_map.items():
+        try:
+            jsonpath(path)
+        except (JsonPathParserError, JsonPathLexerError) as e:
+            issues.append(
+                Issue(code="bad_jsonpath", message=f"'{path}' for {name}: {e}", node_id=node.id)
+            )
+    if edges and not any(
+        e.condition is None or isinstance(e.condition, ElseCondition) for e in edges
+    ):
+        issues.append(
+            Issue(
+                code="tool_call_no_fallback",
+                message="Add an 'else' edge so the flow continues when the call fails.",
+                node_id=node.id,
+            )
+        )
     return issues
 
 
@@ -250,6 +300,16 @@ def _variable_issues(spec: AgentSpec) -> list[Issue]:
                     )
         elif isinstance(node, EndNode):
             check(node.data.message, node.id)
+        elif isinstance(node, ToolCallNode):
+            for name in node.data.result_map:
+                if name not in declared:
+                    issues.append(
+                        Issue(
+                            code="undeclared_variable",
+                            message=f"'{name}' is not a declared variable.",
+                            node_id=node.id,
+                        )
+                    )
         elif isinstance(node, ExtractNode):
             check(node.data.instructions, node.id)
             if not node.data.outputs:

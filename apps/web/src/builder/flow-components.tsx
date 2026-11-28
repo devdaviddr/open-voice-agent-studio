@@ -17,9 +17,12 @@ import {
   Play,
   Sparkles,
   StickyNote,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
+import { toolsQuery } from '@/api/tools'
 import type { FlowEdge, FlowNode, NodeKind } from './convert'
 import { useShallow } from 'zustand/react/shallow'
 import { useBuilder } from './store'
@@ -110,6 +113,12 @@ export const KINDS: Record<NodeKind, { name: string; icon: LucideIcon; tint: str
     tint: 'bg-rose-500/15 text-rose-700 dark:text-rose-400',
     hint: 'Say goodbye and tag the outcome',
   },
+  tool_call: {
+    name: 'Tool call',
+    icon: Wrench,
+    tint: 'bg-orange-500/15 text-orange-700 dark:text-orange-400',
+    hint: 'Call one of your tools at this point',
+  },
   note: {
     name: 'Note',
     icon: StickyNote,
@@ -147,6 +156,11 @@ function summary(node: FlowNode): { title: string; body?: string; chips?: string
       return { title: node.data.label, body: node.data.instructions || undefined, chips: node.data.outputs }
     case 'router':
       return { title: node.data.label }
+    case 'tool_call':
+      return {
+        title: node.data.label,
+        chips: Object.keys(node.data.result_map).map((v) => `→ ${v}`),
+      }
     case 'end':
       return {
         title: node.data.label,
@@ -206,6 +220,9 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
       <div className="space-y-1.5 px-3 pt-1.5 pb-3">
         <div className="text-sm font-medium">{s.title}</div>
         {s.body && <div className="text-muted-foreground line-clamp-2 text-xs">{s.body}</div>}
+        {type === 'tool_call' && (
+          <ToolCallBody toolId={(node.data as { tool: { tool_id?: string } }).tool.tool_id} />
+        )}
         <Chips items={s.chips} mono />
       </div>
       {issues.length > 0 && (
@@ -227,6 +244,17 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
     </div>
   )
 })
+
+/** "calls find_slots" on a Tool call node, from the workspace tools. */
+function ToolCallBody({ toolId }: { toolId?: string }) {
+  const { data: tools = [] } = useQuery(toolsQuery)
+  const name = tools.find((t) => t.id === toolId)?.definition.name
+  return (
+    <div className="text-muted-foreground font-mono text-xs">
+      {name ? `calls ${name}` : toolId ? 'tool deleted' : 'no tool chosen'}
+    </div>
+  )
+}
 
 export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEdge>) {
   const [path, x, y] = getSmoothStepPath({ ...props, borderRadius: 14 })

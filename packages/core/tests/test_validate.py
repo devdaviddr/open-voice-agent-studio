@@ -92,3 +92,50 @@ def test_deleted_tool_is_flagged():  # tools AC-11
     assert "missing_tool" in [i.code for i in validate(spec, tool_ids=[])]
     assert "missing_tool" not in [i.code for i in validate(spec, tool_ids=["gone"])]
     assert "missing_tool" not in [i.code for i in validate(spec)]  # not checked without ids
+
+
+def test_tool_call_node_rules():  # tools AC-6
+    from ovas_core.spec import AgentSpec, blank_spec
+    from ovas_core.validate import validate
+
+    spec = blank_spec().model_dump(mode="json")
+    spec["graph"]["nodes"].append(
+        {
+            "id": "t",
+            "type": "tool_call",
+            "position": {"x": 0, "y": 0},
+            "data": {
+                "label": "T",
+                "tool": {"kind": "builtin", "name": "end_session"},
+                "args": {"day": "caller.day +"},
+                "result_map": {"nope": "$..[", "x": "$.a"},
+            },
+        }
+    )
+    spec["graph"]["edges"] += [
+        {
+            "id": "a",
+            "source": "main",
+            "target": "t",
+            "order": 5,
+            "condition": {"kind": "cel", "expr": "true"},
+        },
+        {
+            "id": "b",
+            "source": "t",
+            "target": "end",
+            "order": 1,
+            "condition": {"kind": "cel", "expr": "tool.ok"},
+        },
+    ]
+    codes = [
+        i.code for i in validate(AgentSpec.model_validate(spec), tool_ids=[]) if i.node_id == "t"
+    ]
+    assert {
+        "tool_call_builtin",
+        "bad_cel",
+        "bad_jsonpath",
+        "undeclared_variable",
+        "tool_call_no_fallback",
+    } <= set(codes)
+    assert "unsupported_node" not in codes

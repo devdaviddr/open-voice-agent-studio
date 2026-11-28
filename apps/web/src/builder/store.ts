@@ -74,6 +74,7 @@ export const DEFAULT_DATA: { [K in NodeKind]: Extract<FlowNode, { type: K }>['da
   },
   extract: { label: 'Extract details', instructions: '', outputs: [] },
   router: { label: 'Router' },
+  tool_call: { label: 'Call a tool', tool: { kind: 'workspace', tool_id: '' }, args: {}, result_map: {} },
   end: { label: 'End', message: null, outcome: 'completed' },
   note: { text: 'Note' },
 } as never

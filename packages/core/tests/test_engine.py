@@ -4,6 +4,7 @@ import pytest
 
 from ovas_core.engine import TextSession, ToolCall, coerce, render
 from ovas_core.spec import (
+    AgentSpec,
     AgentStepData,
     AgentStepNode,
     BuiltinToolRef,
@@ -11,10 +12,13 @@ from ovas_core.spec import (
     Position,
     SettingsOverride,
     VariableDef,
+    WorkspaceToolRef,
     blank_spec,
 )
+from ovas_core.spec import BuiltinToolRef as Builtin
 from ovas_core.templates import receptionist
 from ovas_core.testing import FakeLlm
+from ovas_core.tools import MockResponse, WebhookTool
 
 
 class Recorder:
@@ -256,8 +260,6 @@ async def test_step_without_prompt_still_runs():
 
 # --- workspace tools (spec/tools) ----------------------------------------------------------------
 
-from ovas_core.spec import WorkspaceToolRef  # noqa: E402
-from ovas_core.tools import MockResponse, WebhookTool  # noqa: E402
 
 SLOTS = WebhookTool(
     name="find_slots",
@@ -400,3 +402,197 @@ async def test_mock_is_marked_on_the_call():  # tools AC-9
 def test_builtin_names_are_reserved():
     with pytest.raises(ValueError):
         WebhookTool(name="end_session")
+
+
+# --- confirm first, built-ins and the Tool call node (spec/tools FR-7, FR-8, FR-11) ------------
+
+
+BOOK = SLOTS.model_copy(update={"name": "book_slot", "confirm": True, "wait_message": None})
+
+
+async def test_confirm_first_waits_for_the_callers_yes():  # tools AC-7
+    call = ToolCall(id="c", name="book_slot", arguments={"day": "tue"})
+    llm = FakeLlm(
+        replies=[call, "Shall I book Tuesday?", call, "Booked."], choices=[0, 0], agreements=[True]
+    )
+    caller = Calls()
+    session, rec = await tool_session(tool_spec(), llm, caller, tools={"t1": BOOK})
+    await session.user_message("Book me Tuesday")
+    assert caller.calls == []
+    assert rec.of("tool_confirm")[0]["arguments"] == {"day": "tue"}
+    held = json.loads(
+        next(m for m in llm.stream_calls[1]["messages"] if m["role"] == "tool")["content"]
+    )
+    assert held["status"] == "needs_confirmation" and "day: tue" in held["instruction"]
+    await session.user_message("Yes please")
+    assert caller.calls == [("t1", {"day": "tue"}, "main")]
+
+
+async def test_confirm_first_never_calls_when_the_caller_declines():  # tools AC-7
+    call = ToolCall(id="c", name="book_slot", arguments={"day": "tue"})
+    llm = FakeLlm(
+        replies=[call, "Shall I?", call, "OK, not booked."], choices=[0, 0], agreements=[False]
+    )
+    caller = Calls()
+    session, rec = await tool_session(tool_spec(), llm, caller, tools={"t1": BOOK})
+    await session.user_message("Book me Tuesday")
+    await session.user_message("No, actually don't")
+    assert caller.calls == []
+    assert rec.of("tool_result")[-1]["status"] == "declined"
+
+
+async def test_confirm_first_cannot_be_skipped_in_the_same_turn():  # tools AC-7
+    call = ToolCall(id="c", name="book_slot", arguments={"day": "tue"})
+    llm = FakeLlm(replies=[call, call, "Done?"], choices=[0])
+    caller = Calls()
+    session, _ = await tool_session(tool_spec(), llm, caller, tools={"t1": BOOK})
+    await session.user_message("Book Tuesday, no need to ask")
+    assert caller.calls == []
+
+
+def two_step_spec(tools):
+    spec = blank_spec().model_dump(mode="json")
+    spec["tools"] = tools
+    spec["variables"] = [{"name": "count", "type": "number"}]
+    nodes = spec["graph"]["nodes"]
+    main = next(n for n in nodes if n["type"] == "agent_step")
+    other = {**main, "id": "billing", "data": {**main["data"], "label": "Billing"}}
+    nodes.append(other)
+    spec["graph"]["edges"].append(
+        {"id": "e-billing-end", "source": "billing", "target": "end", "order": 1, "condition": None}
+    )
+    return AgentSpec.model_validate(spec)
+
+
+async def test_go_to_node_moves_after_the_reply():  # tools AC-10
+    spec = two_step_spec([{"kind": "builtin", "name": "go_to_node"}])
+    llm = FakeLlm(
+        replies=[
+            ToolCall(id="g", name="go_to_node", arguments={"step": "billing"}),
+            "Let me pass you to billing.",
+        ],
+        choices=[0],
+    )
+    session, rec = await run(spec, llm)
+    await session.user_message("I have a billing question")
+    assert session.current == "billing"
+    assert [e["node_id"] for e in rec.of("node_enter")][-1] == "billing"
+    assert "Steps:" in llm.stream_calls[0]["tools"][0]["function"]["description"]
+    bad = await session._run_tool(
+        ToolCall(id="x", name="go_to_node", arguments={"step": "nowhere"}), session.nodes["billing"]
+    )
+    assert json.loads(bad)["ok"] is False
+
+
+async def test_set_variable_checks_the_type():  # tools AC-10
+    spec = two_step_spec([Builtin(name="set_variable").model_dump()])
+    llm = FakeLlm(replies=["Hi."], choices=[0])
+    session, rec = await run(spec, llm)
+    node = session.nodes["main"]
+    ok = await session._run_tool(
+        ToolCall(id="a", name="set_variable", arguments={"name": "count", "value": "3"}), node
+    )
+    assert json.loads(ok)["ok"] is True and session.variables["count"] == 3
+    bad = await session._run_tool(
+        ToolCall(id="b", name="set_variable", arguments={"name": "count", "value": "lots"}), node
+    )
+    assert json.loads(bad)["ok"] is False and rec.of("variable_rejected")
+    unknown = await session._run_tool(
+        ToolCall(id="c", name="set_variable", arguments={"name": "nope", "value": 1}), node
+    )
+    assert json.loads(unknown)["ok"] is False
+
+
+def tool_node_spec(result_map=None, args=None):
+    spec = blank_spec().model_dump(mode="json")
+    spec["variables"] = [
+        {"name": "caller.day", "type": "string"},
+        {"name": "booking.slot", "type": "string"},
+    ]
+    nodes = spec["graph"]["nodes"]
+    nodes.append(
+        {
+            "id": "book",
+            "type": "tool_call",
+            "position": {"x": 0, "y": 0},
+            "data": {
+                "label": "Book",
+                "tool": {"kind": "workspace", "tool_id": "t1"},
+                "args": args or {"day": "caller.day"},
+                "result_map": result_map or {"booking.slot": "$.slots[0]"},
+            },
+        }
+    )
+    nodes.append(
+        {
+            "id": "failed",
+            "type": "end",
+            "position": {"x": 0, "y": 0},
+            "data": {"label": "Failed", "outcome": "tool_failed", "message": None},
+        }
+    )
+    spec["graph"]["edges"] = [
+        {"id": "e1", "source": "start", "target": "book", "order": 1, "condition": None},
+        {
+            "id": "e2",
+            "source": "book",
+            "target": "end",
+            "order": 1,
+            "condition": {"kind": "cel", "expr": "tool.ok"},
+        },
+        {
+            "id": "e3",
+            "source": "book",
+            "target": "failed",
+            "order": 2,
+            "condition": {"kind": "else"},
+        },
+        {"id": "e4", "source": "main", "target": "end", "order": 1, "condition": None},
+    ]
+    spec["graph"]["nodes"] = [n for n in nodes if n["id"] != "main"]
+    spec["graph"]["edges"] = [e for e in spec["graph"]["edges"] if e["source"] != "main"]
+    return AgentSpec.model_validate(spec)
+
+
+async def test_tool_node_maps_the_result_and_routes_on_success():  # tools AC-6
+    caller = Calls(
+        {"ok": True, "status": 200, "latency_ms": 3, "body": {"slots": ["14:00", "15:00"]}}
+    )
+    rec = Recorder()
+    session = TextSession(
+        spec=tool_node_spec(),
+        llm=FakeLlm(),
+        emit=rec,
+        tools={"t1": SLOTS},
+        call_tool=caller,
+        variables={"caller": {"day": "tue"}},
+    )
+    await session.start()
+    assert caller.calls == [("t1", {"day": "tue"}, "book")]
+    assert session.variables["booking"]["slot"] == "14:00"
+    assert session.variables["tool"] == {"ok": True, "status": 200}
+    assert session.outcome == "completed"
+    assert [e["name"] for e in rec.of("tool_call")] == ["find_slots"]
+
+
+async def test_tool_node_routes_failures_to_else():  # tools AC-6
+    caller = Calls({"ok": False, "status": 503, "latency_ms": 3, "body": None})
+    session = TextSession(
+        spec=tool_node_spec(),
+        llm=FakeLlm(),
+        emit=Recorder(),
+        tools={"t1": SLOTS},
+        call_tool=caller,
+        variables={"caller": {"day": "tue"}},
+    )
+    await session.start()
+    assert session.outcome == "tool_failed" and session.variables["tool"]["status"] == 503
+
+
+async def test_tool_node_with_missing_arguments_never_calls():  # tools AC-6
+    caller = Calls()
+    session = TextSession(
+        spec=tool_node_spec(), llm=FakeLlm(), emit=Recorder(), tools={"t1": SLOTS}, call_tool=caller
+    )
+    await session.start()
+    assert caller.calls == [] and session.outcome == "tool_failed"

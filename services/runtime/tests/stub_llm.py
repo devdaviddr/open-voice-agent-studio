@@ -101,6 +101,12 @@ def json_reply(messages: list[dict[str, Any]], schema: dict[str, Any]) -> dict[s
     if "choice" in props:
         said = _last(messages, "user").lower()
         return {"choice": 1 if re.search(r"\b(bye|goodbye)\b", said) else 0}
+    if "agreed" in props:  # confirm first: the caller's latest reply
+        said = re.findall(r"Caller: (.*)", _last(messages, "user"))
+        last = (said[-1] if said else "").lower()
+        return {
+            "agreed": bool(re.search(r"\b(yes|yeah|yep|sure|correct|go ahead|please do)\b", last))
+        }
     if "facts" in props:
         return {"facts": facts_in(_all_text(messages))}
     if "summary" in props:
