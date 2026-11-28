@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signInAsOwner } from './helpers.ts'
+import { newAgent, saved, say, signInAsOwner } from './helpers.ts'
 
 // spec/tools AC-1, AC-2, AC-3: a secret, a tool built in the form, Try it with the secret masked.
 test('store a secret, build a tool and try it', async ({ page }) => {
@@ -39,4 +39,52 @@ test('store a secret, build a tool and try it', async ({ page }) => {
   const row = page.getByRole('row', { name: /find_slots/ })
   await expect(row.getByText('tried')).toBeVisible()
   await expect(row.getByText('GET stub-llm:8200')).toBeVisible()
+})
+
+// spec/tools AC-5, AC-9, AC-12: the agent calls an attached tool in the console, then the mock.
+test('the agent calls an attached tool, live and then mocked', async ({ page }) => {
+  await signInAsOwner(page)
+  await page.goto('/tools')
+  await page.getByRole('button', { name: 'New tool' }).click()
+  await expect(page).toHaveURL(/\/tools\/[0-9a-f-]+$/)
+  const toolUrl = page.url()
+  await page.getByLabel('Name', { exact: true }).fill('agent_slots')
+  await page.getByLabel('When to use it').fill('Find free slots for a caller.')
+  await page.getByRole('button', { name: 'Add parameter' }).click()
+  await page.getByLabel('Parameter name').fill('email')
+  await page.getByLabel('URL').fill('http://stub-llm:8200/echo?email={{email}}')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+
+  await page.goto('/agents')
+  await newAgent(page, 'Tool agent', 'Blank')
+  await page.getByRole('checkbox', { name: /agent_slots/ }).click()
+  await saved(page)
+
+  const panel = page.getByRole('complementary', { name: 'Test console' })
+  const talk = async () => {
+    await page.getByRole('button', { name: 'Test' }).click()
+    await panel.getByRole('button', { name: 'Start session' }).click()
+    await say(page, 'Any slots for ana@example.com?')
+    await expect(panel.getByText(/^From the tool:/)).toBeVisible()
+    await expect(panel.getByText('agent_slots', { exact: true })).toBeVisible()
+    await expect(panel.getByText(/^200 · \d+ ms$/)).toBeVisible()
+  }
+  await talk()
+  await expect(panel.getByText(/ana@example.com/).first()).toBeVisible()
+  await expect(panel.getByText('mock', { exact: true })).toHaveCount(0)
+  await panel.getByRole('button', { name: 'End session' }).click()
+  const editorPath = new URL(toolUrl).pathname
+  const agentPath = new URL(page.url()).pathname
+
+  // Turn the mock on: the next console session never reaches the service.
+  await page.goto(editorPath)
+  await page.getByRole('switch', { name: 'Use the mock in console tests' }).click()
+  await page.getByLabel('Body (JSON)').fill('{"slots": ["mocked-slot"]}')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await page.goto(agentPath)
+  await talk()
+  await expect(panel.getByText('mock', { exact: true })).toBeVisible()
+  await expect(panel.getByText(/^From the tool:.*mocked-slot/)).toBeVisible()
 })

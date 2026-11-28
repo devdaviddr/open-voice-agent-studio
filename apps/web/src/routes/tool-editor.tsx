@@ -407,11 +407,93 @@ function ToolForm({ tool }: { tool: ToolOut }) {
               </div>
             </CardContent>
           </Card>
+
+          <MockCard mock={def.mock ?? null} sample={tool.sample ?? null} onChange={(mock) => set({ mock })} />
         </div>
 
         <TryPanel toolId={toolId} rows={rows} dirty={dirty} hasSample={!!tool.sample} />
       </div>
     </>
+  )
+}
+
+/** A canned response used instead of the real call in console tests (spec/tools FR-10). */
+function MockCard({
+  mock,
+  sample,
+  onChange,
+}: {
+  mock: WebhookTool['mock']
+  sample: ToolOut['sample']
+  onChange: (mock: WebhookTool['mock']) => void
+}) {
+  const current = mock ?? { enabled: false, status: 200, body: null }
+  const [text, setText] = useState(() => JSON.stringify(current.body ?? {}, null, 2))
+  const [error, setError] = useState<string | null>(null)
+  const setBody = (value: string) => {
+    setText(value)
+    try {
+      onChange({ ...current, body: JSON.parse(value) })
+      setError(null)
+    } catch {
+      setError('Not valid JSON yet.')
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Mock response</CardTitle>
+        <CardDescription>
+          While on, console tests get this response and the service is never called. Real callers are not
+          affected.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="tool-mock">Use the mock in console tests</Label>
+          <Switch
+            id="tool-mock"
+            checked={current.enabled}
+            onCheckedChange={(enabled) => onChange({ ...current, enabled })}
+          />
+        </div>
+        <Field label="Status" htmlFor="tool-mock-status">
+          <Input
+            id="tool-mock-status"
+            type="number"
+            min={100}
+            max={599}
+            className="w-24"
+            value={current.status}
+            onChange={(e) => onChange({ ...current, status: Number(e.target.value) || 200 })}
+          />
+        </Field>
+        <Field label="Body (JSON)" htmlFor="tool-mock-body" hint={error ?? undefined}>
+          <Textarea
+            id="tool-mock-body"
+            rows={6}
+            className="font-mono text-xs"
+            value={text}
+            aria-invalid={!!error}
+            onChange={(e) => setBody(e.target.value)}
+          />
+        </Field>
+        {sample && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            onClick={() => {
+              setText(JSON.stringify(sample.body ?? {}, null, 2))
+              setError(null)
+              onChange({ ...current, status: sample.status, body: sample.body })
+            }}
+          >
+            Use the kept sample
+          </Button>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 

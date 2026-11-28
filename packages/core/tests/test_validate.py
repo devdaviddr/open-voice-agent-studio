@@ -81,3 +81,14 @@ def test_deleted_knowledge_source_flagged():
     spec.knowledge = [KnowledgeRef(source_id="gone")]
     assert "missing_knowledge" in codes(spec, knowledge_ids=["other"])
     assert "missing_knowledge" not in codes(spec, knowledge_ids=["gone"])
+
+
+def test_deleted_tool_is_flagged():  # tools AC-11
+    from ovas_core.spec import WorkspaceToolRef, blank_spec
+    from ovas_core.validate import validate
+
+    spec = blank_spec()
+    spec.tools = [WorkspaceToolRef(tool_id="gone")]
+    assert "missing_tool" in [i.code for i in validate(spec, tool_ids=[])]
+    assert "missing_tool" not in [i.code for i in validate(spec, tool_ids=["gone"])]
+    assert "missing_tool" not in [i.code for i in validate(spec)]  # not checked without ids

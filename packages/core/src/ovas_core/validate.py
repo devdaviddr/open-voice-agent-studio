@@ -47,7 +47,11 @@ def cel_error(expr: str) -> str | None:
     return None
 
 
-def validate(spec: AgentSpec, knowledge_ids: Iterable[str] | None = None) -> list[Issue]:
+def validate(
+    spec: AgentSpec,
+    knowledge_ids: Iterable[str] | None = None,
+    tool_ids: Iterable[str] | None = None,
+) -> list[Issue]:
     issues: list[Issue] = []
     nodes = {n.id: n for n in spec.graph.nodes}
     flow_nodes = {i: n for i, n in nodes.items() if not isinstance(n, NoteNode)}
@@ -178,6 +182,25 @@ def validate(spec: AgentSpec, knowledge_ids: Iterable[str] | None = None) -> lis
                     Issue(
                         code="missing_knowledge",
                         message="A knowledge source this agent uses has been deleted.",
+                        node_id=node_id,
+                    )
+                )
+    if tool_ids is not None:
+        known_tools = set(tool_ids)
+        tool_refs = [(None, t.tool_id) for t in spec.tools if t.kind == "workspace"]
+        tool_refs += [
+            (n.id, t.tool_id)
+            for n in spec.graph.nodes
+            if isinstance(n, AgentStepNode)
+            for t in (n.data.tools or [])
+            if t.kind == "workspace"
+        ]
+        for node_id, tool_id in tool_refs:
+            if tool_id not in known_tools:
+                issues.append(
+                    Issue(
+                        code="missing_tool",
+                        message="A tool this agent uses has been deleted.",
                         node_id=node_id,
                     )
                 )

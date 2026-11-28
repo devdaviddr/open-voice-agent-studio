@@ -16,6 +16,9 @@ from ovas_api.knowledge.service import Hit, search
 from ovas_api.memory.service import recall, wants_memory
 from ovas_api.models import Session, SessionEvent
 from ovas_api.routes.llm import ResolvedLlm, resolve_llm
+from ovas_api.tools import secrets as secret_store
+from ovas_api.tools.executor import MaskedRequest, ToolResult, execute
+from ovas_core.tools import WebhookTool, argument_errors, secret_names
 
 
 def require_internal_key(x_internal_key: Annotated[str | None, Header()] = None) -> None:
@@ -37,6 +40,7 @@ class RuntimeSession(BaseModel):
     end_user_id: str | None
     ended: bool
     llm: ResolvedLlm
+    tools: dict[str, dict[str, Any]] = {}
 
 
 class EventIn(BaseModel):
@@ -69,6 +73,7 @@ async def runtime_session(session_id: uuid.UUID, db: Db) -> RuntimeSession:
         end_user_id=s.end_user_id,
         ended=s.ended_at is not None,
         llm=await resolve_llm(db, s.workspace_id),
+        tools=s.tools or {},
     )
 
 
@@ -132,3 +137,52 @@ class MemoryQuery(BaseModel):
 async def recall_memory(session_id: uuid.UUID, body: MemoryQuery, db: Db) -> list[str]:
     """Facts about this session's end user for its agent (MVP FR-16)."""
     return await recall(db, await _session(db, session_id), body.query, body.k)
+
+
+class ToolCallIn(BaseModel):
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    node_id: str | None = None
+    variables: dict[str, Any] | None = None  # the conversation's current values, for {{variable}}
+
+
+class ToolCallOut(ToolResult):
+    mock: bool = False
+
+
+@router.post("/sessions/{session_id}/tools/{tool_id}/call")
+async def call_tool(session_id: uuid.UUID, tool_id: str, body: ToolCallIn, db: Db) -> ToolCallOut:
+    """Run a tool from the session's snapshot (spec/tools FR-6, FR-10, FR-12)."""
+    s = await _session(db, session_id)
+    definition = (s.tools or {}).get(tool_id)
+    if definition is None:
+        raise HTTPException(404, "This session has no such tool.")
+    tool = WebhookTool.model_validate(definition)
+    blank = MaskedRequest(method=tool.method, url=tool.url, headers={}, body=None)
+    problems = argument_errors(tool, body.arguments)
+    if problems:
+        return ToolCallOut(
+            ok=False, status="invalid", latency_ms=0, error="; ".join(problems), request=blank
+        )
+    if s.channel == "console" and tool.mock and tool.mock.enabled:  # FR-10
+        return ToolCallOut(
+            ok=200 <= tool.mock.status < 300,
+            status=tool.mock.status,
+            latency_ms=0,
+            body=tool.mock.body,
+            request=blank,
+            mock=True,
+        )
+    needed = secret_names(tool)
+    values = await secret_store.resolve(db, s.workspace_id, needed)
+    missing = sorted(needed - values.keys())
+    if missing:
+        return ToolCallOut(
+            ok=False,
+            status="error",
+            latency_ms=0,
+            error=f"Secret {', '.join(missing)} is not set in this workspace.",
+            request=blank,
+        )
+    variables = body.variables if body.variables is not None else (s.variables or {})
+    result = await execute(tool, body.arguments, variables=variables, secrets=values)
+    return ToolCallOut(**result.model_dump())

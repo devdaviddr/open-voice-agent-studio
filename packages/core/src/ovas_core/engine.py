@@ -36,6 +36,7 @@ from ovas_core.spec import (
     VariableDef,
     VoiceSettings,
 )
+from ovas_core.tools import WebhookTool, argument_errors
 from ovas_core.validate import TEMPLATE_VAR
 
 MAX_HOPS = 10
@@ -78,6 +79,18 @@ class Llm(Protocol):
 Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 KnowledgeSearch = Callable[[str, list[str] | None, int], Awaitable[list[dict[str, Any]]]]
 MemoryRecall = Callable[[str, int], Awaitable[list[str]]]
+# Run a workspace tool: (tool_id, arguments, node_id) -> {ok, status, latency_ms, body, mock, error}
+ToolCaller = Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]]
+
+MAX_TOOL_CALLS = 30  # per session (spec/tools FR-14)
+TOOL_RESULT_CHARS = 8000  # what the LLM sees (plan DD-5)
+EVENT_RESULT_CHARS = 2000  # what the console and session events keep
+
+
+def _clip(value: Any, limit: int) -> Any:
+    """Keep JSON values that fit; otherwise a truncated JSON string."""
+    text = json.dumps(value, default=str)
+    return value if len(text) <= limit else text[:limit] + "…(truncated)"
 
 
 # --- helpers -------------------------------------------------------------------------------------
@@ -219,6 +232,9 @@ class TextSession:
     search_knowledge: KnowledgeSearch | None = None
     recall_memory: MemoryRecall | None = None
     recalled: list[str] = field(default_factory=list)
+    # Workspace tools this session may call, by tool id (a snapshot; spec/tools FR-12).
+    tools: dict[str, WebhookTool] = field(default_factory=dict)
+    call_tool: ToolCaller | None = None
 
     history: list[dict[str, Any]] = field(default_factory=list)
     summary: str = ""
@@ -226,7 +242,9 @@ class TextSession:
     replies_in_node: int = 0
     ended: bool = False
     outcome: str | None = None
-    usage: dict[str, int] = field(default_factory=lambda: {"llm_calls": 0, "turns": 0})
+    usage: dict[str, int] = field(
+        default_factory=lambda: {"llm_calls": 0, "turns": 0, "tool_calls": 0}
+    )
 
     def __post_init__(self) -> None:
         self.nodes = {n.id: n for n in self.spec.graph.nodes if not isinstance(n, NoteNode)}
@@ -488,9 +506,35 @@ class TextSession:
             for n in sorted(names)
             if n in BUILTIN_TOOLS
         ]
+        for _tool_id, tool in self._workspace_tools(node):
+            description = tool.description or f"Call {tool.name}."
+            tools.append(
+                {
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": description,
+                        "parameters": tool.parameters,
+                    },
+                }
+            )
         return tools or None
 
+    def _workspace_tools(self, node: AgentStepNode) -> list[tuple[str, WebhookTool]]:
+        """Attached workspace tools available in this step (spec/tools FR-6)."""
+        if not self.call_tool:
+            return []
+        ids = [t.tool_id for t in self.spec.tools if t.kind == "workspace"]
+        if node.data.tools is not None:
+            allowed = {t.tool_id for t in node.data.tools if t.kind == "workspace"}
+            ids = [i for i in ids if i in allowed]
+        return [(i, self.tools[i]) for i in ids if i in self.tools]
+
     async def _run_tool(self, call: ToolCall, node: AgentStepNode) -> str:
+        workspace = {t.name: (i, t) for i, t in self._workspace_tools(node)}
+        if call.name in workspace:
+            tool_id, tool = workspace[call.name]
+            return await self._run_workspace_tool(call, tool_id, tool, node)
         await self.emit("tool_call", {"name": call.name, "arguments": call.arguments})
         if call.name == "end_session":
             self.ended = True
@@ -505,6 +549,76 @@ class TextSession:
             result = {"error": f"Unknown tool {call.name}"}
         await self.emit("tool_result", {"name": call.name, "result": result})
         return json.dumps(result)
+
+    async def _run_workspace_tool(
+        self, call: ToolCall, tool_id: str, tool: WebhookTool, node: AgentStepNode
+    ) -> str:
+        """Validate, say the waiting line, call through the API, report (spec/tools FR-6, FR-9)."""
+        assert self.call_tool
+        ids = {"call_id": call.id, "name": tool.name, "tool_id": tool_id, "node_id": node.id}
+        problems = argument_errors(tool, call.arguments)
+        if problems:
+            outcome: dict[str, Any] = {
+                "ok": False,
+                "status": "invalid",
+                "error": "Arguments do not match the parameters: " + "; ".join(problems),
+                "instruction": "Ask the caller for what is missing, then call again.",
+            }
+        elif self.usage["tool_calls"] >= MAX_TOOL_CALLS:
+            outcome = {
+                "ok": False,
+                "status": "limit",
+                "error": f"This conversation has used its {MAX_TOOL_CALLS} tool calls.",
+            }
+        else:
+            outcome = {}
+        if outcome:
+            await self.emit("tool_call", {**ids, "arguments": call.arguments, "mock": False})
+            await self.emit("tool_result", {**ids, **outcome, "latency_ms": 0})
+            return json.dumps(outcome)
+
+        if tool.wait_message:
+            voice = (
+                node.data.overrides.voice if node.data.overrides else None
+            ) or self.spec.settings.voice
+            await self._say(render(tool.wait_message, self.variables), voice=voice)
+        mock = bool(tool.mock and tool.mock.enabled)
+        await self.emit("tool_call", {**ids, "arguments": call.arguments, "mock": mock})
+        self.usage["tool_calls"] += 1
+        result = await self.call_tool(tool_id, call.arguments, node.id)
+        ok = bool(result.get("ok"))
+        await self.emit(
+            "tool_result",
+            {
+                **ids,
+                "ok": ok,
+                "status": result.get("status"),
+                "latency_ms": result.get("latency_ms", 0),
+                "mock": bool(result.get("mock", mock)),
+                "result": _clip(result.get("body"), EVENT_RESULT_CHARS),
+                "error": result.get("error"),
+            },
+        )
+        if ok:
+            reply: dict[str, Any] = {
+                "ok": True,
+                "status": result.get("status"),
+                "result": _clip(result.get("body"), TOOL_RESULT_CHARS),
+            }
+        else:
+            reply = {
+                "ok": False,
+                "status": result.get("status"),
+                "error": result.get("error") or "The service returned an error.",
+                "result": _clip(result.get("body"), TOOL_RESULT_CHARS // 4),
+                "instruction": (
+                    f'Tell the caller: "{tool.failure_message}"'
+                    if tool.failure_message
+                    else "Apologise that this could not be done right now and offer an alternative."
+                )
+                + " Do not invent a result.",
+            }
+        return json.dumps(reply, default=str)
 
     async def _knowledge(self, query: str, node: AgentStepNode, k: int) -> list[dict[str, Any]]:
         assert self.search_knowledge

@@ -9,6 +9,9 @@ Behaviour, deterministic:
 - Edge routing (`choice`): 1 when the caller says goodbye, else 0 (stay).
 - Memory extraction (`facts`): "my dog is (called) X" and "my name is X" become facts.
 - Summaries and Extract fields get fixed, empty-ish answers.
+- Tools: when the caller mentions "slot" and a workspace tool is offered, it calls the first one,
+  filling required arguments from the message (an email address, a weekday, else "test"); once
+  the tool result is back, it answers "From the tool: …" with the start of the result.
 Streaming requests get Server-Sent Events in OpenAI's chunk format.
 """
 
@@ -45,12 +48,52 @@ def facts_in(text: str) -> list[str]:
 
 
 def chat_reply(messages: list[dict[str, Any]]) -> str:
+    if messages and messages[-1]["role"] == "tool":
+        return "From the tool: " + str(messages[-1].get("content") or "")[:120]
     system, said = _last(messages, "system"), _last(messages, "user")
     if REMEMBERED in system and re.search(r"\bremember\b", said, re.I):
         lines = system.split(REMEMBERED, 1)[1].strip().split("\n\n", 1)[0]
         facts = [f.removeprefix("- ").strip() for f in lines.splitlines() if f.strip()]
         return "Yes, I remember: " + " ".join(facts)
     return f"You said: {said}" if said else "Hello, how can I help?"
+
+
+BUILTINS = {"end_session", "go_to_node", "set_variable", "search_knowledge", "recall_memory"}
+WEEKDAYS = r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
+
+
+def tool_call_for(body: dict[str, Any]) -> dict[str, Any] | None:
+    messages = body["messages"]
+    if not messages or messages[-1]["role"] != "user" or "slot" not in _last(messages, "user"):
+        return None
+    tools = [
+        t["function"] for t in body.get("tools") or [] if t["function"]["name"] not in BUILTINS
+    ]
+    if not tools:
+        return None
+    fn, said = tools[0], _last(messages, "user")
+    args: dict[str, Any] = {}
+    for name in fn.get("parameters", {}).get("required", []):
+        prop = fn["parameters"]["properties"].get(name, {})
+        email = re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", said)
+        day = re.search(WEEKDAYS, said, re.I)
+        if prop.get("type") in ("number", "integer"):
+            args[name] = 1
+        elif prop.get("type") == "boolean":
+            args[name] = True
+        elif "enum" in prop:
+            args[name] = prop["enum"][0]
+        elif "email" in name and email:
+            args[name] = email.group(0)
+        elif day:
+            args[name] = day.group(1).lower()
+        else:
+            args[name] = "test"
+    return {
+        "id": "call_stub_1",
+        "type": "function",
+        "function": {"name": fn["name"], "arguments": json.dumps(args)},
+    }
 
 
 def json_reply(messages: list[dict[str, Any]], schema: dict[str, Any]) -> dict[str, Any]:
@@ -74,6 +117,20 @@ def _schema(body: dict[str, Any]) -> dict[str, Any] | None:
         start = hint.find("{")
         return json.loads(hint[start:]) if start >= 0 else {}
     return None
+
+
+def _sse_tool(call: dict[str, Any]) -> Iterator[str]:
+    base = {
+        "id": "stub",
+        "object": "chat.completion.chunk",
+        "created": int(time.time()),
+        "model": MODEL,
+    }
+    delta = {"tool_calls": [{"index": 0, **call}]}
+    yield "data: " + json.dumps({**base, "choices": [{"index": 0, "delta": delta}]}) + "\n\n"
+    done = {"index": 0, "delta": {}, "finish_reason": "tool_calls"}
+    yield "data: " + json.dumps({**base, "choices": [done]}) + "\n\n"
+    yield "data: [DONE]\n\n"
 
 
 def _sse(text: str) -> Iterator[str]:
@@ -119,6 +176,9 @@ async def completions(request: Request) -> JSONResponse | StreamingResponse:
     body = await request.json()
     messages = body["messages"]
     schema = _schema(body)
+    call = tool_call_for(body) if schema is None else None
+    if call and body.get("stream"):
+        return StreamingResponse(_sse_tool(call), media_type="text/event-stream")
     content = (
         json.dumps(json_reply(messages, schema)) if schema is not None else chat_reply(messages)
     )

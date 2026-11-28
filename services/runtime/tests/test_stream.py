@@ -161,3 +161,63 @@ def test_anonymous_caller_is_not_recalled(monkeypatch):
     monkeypatch.setattr(main, "ApiClient", MemoryApi)
     first_reply(monkeypatch)
     assert MemoryApi.recalls == []
+
+
+TOOL = {
+    "name": "find_slots",
+    "description": "Find free slots",
+    "parameters": {
+        "type": "object",
+        "properties": {"day": {"type": "string"}},
+        "required": ["day"],
+    },
+    "url": "https://cal.example.com/slots",
+    "wait_message": "Let me check.",
+}
+
+
+class ToolApi(FakeApi):
+    calls: list[tuple] = []
+
+    async def session(self, session_id: str) -> dict[str, Any]:
+        data = await super().session(session_id)
+        data["spec"]["tools"].append({"kind": "workspace", "tool_id": "t1"})
+        data["tools"] = {"t1": TOOL}
+        return data
+
+    async def call_tool(self, session_id, tool_id, arguments, node_id, variables):
+        ToolApi.calls.append((tool_id, arguments, node_id))
+        return {
+            "ok": True,
+            "status": 200,
+            "latency_ms": 5,
+            "body": {"slots": ["14:00"]},
+            "mock": False,
+        }
+
+
+def test_attached_tools_are_called_through_the_api(monkeypatch):  # tools AC-5, AC-12
+    from ovas_core.engine import ToolCall
+
+    ToolApi.calls, FakeApi.stored = [], []
+    monkeypatch.setattr(main, "ApiClient", ToolApi)
+    llm = FakeLlm(
+        replies=[ToolCall(id="c1", name="find_slots", arguments={"day": "tue"}), "2pm is free."],
+        choices=[2],
+    )
+    monkeypatch.setattr(main, "make_llm", lambda _: llm)
+    token = sign_session("s1", get_settings().internal_key)
+    with TestClient(main.app).websocket_connect(f"/v1/sessions/s1/stream?token={token}") as ws:
+        while ws.receive_json()["type"] != "assistant_message":
+            pass
+        ws.send_json({"type": "user_message", "text": "Anything Tuesday?"})
+        events = []
+        while not events or events[-1].get("text") != "2pm is free.":
+            events.append(ws.receive_json())
+        ws.send_json({"type": "end"})
+    assert ToolApi.calls[0][:2] == ("t1", {"day": "tue"})
+    kinds = [e["type"] for e in events]
+    assert "tool_call" in kinds and "tool_result" in kinds
+    assert next(e for e in events if e["type"] == "tool_result")["result"] == {"slots": ["14:00"]}
+    stored = [e["type"] for e in FakeApi.stored]
+    assert "tool_call" in stored and "tool_result" in stored

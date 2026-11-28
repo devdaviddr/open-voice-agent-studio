@@ -13,7 +13,8 @@ from ovas_api.auth import CurrentUser, Db
 from ovas_api.knowledge.service import knowledge_ids
 from ovas_api.models import Agent, AgentVersion, User
 from ovas_api.routes.agents import Draft, get_agent
-from ovas_core.diff import Change, diff
+from ovas_api.tools.snapshot import snapshot, tool_ids
+from ovas_core.diff import Change, diff, tool_changes
 from ovas_core.spec import AgentSpec
 from ovas_core.validate import Issue, validate
 
@@ -75,14 +76,21 @@ def _summary(row, live: int | None) -> VersionSummary:
 
 
 async def _spec(db: Db, agent: Agent, ref: str) -> AgentSpec:
+    return (await _spec_and_tools(db, agent, ref))[0]
+
+
+async def _spec_and_tools(db: Db, agent: Agent, ref: str) -> tuple[AgentSpec, dict]:
+    """The spec and its tool definitions: the draft's current tools, or a version's snapshot."""
     if ref == "draft":
-        return AgentSpec.model_validate(agent.draft)
+        return AgentSpec.model_validate(agent.draft), await snapshot(
+            db, agent.workspace_id, agent.draft
+        )
     if not ref.isdigit():
         raise HTTPException(422, "Use 'draft' or a version number.")
     rows = await _rows(db, agent, int(ref))
     if not rows:
         raise HTTPException(404, f"Version {ref} not found.")
-    return AgentSpec.model_validate(rows[0][0].spec)
+    return AgentSpec.model_validate(rows[0][0].spec), rows[0][0].tool_snapshot or {}
 
 
 @router.post(
@@ -95,7 +103,8 @@ async def publish(agent_id: uuid.UUID, body: Publish, principal: CurrentUser, db
     agent = await get_agent(db, principal, agent_id)
     spec = AgentSpec.model_validate(agent.draft)
     known = await knowledge_ids(db, principal.workspace_id)
-    issues = [i for i in validate(spec, known) if i.severity == "error"]
+    tools = await tool_ids(db, principal.workspace_id)
+    issues = [i for i in validate(spec, known, tools) if i.severity == "error"]
     if issues:
         rejected = PublishRejected(
             detail="Fix the problems in the draft before publishing.", issues=issues
@@ -116,6 +125,7 @@ async def publish(agent_id: uuid.UUID, body: Publish, principal: CurrentUser, db
         message=body.message,
         author_id=principal.user.id,
         spec=agent.draft,
+        tool_snapshot=await snapshot(db, agent.workspace_id, agent.draft),
     )
     db.add(version)
     agent.live_version = number
@@ -185,5 +195,7 @@ async def diff_specs(
     target: Annotated[str, Query(alias="to", description="'draft' or a version number")] = "draft",
 ) -> Diff:
     agent = await get_agent(db, principal, agent_id)
-    changes = diff(await _spec(db, agent, source), await _spec(db, agent, target))
+    before, before_tools = await _spec_and_tools(db, agent, source)
+    after, after_tools = await _spec_and_tools(db, agent, target)
+    changes = diff(before, after) + tool_changes(before_tools, after_tools)
     return Diff(source=source, target=target, changes=changes)

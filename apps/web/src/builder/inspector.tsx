@@ -18,6 +18,7 @@ import type { FlowEdge, FlowNode, NodeKind } from './convert'
 import { KINDS } from './flow-components'
 import { useShallow } from 'zustand/react/shallow'
 import { MemoriesSheet } from './memories'
+import { StepTools, ToolsSection } from './tools-section'
 import { useBuilder } from './store'
 
 type VoiceList = { default: string; voices: string[] }
@@ -265,6 +266,7 @@ function AgentSettingsPanel() {
         />
       </Field>
       <KnowledgeSection />
+      <ToolsSection />
       <div className="flex items-center justify-between gap-3">
         <Label htmlFor="memory" className="flex flex-col items-start gap-0.5">
           <span>Long-term memory</span>
@@ -442,6 +444,7 @@ function NodeInspector({ node }: { node: FlowNode }) {
             />
           </Field>
           <StepKnowledge value={node.data.knowledge} topK={node.data.auto_knowledge_top_k} onChange={set} />
+          <StepTools value={node.data.tools} onChange={set} />
           <div className="flex items-center justify-between">
             <Label htmlFor="voice-override" className="text-xs">
               Different voice for this step

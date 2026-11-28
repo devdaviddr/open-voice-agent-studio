@@ -49,3 +49,40 @@ async def test_extracts_memory_and_recalls_it(llm):
     ]
     reply = "".join([c.text or "" async for c in llm.stream(messages, model=None, temperature=0)])
     assert reply == "Yes, I remember: Their dog is called Rex."
+
+
+async def test_calls_a_workspace_tool_then_answers_from_it(llm):
+    tools = [
+        {
+            "type": "function",
+            "function": {"name": "end_session", "parameters": {"type": "object", "properties": {}}},
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "find_slots",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"email": {"type": "string"}, "day": {"type": "string"}},
+                    "required": ["email", "day"],
+                },
+            },
+        },
+    ]
+    said = [{"role": "user", "content": "Any slots on Tuesday for ana@example.com?"}]
+    chunks = [c async for c in llm.stream(said, model=None, temperature=0, tools=tools)]
+    call = next(c.tool_call for c in chunks if c.tool_call)
+    assert call.name == "find_slots"
+    assert call.arguments == {"email": "ana@example.com", "day": "tuesday"}
+    after = [
+        *said,
+        {
+            "role": "tool",
+            "tool_call_id": "x",
+            "content": '{"ok": true, "result": {"slots": ["14:00"]}}',
+        },
+    ]
+    reply = "".join(
+        [c.text or "" async for c in llm.stream(after, model=None, temperature=0, tools=tools)]
+    )
+    assert reply.startswith("From the tool: ") and "14:00" in reply

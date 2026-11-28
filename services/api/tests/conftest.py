@@ -10,6 +10,8 @@ from sqlalchemy import text
 from ovas_api.db import get_engine
 from ovas_api.main import app
 
+from .test_tools import server  # noqa: F401  (a local HTTP server for tool tests)
+
 API_DIR = Path(__file__).resolve().parents[1]
 ORIGIN = "http://localhost:5173"
 

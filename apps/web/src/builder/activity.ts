@@ -7,6 +7,8 @@ export type Phase = 'waiting' | 'listening' | 'thinking' | 'speaking' | 'tool'
 
 export type Activity = {
   nodeId: string | null
+  /** Workspace tool being called, shown as "calling <tool>" (spec/tools FR-13). */
+  tool: string | null
   phase: Phase | null
   /** Edge that just fired; animates until `clearFiring` runs. `seq` restarts the animation. */
   firing: { edgeId: string; seq: number } | null
@@ -14,7 +16,14 @@ export type Activity = {
   visitedEdges: string[]
 }
 
-export const IDLE: Activity = { nodeId: null, phase: null, firing: null, visitedNodes: [], visitedEdges: [] }
+export const IDLE: Activity = {
+  nodeId: null,
+  phase: null,
+  tool: null,
+  firing: null,
+  visitedNodes: [],
+  visitedEdges: [],
+}
 
 /** Runtime events (`type` from the WebSocket) and console-local ones (`local:*`). */
 export type ActivityEvent =
@@ -22,7 +31,8 @@ export type ActivityEvent =
   | { type: 'edge'; edge_id: string }
   | { type: 'token' }
   | { type: 'assistant_message' }
-  | { type: 'tool_call' | 'knowledge' | 'memory' }
+  | { type: 'tool_call'; name?: string }
+  | { type: 'knowledge' | 'memory' }
   | { type: 'ended' }
   | { type: 'local:user_sent' }
   | { type: 'local:listening'; on: boolean }
@@ -46,9 +56,10 @@ export function nextActivity(a: Activity, e: ActivityEvent): Activity {
     case 'assistant_message':
       return { ...a, phase: 'waiting' }
     case 'tool_call':
+      return { ...a, phase: 'tool', tool: e.name ?? null }
     case 'knowledge':
     case 'memory':
-      return { ...a, phase: 'tool' }
+      return { ...a, phase: 'tool', tool: null }
     case 'local:user_sent':
       return { ...a, phase: 'thinking' }
     case 'local:listening':

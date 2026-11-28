@@ -113,6 +113,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/internal/sessions/{session_id}/tools/{tool_id}/call': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Call Tool
+     * @description Run a tool from the session's snapshot (spec/tools FR-6, FR-10, FR-12).
+     */
+    post: operations['call_tool_internal_sessions__session_id__tools__tool_id__call_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/agents': {
     parameters: {
       query?: never
@@ -1758,6 +1778,15 @@ export interface components {
       spec: {
         [key: string]: unknown
       }
+      /**
+       * Tools
+       * @default {}
+       */
+      tools: {
+        [key: string]: {
+          [key: string]: unknown
+        }
+      }
       /** Variables */
       variables: {
         [key: string]: unknown
@@ -2102,6 +2131,19 @@ export interface components {
       /** Tool */
       tool: components['schemas']['BuiltinToolRef-Output'] | components['schemas']['WorkspaceToolRef-Output']
     }
+    /** ToolCallIn */
+    ToolCallIn: {
+      /** Arguments */
+      arguments?: {
+        [key: string]: unknown
+      }
+      /** Node Id */
+      node_id?: string | null
+      /** Variables */
+      variables?: {
+        [key: string]: unknown
+      } | null
+    }
     /** ToolCallNode */
     'ToolCallNode-Input': {
       data: components['schemas']['ToolCallData-Input']
@@ -2125,6 +2167,37 @@ export interface components {
        * @enum {string}
        */
       type: 'tool_call'
+    }
+    /** ToolCallOut */
+    ToolCallOut: {
+      /** Body */
+      body?: unknown
+      /** Error */
+      error?: string | null
+      /**
+       * Headers
+       * @default {}
+       */
+      headers: {
+        [key: string]: string
+      }
+      /** Latency Ms */
+      latency_ms: number
+      /**
+       * Mock
+       * @default false
+       */
+      mock: boolean
+      /** Ok */
+      ok: boolean
+      request: components['schemas']['MaskedRequest']
+      /** Status */
+      status: number | string
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated: boolean
     }
     /** ToolCreate */
     ToolCreate: {
@@ -2568,8 +2641,10 @@ export type SttSettingsInput = components['schemas']['SttSettings-Input']
 export type SttSettingsOutput = components['schemas']['SttSettings-Output']
 export type ToolCallDataInput = components['schemas']['ToolCallData-Input']
 export type ToolCallDataOutput = components['schemas']['ToolCallData-Output']
+export type ToolCallIn = components['schemas']['ToolCallIn']
 export type ToolCallNodeInput = components['schemas']['ToolCallNode-Input']
 export type ToolCallNodeOutput = components['schemas']['ToolCallNode-Output']
+export type ToolCallOut = components['schemas']['ToolCallOut']
 export type ToolCreate = components['schemas']['ToolCreate']
 export type ToolOut = components['schemas']['ToolOut']
 export type ToolResult = components['schemas']['ToolResult']
@@ -2779,6 +2854,44 @@ export interface operations {
         }
         content: {
           'application/json': string[]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  call_tool_internal_sessions__session_id__tools__tool_id__call_post: {
+    parameters: {
+      query?: never
+      header?: {
+        'x-internal-key'?: string | null
+      }
+      path: {
+        session_id: string
+        tool_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ToolCallIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ToolCallOut']
         }
       }
       /** @description Validation Error */

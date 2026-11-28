@@ -154,3 +154,30 @@ def diff(before: AgentSpec, after: AgentSpec) -> list[Change]:
                 )
             )
     return changes
+
+
+def tool_changes(before: dict[str, dict], after: dict[str, dict]) -> list[Change]:
+    """Changes between two tool snapshots ({tool_id: definition}), for the version diff."""
+    changes: list[Change] = []
+    for tool_id in sorted(before.keys() | after.keys()):
+        old, new = before.get(tool_id), after.get(tool_id)
+        name = str((new or old or {}).get("name", tool_id))
+        if old is None:
+            changes.append(
+                Change(kind="other", change="added", id=f"tool:{tool_id}", label=f"Tool {name}")
+            )
+        elif new is None:
+            changes.append(
+                Change(kind="other", change="removed", id=f"tool:{tool_id}", label=f"Tool {name}")
+            )
+        elif old != new:
+            changes.append(
+                Change(
+                    kind="other",
+                    change="changed",
+                    id=f"tool:{tool_id}",
+                    label=f"Tool {name}",
+                    fields=_fields(old, new),
+                )
+            )
+    return changes

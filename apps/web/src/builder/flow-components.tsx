@@ -42,12 +42,13 @@ const PHASE_TEXT: Record<Phase, string> = {
 }
 
 /** What the active node is doing, in its header (MVP FR-24). */
-function PhaseBadge({ phase }: { phase: Phase }) {
+function PhaseBadge({ phase, tool }: { phase: Phase; tool?: string | null }) {
+  const text = phase === 'tool' && tool ? `calling ${tool}` : PHASE_LABEL[phase]
   return (
     <span
       className={cn('ml-auto flex items-center gap-1 text-[10px] font-medium', PHASE_TEXT[phase])}
       role="status"
-      aria-label={`Active in test: ${PHASE_LABEL[phase]}`}
+      aria-label={`Active in test: ${text}`}
     >
       {phase === 'speaking' ? (
         <span className="ovas-bars" aria-hidden>
@@ -70,7 +71,7 @@ function PhaseBadge({ phase }: { phase: Phase }) {
           aria-hidden
         />
       )}
-      {PHASE_LABEL[phase]}
+      {text}
     </span>
   )
 }
@@ -163,6 +164,7 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
   const readOnly = useContext(ReadOnlyCanvas)
   const issues = useBuilder(useShallow((s) => (readOnly ? [] : s.issues.filter((i) => i.node_id === id))))
   const phase = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.phase : null))
+  const tool = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.tool : null))
   const visited = useBuilder((s) => !readOnly && s.activity.visitedNodes.includes(id))
   const k = KINDS[type as NodeKind]
   const Icon = k.icon
@@ -199,7 +201,7 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
         <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">
           {k.name}
         </span>
-        {phase && <PhaseBadge phase={phase} />}
+        {phase && <PhaseBadge phase={phase} tool={tool} />}
       </div>
       <div className="space-y-1.5 px-3 pt-1.5 pb-3">
         <div className="text-sm font-medium">{s.title}</div>

@@ -30,6 +30,16 @@ describe('canvas activity', () => {
     expect(a.visitedNodes).toEqual(['start', 'n2'])
   })
 
+  it('names the workspace tool being called', () => {
+    // tools AC-12
+    const a = run([
+      { type: 'node_enter', node_id: 'n1' },
+      { type: 'tool_call', name: 'find_slots' },
+    ])
+    expect(a).toMatchObject({ phase: 'tool', tool: 'find_slots' })
+    expect(nextActivity(a, { type: 'knowledge' }).tool).toBeNull()
+  })
+
   it('shows tool use, then speaking again', () => {
     // MVP AC-22
     const a = run([{ type: 'node_enter', node_id: 'n1' }, { type: 'knowledge' }])

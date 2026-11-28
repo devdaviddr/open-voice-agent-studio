@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from ovas_core.engine import TextSession, ToolCall, coerce, render
@@ -250,3 +252,151 @@ async def test_step_without_prompt_still_runs():
     session, _ = await run(spec, FakeLlm(replies=["Hi"], choices=[0]))
     await session.user_message("hello")
     assert session.current == "main"
+
+
+# --- workspace tools (spec/tools) ----------------------------------------------------------------
+
+from ovas_core.spec import WorkspaceToolRef  # noqa: E402
+from ovas_core.tools import MockResponse, WebhookTool  # noqa: E402
+
+SLOTS = WebhookTool(
+    name="find_slots",
+    description="Find free appointment slots on a day.",
+    parameters={
+        "type": "object",
+        "properties": {"day": {"type": "string"}},
+        "required": ["day"],
+    },
+    url="https://cal.example.com/slots?day={{day}}",
+    wait_message="Let me check the diary.",
+    failure_message="The diary isn't answering right now.",
+)
+
+
+def tool_spec():
+    spec = blank_spec()
+    spec.tools = [WorkspaceToolRef(tool_id="t1")]
+    return spec
+
+
+class Calls:
+    def __init__(self, result=None):
+        self.calls: list[tuple[str, dict, str]] = []
+        self.result = result or {
+            "ok": True,
+            "status": 200,
+            "latency_ms": 12,
+            "body": {"slots": ["14:00"]},
+        }
+
+    async def __call__(self, tool_id, arguments, node_id):
+        self.calls.append((tool_id, arguments, node_id))
+        return self.result
+
+
+async def tool_session(spec, llm, caller, tools=None):
+    rec = Recorder()
+    session = TextSession(
+        spec=spec, llm=llm, emit=rec, tools=tools or {"t1": SLOTS}, call_tool=caller
+    )
+    await session.start()
+    return session, rec
+
+
+async def test_agent_calls_an_attached_tool():  # tools AC-5, AC-8
+    llm = FakeLlm(
+        replies=[
+            ToolCall(id="c1", name="find_slots", arguments={"day": "tuesday"}),
+            "There's 2pm.",
+        ],
+        choices=[0],
+    )
+    caller = Calls()
+    session, rec = await tool_session(tool_spec(), llm, caller)
+    await session.user_message("Anything Tuesday?")
+    assert caller.calls == [("t1", {"day": "tuesday"}, "main")]
+    offered = llm.stream_calls[0]["tools"]
+    assert offered[0]["function"]["name"] == "find_slots"
+    assert offered[0]["function"]["parameters"] == SLOTS.parameters
+    kinds = rec.kinds()
+    wait = kinds.index("assistant_message", kinds.index("tool_call") - 1)
+    assert rec.events[wait][1]["text"] == "Let me check the diary."
+    assert kinds.index("assistant_message") < kinds.index("tool_call") < kinds.index("tool_result")
+    result = rec.of("tool_result")[0]
+    assert result["ok"] is True and result["status"] == 200 and result["name"] == "find_slots"
+    tool_msg = next(m for m in llm.stream_calls[1]["messages"] if m["role"] == "tool")
+    assert json.loads(tool_msg["content"])["result"] == {"slots": ["14:00"]}
+    assert session.usage["tool_calls"] == 1
+
+
+async def test_invalid_arguments_go_back_to_the_llm_without_a_call():  # tools AC-5
+    llm = FakeLlm(
+        replies=[ToolCall(id="c1", name="find_slots", arguments={}), "Which day?"], choices=[0]
+    )
+    caller = Calls()
+    session, rec = await tool_session(tool_spec(), llm, caller)
+    await session.user_message("Any slots?")
+    assert caller.calls == []
+    assert rec.of("tool_result")[0]["status"] == "invalid"
+    tool_msg = next(m for m in llm.stream_calls[1]["messages"] if m["role"] == "tool")
+    assert "day" in json.loads(tool_msg["content"])["error"]
+
+
+async def test_failure_line_reaches_the_llm_and_no_result_is_invented():  # tools AC-8
+    llm = FakeLlm(
+        replies=[ToolCall(id="c1", name="find_slots", arguments={"day": "mon"}), "Sorry."],
+        choices=[0],
+    )
+    caller = Calls({"ok": False, "status": "timeout", "latency_ms": 8000, "error": "No answer"})
+    session, rec = await tool_session(tool_spec(), llm, caller)
+    await session.user_message("Monday?")
+    sent = json.loads(
+        next(m for m in llm.stream_calls[1]["messages"] if m["role"] == "tool")["content"]
+    )
+    assert sent["ok"] is False and sent["status"] == "timeout"
+    assert "The diary isn't answering right now." in sent["instruction"]
+    assert "Do not invent" in sent["instruction"]
+
+
+async def test_steps_can_narrow_tools_and_unattached_tools_are_hidden():  # tools AC-5
+    spec = tool_spec()
+    step = next(n for n in spec.graph.nodes if isinstance(n, AgentStepNode))
+    step.data.tools = []
+    llm = FakeLlm(replies=["Hi."], choices=[0])
+    session, _ = await tool_session(spec, llm, Calls(), tools={"t1": SLOTS, "t2": SLOTS})
+    await session.user_message("Hello")
+    assert llm.stream_calls[0]["tools"] is None
+    unattached = blank_spec()  # t1 known to the session but not attached to the agent
+    llm2 = FakeLlm(replies=["Hi."], choices=[0])
+    session2, _ = await tool_session(unattached, llm2, Calls())
+    await session2.user_message("Hello")
+    assert llm2.stream_calls[0]["tools"] is None
+
+
+async def test_tool_calls_are_capped_per_session(monkeypatch):  # tools AC-13
+    import ovas_core.engine as engine
+
+    monkeypatch.setattr(engine, "MAX_TOOL_CALLS", 1)
+    call = ToolCall(id="c", name="find_slots", arguments={"day": "mon"})
+    llm = FakeLlm(replies=[call, "One.", call, "Two."], choices=[0, 0])
+    caller = Calls()
+    session, rec = await tool_session(tool_spec(), llm, caller)
+    await session.user_message("Monday?")
+    await session.user_message("And again?")
+    assert len(caller.calls) == 1
+    assert rec.of("tool_result")[-1]["status"] == "limit"
+
+
+async def test_mock_is_marked_on_the_call():  # tools AC-9
+    mocked = SLOTS.model_copy(update={"mock": MockResponse(enabled=True, body={"slots": []})})
+    llm = FakeLlm(
+        replies=[ToolCall(id="c", name="find_slots", arguments={"day": "x"}), "None."], choices=[0]
+    )
+    session, rec = await tool_session(tool_spec(), llm, Calls(), tools={"t1": mocked})
+    await session.user_message("x")
+    assert rec.of("tool_call")[0]["mock"] is True
+
+
+def test_builtin_names_are_reserved():
+    with pytest.raises(ValueError):
+        WebhookTool(name="end_session")

@@ -14,6 +14,7 @@ from ovas_api.config import get_settings
 from ovas_api.knowledge.service import knowledge_ids
 from ovas_api.models import Agent, AgentVersion, Session, SessionEvent
 from ovas_api.routes.agents import get_agent
+from ovas_api.tools.snapshot import snapshot, tool_ids
 from ovas_core.spec import AgentSpec
 from ovas_core.tokens import sign_session
 from ovas_core.validate import Issue, validate
@@ -78,9 +79,13 @@ async def start_session(body: SessionStart, principal: CurrentUser, db: Db):
         spec = agent.draft
         draft_revision = agent.draft_revision
         known = await knowledge_ids(db, principal.workspace_id)
+        tools_known = await tool_ids(db, principal.workspace_id)
         issues = [
-            i for i in validate(AgentSpec.model_validate(spec), known) if i.severity == "error"
+            i
+            for i in validate(AgentSpec.model_validate(spec), known, tools_known)
+            if i.severity == "error"
         ]
+        tools = await snapshot(db, principal.workspace_id, spec)
         if issues:
             problem = SessionNotRunnable(
                 detail="Fix the problems in the draft first.", issues=issues
@@ -98,6 +103,7 @@ async def start_session(body: SessionStart, principal: CurrentUser, db: Db):
         if version is None:
             raise HTTPException(404, f"Version {number} not found.")
         spec, version_number = version.spec, number
+        tools = version.tool_snapshot or {}
     session = Session(
         workspace_id=principal.workspace_id,
         agent_id=agent.id,
@@ -107,6 +113,7 @@ async def start_session(body: SessionStart, principal: CurrentUser, db: Db):
         channel="console",
         end_user_id=body.end_user_id or None,
         spec=spec,
+        tools=tools,
         variables=body.variables,
         usage={},
     )
