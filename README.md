@@ -5,8 +5,8 @@ workflow on a visual canvas, give it knowledge and memory, test it by talking to
 immutable versions. Runs fully on local models by default (Kokoro, Whisper, any OpenAI-compatible
 LLM such as Ollama). MIT licensed.
 
-> **Status: 0.3.0, the MVP.** Build agents on the canvas, give them documents and memory, test
-> them by typing or push-to-talk, and publish versions. Real-time voice for callers, tools and the
+> **Status: 0.4.0.** Build agents on the canvas, give them documents, memory and tools, test them
+> by typing or push-to-talk, and publish versions. Real-time voice for callers, MCP servers and the
 > embeddable widget are next; see the [milestones](spec/product).
 
 ## What you can do
@@ -15,6 +15,9 @@ LLM such as Ollama). MIT licensed.
   variables and conditions in plain language or expressions. Problems show on the canvas.
 - **Ground** it in your documents (Markdown, text, PDF), searched locally.
 - **Remember** returning callers: lasting facts are saved after each conversation.
+- **Connect services** with tools: start from a gallery (Cal.com, HubSpot, Twilio, Slack, Zendesk,
+  Shopify, Airtable) or describe any web API; keys stay in write-only secrets; risky actions wait
+  for the caller's yes.
 - **Test** it in a console beside the canvas, typed or spoken, with replies read aloud and the
   canvas showing what the agent is doing.
 - **Publish** immutable versions, compare them, and roll back.

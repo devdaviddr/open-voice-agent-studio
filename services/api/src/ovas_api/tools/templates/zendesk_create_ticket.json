@@ -1,0 +1,37 @@
+{
+  "id": "zendesk_create_ticket",
+  "title": "Open a ticket",
+  "service": "Zendesk",
+  "summary": "Log a support request with the caller's details.",
+  "docs_url": "https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#create-ticket",
+  "secrets": [
+    {"name": "ZENDESK_SUBDOMAIN", "how": "The part before .zendesk.com in your Zendesk URL"},
+    {"name": "ZENDESK_BASIC_AUTH", "how": "Base64 of \"you@company.com/token:API_TOKEN\" (Admin Center → Apps and integrations → Zendesk API)"}
+  ],
+  "checklist": [
+    "Turn on token access in Admin Center → Apps and integrations → Zendesk API and create a token.",
+    "Add ZENDESK_SUBDOMAIN and ZENDESK_BASIC_AUTH (base64 of email/token:API_TOKEN) in Settings.",
+    "Try it, then check the ticket in Zendesk."
+  ],
+  "definition": {
+    "name": "zendesk_create_ticket",
+    "description": "Open a support ticket when the caller has a problem the agent cannot solve.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {"type": "string", "description": "A short summary of the problem"},
+        "description": {"type": "string", "description": "What the caller said, in a few sentences"},
+        "name": {"type": "string", "description": "Caller's name"},
+        "email": {"type": "string", "description": "Caller's email address"}
+      },
+      "required": ["subject", "description", "email"]
+    },
+    "method": "POST",
+    "url": "https://{{secrets.ZENDESK_SUBDOMAIN}}.zendesk.com/api/v2/tickets.json",
+    "headers": {"Authorization": "Basic {{secrets.ZENDESK_BASIC_AUTH}}"},
+    "body": "{\"ticket\": {\"subject\": \"{{subject}}\", \"comment\": {\"body\": \"{{description}}\"}, \"requester\": {\"name\": \"{{name}}\", \"email\": \"{{email}}\"}}}",
+    "wait_message": "I'm logging that for the team now.",
+    "failure_message": "I couldn't log the ticket, so I'll pass your message on another way.",
+    "mock": {"enabled": false, "status": 201, "body": {"ticket": {"id": 35436, "status": "new", "subject": "Example"}}}
+  }
+}

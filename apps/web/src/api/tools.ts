@@ -1,8 +1,8 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import type { SampleResponse, ToolOut, ToolResult, WebhookTool } from '@/gen/api'
+import type { SampleResponse, ToolOut, ToolResult, ToolStats, ToolTemplate, WebhookTool } from '@/gen/api'
 import { api, unwrap } from './client'
 
-export type { SampleResponse, ToolOut, ToolResult, WebhookTool }
+export type { SampleResponse, ToolOut, ToolResult, ToolStats, ToolTemplate, WebhookTool }
 
 export const toolsQuery = queryOptions({
   queryKey: ['tools'],
@@ -90,5 +90,24 @@ export function useTryTool(id: string) {
           body: { variables: {}, ...body },
         }),
       ),
+  })
+}
+
+export const toolTemplatesQuery = queryOptions({
+  queryKey: ['tools', 'templates'],
+  queryFn: () => unwrap(api.GET('/v1/tools/templates')),
+  staleTime: Infinity,
+})
+
+export const toolStatsQuery = queryOptions({
+  queryKey: ['tools', 'stats'],
+  queryFn: () => unwrap(api.GET('/v1/tools/stats', { params: { query: { days: 7 } } })),
+})
+
+export function useCreateFromTemplate() {
+  const done = useInvalidate()
+  return useMutation({
+    mutationFn: (template: string) => unwrap(api.POST('/v1/tools/from-template', { body: { template } })),
+    onSettled: done,
   })
 }

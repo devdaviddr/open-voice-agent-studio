@@ -74,7 +74,7 @@ def definition(url: str, **kw) -> dict:
     return {
         "name": kw.pop("name", "find_slots"),
         "description": "Find free slots",
-        "parameters": PARAMS,
+        "parameters": kw.pop("parameters", PARAMS),
         "url": url,
         **kw,
     }
@@ -291,3 +291,30 @@ async def test_timeouts_are_reported(owner, server):  # tools AC-8 (executor sid
         await owner.post(f"/v1/tools/{tool['id']}/try", json={"arguments": {"email": "a"}})
     ).json()
     assert out["ok"] is False and out["status"] == "timeout"
+
+
+async def test_form_bodies_and_secrets_in_urls(owner, server):  # tools DD-6 (Twilio, Slack)
+    await owner.post("/v1/secrets", json={"name": "HOOK_PATH", "value": "T00/B00/xyz"})
+    tool = await make_tool(
+        owner,
+        server + "/services/{{secrets.HOOK_PATH}}?to={{email}}",
+        method="POST",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        body="To={{email}}&Body={{note}}",
+        parameters={
+            "type": "object",
+            "properties": {"email": {"type": "string"}, "note": {"type": "string"}},
+            "required": ["email"],
+        },
+    )
+    out = (
+        await owner.post(
+            f"/v1/tools/{tool['id']}/try",
+            json={"arguments": {"email": "+61 400 000", "note": "a&b=c"}},
+        )
+    ).json()
+    assert out["ok"] is True
+    seen = Recorder.seen[0]
+    assert seen["path"] == "/services/T00/B00/xyz?to=%2B61%20400%20000"
+    assert seen["body"] == "To=%2B61%20400%20000&Body=a%26b%3Dc"
+    assert "T00/B00/xyz" not in str(out["request"])

@@ -38,6 +38,17 @@ LLM key are encrypted with `OVAS_SECRET_KEY` and never returned (ADR-0019).
 4. Events stream to the studio, which animates the canvas, and are stored in batches.
 5. When the session ends, the API queues memory extraction if memory is on.
 
+## Tools
+
+The API executes every tool call, for **Try it** and for sessions, so secrets are only decrypted
+in one process and never reach the runtime. The executor renders the request templates, resolves
+secrets, checks every resolved address is public (inside the connection, so DNS rebinding cannot
+slip past), follows no redirects, caps responses at 1 MB and masks secrets in everything it
+returns. A session copies its tool definitions when it starts (from the draft, or the version's
+snapshot), and the runtime calls `/internal/sessions/{id}/tools/{tool}/call` against that copy.
+The engine owns the conversational rules: argument checks, waiting and failure lines, confirm
+first and the Tool call node.
+
 ## Background jobs
 
 The API runs an in-process worker over a `jobs` table: knowledge indexing and memory extraction.

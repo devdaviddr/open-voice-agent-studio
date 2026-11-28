@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { cn } from 'cn'
 import {
   toolQuery,
+  toolTemplatesQuery,
   useTryTool,
   useUpdateTool,
   type ToolOut,
@@ -127,6 +128,7 @@ function ToolForm({ tool }: { tool: ToolOut }) {
       </header>
       <div className="grid gap-6 px-8 py-6 lg:grid-cols-[minmax(0,1fr)_420px]">
         <div className="flex flex-col gap-6">
+          {tool.template && <SetupCard templateId={tool.template} missing={tool.missing_secrets} />}
           <Card>
             <CardHeader>
               <CardTitle>What it does</CardTitle>
@@ -414,6 +416,55 @@ function ToolForm({ tool }: { tool: ToolOut }) {
         <TryPanel toolId={toolId} rows={rows} dirty={dirty} hasSample={!!tool.sample} />
       </div>
     </>
+  )
+}
+
+/** Setup steps for a tool started from the gallery (spec/tools FR-4). */
+function SetupCard({ templateId, missing }: { templateId: string; missing: string[] }) {
+  const { data: templates = [] } = useQuery(toolTemplatesQuery)
+  const t = templates.find((x) => x.id === templateId)
+  if (!t) return null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          Set up {t.service}: {t.title}
+        </CardTitle>
+        <CardDescription>
+          {t.summary}{' '}
+          {t.docs_url && (
+            <a href={t.docs_url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              API docs
+            </a>
+          )}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 text-sm">
+        <ol className="list-decimal space-y-1 pl-5">
+          {t.checklist.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        {t.secrets.length > 0 && (
+          <ul className="flex flex-col gap-1.5">
+            {t.secrets.map((s) => (
+              <li key={s.name} className="flex flex-wrap items-baseline gap-2 text-xs">
+                <Badge variant={missing.includes(s.name) ? 'destructive' : 'secondary'}>
+                  {missing.includes(s.name) ? 'missing' : 'set'}
+                </Badge>
+                <code>{s.name}</code>
+                <span className="text-muted-foreground">{s.how}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {missing.length > 0 && (
+          <Link to="/settings" className="self-start text-xs underline underline-offset-2">
+            Add secrets in Settings
+          </Link>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 

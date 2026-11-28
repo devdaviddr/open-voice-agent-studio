@@ -19,6 +19,7 @@ Its definition is one JSON document, the `AgentSpec`, defined in `packages/core`
 | **Agent step** | A stretch of conversation with its own prompt. It can override the model, temperature and voice, narrow which documents and tools it uses, and add the best document passages to every turn. |
 | **Extract** | Reads the conversation and fills variables, checking their types. Silent. |
 | **Router** | Chooses where to go next from conditions alone. Silent. |
+| **Tool call** | Calls one of your tools at that point, saves fields of the response into variables, and sets `tool.ok` and `tool.status` for routing. Silent. |
 | **End** | Says goodbye and tags the session with an outcome, such as `booked`. |
 | **Note** | A comment on the canvas. Ignored when the agent runs. |
 
@@ -64,6 +65,31 @@ With memory on, when a session for a known caller ends, the LLM picks out lastin
 is called Rex.") and they are stored for that agent and caller. The next session starts with the
 five most recent; the `recall_memory` tool searches the rest. Facts can be deleted one by one, or a
 caller forgotten entirely.
+
+## Tools and secrets
+
+A **tool** is one call to a web service: "find free slots", "send an SMS". You define it once in
+the workspace (or start from the **gallery**) with a "when to use it" description, parameters the
+agent fills in, and a request that uses `{{param}}`, `{{secrets.NAME}}` and agent variables.
+**Secrets** hold API keys; their values are encrypted and can be replaced but never read back, and
+they appear in the studio only as `[secret:NAME]`.
+
+An agent uses a tool in two ways:
+
+- **The agent decides:** attach the tool to the agent (and narrow per Agent step). The LLM calls it
+  when the conversation needs it. Arguments are checked first; the agent says the tool's waiting
+  line; if the call fails it uses the failure line rather than inventing a result.
+- **The flow decides:** a Tool call node always calls it, with arguments from variables, and edges
+  route on `tool.ok`.
+
+A tool marked **confirm first** only runs after the agent has read the details back and the caller
+agreed. A **mock** response lets console tests run without touching the real service. Built-in
+tools let the agent end the call, search documents, recall memories, move to another step
+(`go_to_node`) or record a value (`set_variable`).
+
+Publishing keeps a copy of the tools a version uses, so editing a tool never changes a live
+agent. Tools can only reach public addresses unless the operator allows a host in
+`OVAS_TOOL_ALLOWED_HOSTS`.
 
 ## Voice in the console
 

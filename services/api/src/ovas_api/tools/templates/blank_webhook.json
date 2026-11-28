@@ -1,0 +1,20 @@
+{
+  "id": "blank_webhook",
+  "title": "Any web API",
+  "service": "Blank webhook",
+  "summary": "Start from an empty tool and describe any HTTP call yourself.",
+  "docs_url": null,
+  "secrets": [],
+  "checklist": [
+    "Name the tool and say when the agent should use it.",
+    "Add parameters for what the agent fills in, and use them in the URL or body as {{name}}.",
+    "Store keys as secrets and use them as {{secrets.NAME}}; then press Run."
+  ],
+  "definition": {
+    "name": "my_web_api",
+    "description": "",
+    "parameters": {"type": "object", "properties": {}, "required": []},
+    "method": "GET",
+    "url": "https://"
+  }
+}

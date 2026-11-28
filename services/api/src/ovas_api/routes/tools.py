@@ -1,17 +1,18 @@
 """Workspace tool library: create, edit, duplicate, delete and try tools (spec/tools FR-2, FR-3)."""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import Float, Integer, cast, func, select
 
 from ovas_api.auth import CurrentUser, Db
-from ovas_api.models import Secret, Tool
+from ovas_api.models import Secret, SessionEvent, Tool
 from ovas_api.tools import secrets as secret_store
 from ovas_api.tools.executor import ToolResult, execute
+from ovas_api.tools.templates import ToolTemplate, templates
 from ovas_core.tools import SampleResponse, WebhookTool, argument_errors, secret_names
 
 router = APIRouter(prefix="/v1/tools", tags=["tools"])
@@ -109,6 +110,79 @@ async def create_tool(body: ToolCreate, principal: CurrentUser, db: Db) -> ToolO
     await db.commit()
     await db.refresh(tool)
     return await _out(db, tool)
+
+
+class FromTemplate(BaseModel):
+    template: str
+
+
+class ToolStats(BaseModel):
+    calls: int
+    failures: int
+    median_ms: int | None
+
+
+@router.get("/templates")
+async def list_templates(_: CurrentUser) -> list[ToolTemplate]:
+    """The integration gallery (FR-4)."""
+    return list(templates().values())
+
+
+@router.post("/from-template", status_code=201)
+async def create_from_template(body: FromTemplate, principal: CurrentUser, db: Db) -> ToolOut:
+    template = templates().get(body.template)
+    if template is None:
+        raise HTTPException(404, "No such template.")
+    taken = set(
+        await db.scalars(select(Tool.name).where(Tool.workspace_id == principal.workspace_id))
+    )
+    name = template.definition.name
+    n = 2
+    while name in taken:
+        name = f"{template.definition.name[:60]}_{n}"
+        n += 1
+    definition = template.definition.model_copy(update={"name": name})
+    tool = Tool(
+        workspace_id=principal.workspace_id,
+        name=name,
+        definition=definition.model_dump(mode="json"),
+        template=template.id,
+    )
+    db.add(tool)
+    await db.commit()
+    await db.refresh(tool)
+    return await _out(db, tool)
+
+
+@router.get("/stats")
+async def tool_stats(
+    principal: CurrentUser, db: Db, days: int = Query(default=7, ge=1, le=90)
+) -> dict[str, ToolStats]:
+    """Live (not mock) calls per tool over the last days, from session events (FR-5)."""
+    since = datetime.now(UTC) - timedelta(days=days)
+    tool_id = SessionEvent.payload["tool_id"].astext
+    failed = SessionEvent.payload["ok"].astext != "true"
+    latency = cast(SessionEvent.payload["latency_ms"].astext, Float)
+    rows = await db.execute(
+        select(
+            tool_id,
+            func.count(),
+            func.count().filter(failed),
+            cast(func.percentile_cont(0.5).within_group(latency), Integer),
+        )
+        .where(
+            SessionEvent.workspace_id == principal.workspace_id,
+            SessionEvent.type == "tool_result",
+            SessionEvent.created_at >= since,
+            tool_id.is_not(None),
+            SessionEvent.payload["mock"].astext.is_distinct_from("true"),
+        )
+        .group_by(tool_id)
+    )
+    return {
+        str(tid): ToolStats(calls=calls, failures=failures, median_ms=median)
+        for tid, calls, failures, median in rows
+    }
 
 
 @router.get("/{tool_id}")
