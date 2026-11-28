@@ -11,6 +11,17 @@ export async function signUp(page: Page) {
   await expect(page).toHaveURL(/\/agents$/)
 }
 
+export const OWNER = { email: 'e2e-owner@example.com', password: 'correct horse battery staple' }
+
+/** Sign in as the workspace owner created by owner.setup.ts (owner-only steps, e.g. secrets). */
+export async function signInAsOwner(page: Page) {
+  await page.goto('/sign-in')
+  await page.getByLabel('Email').fill(OWNER.email)
+  await page.getByLabel('Password').fill(OWNER.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/agents$/)
+}
+
 export async function newAgent(page: Page, name: string, template: 'Blank' | 'Dental receptionist') {
   await page.getByRole('button', { name: 'New agent' }).first().click()
   await page.getByLabel('Name').fill(name)

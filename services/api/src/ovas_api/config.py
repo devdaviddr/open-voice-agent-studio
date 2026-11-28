@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     # Knowledge base embeddings (MVP FR-15): downloaded on first use into the cache dir.
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_cache_dir: str | None = None
+    # Hosts and IP ranges tools may call even though they are private (spec/tools FR-14).
+    tool_allowed_hosts: list[str] = []
     # Run the background job worker inside the API process.
     job_worker: bool = True
 

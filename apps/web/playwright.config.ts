@@ -5,7 +5,6 @@ const port = process.env.E2E_WEB_PORT ?? '5173'
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: '**/*.e2e.ts',
   timeout: 120_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
@@ -17,5 +16,13 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'setup', testMatch: /owner\.setup\.ts/ },
+    {
+      name: 'chromium',
+      testMatch: '**/*.e2e.ts',
+      dependencies: ['setup'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+  ],
 })
