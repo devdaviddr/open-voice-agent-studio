@@ -61,5 +61,26 @@ class ApiClient:
         res.raise_for_status()
         return res.json()
 
+    async def assistant_context(self, thread_id: str) -> dict[str, Any]:
+        res = await self.http.get(f"/internal/assistant/threads/{thread_id}")
+        res.raise_for_status()
+        return res.json()
+
+    async def assistant_messages(
+        self, thread_id: str, messages: list[dict[str, Any]], state: str | None = None
+    ) -> None:
+        res = await self.http.post(
+            f"/internal/assistant/threads/{thread_id}/messages",
+            json={"messages": messages, "state": state},
+        )
+        res.raise_for_status()
+
+    async def assistant_proposal(self, thread_id: str, proposal: dict[str, Any]) -> str:
+        res = await self.http.post(
+            f"/internal/assistant/threads/{thread_id}/proposals", json=proposal
+        )
+        res.raise_for_status()
+        return res.json()["id"]
+
     async def aclose(self) -> None:
         await self.http.aclose()

@@ -267,3 +267,42 @@ class Tool(IdMixin, Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class AssistantThread(IdMixin, Base):
+    """One user's conversation with the builder assistant about one agent (assistant FR-10)."""
+
+    __tablename__ = "assistant_threads"
+    __table_args__ = (UniqueConstraint("agent_id", "user_id"),)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # interviewing -> planned -> editing (spec/builder-assistant FR-2, FR-3)
+    state: Mapped[str] = mapped_column(String(20), default="editing")
+    messages: Mapped[list] = mapped_column(JSONB, default=list)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class AssistantProposal(IdMixin, Base):
+    """A set of graph operations and the draft they produce, awaiting review (ADR-0021)."""
+
+    __tablename__ = "assistant_proposals"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    thread_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("assistant_threads.id", ondelete="CASCADE"), index=True
+    )
+    base_revision: Mapped[int] = mapped_column(Integer)
+    ops: Mapped[list] = mapped_column(JSONB)
+    spec: Mapped[dict] = mapped_column(JSONB)
+    issues: Mapped[list] = mapped_column(JSONB, default=list)
+    summary: Mapped[list] = mapped_column(JSONB, default=list)
+    drafted_tools: Mapped[list] = mapped_column(JSONB, default=list)
+    # open -> accepted | rejected | stale
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    accepted_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)

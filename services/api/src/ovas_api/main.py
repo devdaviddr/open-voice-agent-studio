@@ -12,6 +12,8 @@ from ovas_api.config import get_settings
 from ovas_api.db import get_engine, get_sessionmaker
 from ovas_api.routes import (
     agents,
+    assistant,
+    assistant_internal,
     auth,
     internal,
     knowledge,
@@ -55,6 +57,8 @@ app.include_router(tools.router)
 app.include_router(llm.router)
 app.include_router(sessions.router)
 app.include_router(internal.router)
+app.include_router(assistant.router)
+app.include_router(assistant_internal.router)
 
 
 async def service_health(base_url: str) -> dict:

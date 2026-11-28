@@ -22,6 +22,57 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/internal/assistant/threads/{thread_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Context */
+    get: operations['context_internal_assistant_threads__thread_id__get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/internal/assistant/threads/{thread_id}/messages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Append Messages */
+    post: operations['append_messages_internal_assistant_threads__thread_id__messages_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/internal/assistant/threads/{thread_id}/proposals': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Store Proposal */
+    post: operations['store_proposal_internal_assistant_threads__thread_id__proposals_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/internal/sessions/{session_id}': {
     parameters: {
       query?: never
@@ -168,6 +219,83 @@ export interface paths {
     head?: never
     /** Patch Agent */
     patch: operations['patch_agent_v1_agents__agent_id__patch']
+    trace?: never
+  }
+  '/v1/agents/{agent_id}/assistant': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read Thread */
+    get: operations['read_thread_v1_agents__agent_id__assistant_get']
+    put?: never
+    post?: never
+    /**
+     * Clear Thread
+     * @description Start over (FR-10): forget the conversation; open proposals are dropped.
+     */
+    delete: operations['clear_thread_v1_agents__agent_id__assistant_delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/agents/{agent_id}/assistant/proposals/{proposal_id}/accept': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Accept
+     * @description Check the draft has not moved, create drafted tools, return the spec to apply (FR-4, FR-6).
+     *
+     *     The studio applies the returned spec as one undoable edit and saves it as usual.
+     */
+    post: operations['accept_v1_agents__agent_id__assistant_proposals__proposal_id__accept_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/agents/{agent_id}/assistant/proposals/{proposal_id}/reject': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Reject */
+    post: operations['reject_v1_agents__agent_id__assistant_proposals__proposal_id__reject_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/agents/{agent_id}/assistant/session': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Open Stream */
+    post: operations['open_stream_v1_agents__agent_id__assistant_session_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
   '/v1/agents/{agent_id}/diff': {
@@ -1014,6 +1142,24 @@ export interface components {
        */
       updated_at: string
     }
+    /** AssistantMessage */
+    AssistantMessage: {
+      /** Plan */
+      plan?: {
+        [key: string]: unknown
+      } | null
+      /** Proposal Id */
+      proposal_id?: string | null
+      /**
+       * Quick Replies
+       * @default []
+       */
+      quick_replies: string[]
+      /** Role */
+      role: string
+      /** Text */
+      text: string
+    }
     /** Body_upload_v1_knowledge_post */
     Body_upload_v1_knowledge_post: {
       /** File */
@@ -1086,6 +1232,57 @@ export interface components {
       kind: 'node' | 'edge' | 'setting' | 'variable' | 'other'
       /** Label */
       label: string
+    }
+    /**
+     * Context
+     * @description What the assistant may see (FR-6, FR-11): no secret values, no session transcripts.
+     */
+    Context: {
+      /**
+       * Agent Id
+       * Format: uuid
+       */
+      agent_id: string
+      /** Agent Name */
+      agent_name: string
+      /** Documents */
+      documents: {
+        [key: string]: unknown
+      }[]
+      /** Draft */
+      draft: {
+        [key: string]: unknown
+      }
+      /** Knowledge Ids */
+      knowledge_ids: string[]
+      llm: components['schemas']['ResolvedLlm']
+      /** Messages */
+      messages: {
+        [key: string]: unknown
+      }[]
+      /** Revision */
+      revision: number
+      /** State */
+      state: string
+      /**
+       * Thread Id
+       * Format: uuid
+       */
+      thread_id: string
+      /** Tool Ids */
+      tool_ids: string[]
+      /** Tools */
+      tools: {
+        [key: string]: unknown
+      }[]
+    }
+    /** Created */
+    Created: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
     }
     /** Diff */
     Diff: {
@@ -1690,6 +1887,15 @@ export interface components {
        */
       enabled: boolean
     }
+    /** Messages */
+    Messages: {
+      /** Messages */
+      messages: {
+        [key: string]: unknown
+      }[]
+      /** State */
+      state?: string | null
+    }
     /** MockResponse */
     MockResponse: {
       /** Body */
@@ -1704,6 +1910,29 @@ export interface components {
        * @default 200
        */
       status: number
+    }
+    /** NewProposal */
+    NewProposal: {
+      /** Base Revision */
+      base_revision: number
+      /** Drafted Tools */
+      drafted_tools?: {
+        [key: string]: unknown
+      }[]
+      /** Issues */
+      issues?: {
+        [key: string]: unknown
+      }[]
+      /** Ops */
+      ops: {
+        [key: string]: unknown
+      }[]
+      /** Spec */
+      spec: {
+        [key: string]: unknown
+      }
+      /** Summary */
+      summary?: string[]
     }
     /** NoteData */
     NoteData: {
@@ -1747,6 +1976,36 @@ export interface components {
       say: string
       /** Term */
       term: string
+    }
+    /** ProposalOut */
+    ProposalOut: {
+      /** Base Revision */
+      base_revision: number
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Drafted Tools */
+      drafted_tools: string[]
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Issues */
+      issues: {
+        [key: string]: unknown
+      }[]
+      /** Ops */
+      ops: {
+        [key: string]: unknown
+      }[]
+      spec: components['schemas']['AgentSpec-Output']
+      /** Status */
+      status: string
+      /** Summary */
+      summary: string[]
     }
     /** Publish */
     Publish: {
@@ -2077,6 +2336,13 @@ export interface components {
       /** Password */
       password: string
     }
+    /** Stale */
+    Stale: {
+      /** Current Revision */
+      current_revision: number
+      /** Detail */
+      detail: string
+    }
     /** StartData */
     'StartData-Input': {
       /** First Message */
@@ -2125,6 +2391,11 @@ export interface components {
        */
       type: 'start'
     }
+    /** StreamOut */
+    StreamOut: {
+      /** Stream Url */
+      stream_url: string
+    }
     /** SttSettings */
     'SttSettings-Input': {
       /**
@@ -2157,6 +2428,19 @@ export interface components {
       how: string
       /** Name */
       name: string
+    }
+    /** ThreadOut */
+    ThreadOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Messages */
+      messages: components['schemas']['AssistantMessage'][]
+      open_proposal: components['schemas']['ProposalOut'] | null
+      /** State */
+      state: string
     }
     /** ToolCallData */
     'ToolCallData-Input': {
@@ -2646,12 +2930,15 @@ export type AgentStepDataOutput = components['schemas']['AgentStepData-Output']
 export type AgentStepNodeInput = components['schemas']['AgentStepNode-Input']
 export type AgentStepNodeOutput = components['schemas']['AgentStepNode-Output']
 export type AgentSummary = components['schemas']['AgentSummary']
+export type AssistantMessage = components['schemas']['AssistantMessage']
 export type BodyUploadV1KnowledgePost = components['schemas']['Body_upload_v1_knowledge_post']
 export type BuiltinToolRefInput = components['schemas']['BuiltinToolRef-Input']
 export type BuiltinToolRefOutput = components['schemas']['BuiltinToolRef-Output']
 export type CelConditionInput = components['schemas']['CelCondition-Input']
 export type CelConditionOutput = components['schemas']['CelCondition-Output']
 export type Change = components['schemas']['Change']
+export type Context = components['schemas']['Context']
+export type Created = components['schemas']['Created']
 export type Diff = components['schemas']['Diff']
 export type DraftInput = components['schemas']['Draft-Input']
 export type DraftOutput = components['schemas']['Draft-Output']
@@ -2700,12 +2987,15 @@ export type MemoryOut = components['schemas']['MemoryOut']
 export type MemoryQuery = components['schemas']['MemoryQuery']
 export type MemorySettingsInput = components['schemas']['MemorySettings-Input']
 export type MemorySettingsOutput = components['schemas']['MemorySettings-Output']
+export type Messages = components['schemas']['Messages']
 export type MockResponse = components['schemas']['MockResponse']
+export type NewProposal = components['schemas']['NewProposal']
 export type NoteData = components['schemas']['NoteData']
 export type NoteNodeInput = components['schemas']['NoteNode-Input']
 export type NoteNodeOutput = components['schemas']['NoteNode-Output']
 export type Position = components['schemas']['Position']
 export type PronunciationEntry = components['schemas']['PronunciationEntry']
+export type ProposalOut = components['schemas']['ProposalOut']
 export type Publish = components['schemas']['Publish']
 export type PublishRejected = components['schemas']['PublishRejected']
 export type RecordingSettingsInput = components['schemas']['RecordingSettings-Input']
@@ -2730,13 +3020,16 @@ export type SettingsOverrideInput = components['schemas']['SettingsOverride-Inpu
 export type SettingsOverrideOutput = components['schemas']['SettingsOverride-Output']
 export type SignIn = components['schemas']['SignIn']
 export type SignUp = components['schemas']['SignUp']
+export type Stale = components['schemas']['Stale']
 export type StartDataInput = components['schemas']['StartData-Input']
 export type StartDataOutput = components['schemas']['StartData-Output']
 export type StartNodeInput = components['schemas']['StartNode-Input']
 export type StartNodeOutput = components['schemas']['StartNode-Output']
+export type StreamOut = components['schemas']['StreamOut']
 export type SttSettingsInput = components['schemas']['SttSettings-Input']
 export type SttSettingsOutput = components['schemas']['SttSettings-Output']
 export type TemplateSecret = components['schemas']['TemplateSecret']
+export type ThreadOut = components['schemas']['ThreadOut']
 export type ToolCallDataInput = components['schemas']['ToolCallData-Input']
 export type ToolCallDataOutput = components['schemas']['ToolCallData-Output']
 export type ToolCallIn = components['schemas']['ToolCallIn']
@@ -2786,6 +3079,111 @@ export interface operations {
           'application/json': {
             [key: string]: unknown
           }
+        }
+      }
+    }
+  }
+  context_internal_assistant_threads__thread_id__get: {
+    parameters: {
+      query?: never
+      header?: {
+        'x-internal-key'?: string | null
+      }
+      path: {
+        thread_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Context']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  append_messages_internal_assistant_threads__thread_id__messages_post: {
+    parameters: {
+      query?: never
+      header?: {
+        'x-internal-key'?: string | null
+      }
+      path: {
+        thread_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['Messages']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  store_proposal_internal_assistant_threads__thread_id__proposals_post: {
+    parameters: {
+      query?: never
+      header?: {
+        'x-internal-key'?: string | null
+      }
+      path: {
+        thread_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewProposal']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Created']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
         }
       }
     }
@@ -3159,6 +3557,178 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AgentSummary']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_thread_v1_agents__agent_id__assistant_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ThreadOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  clear_thread_v1_agents__agent_id__assistant_delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  accept_v1_agents__agent_id__assistant_proposals__proposal_id__accept_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+        proposal_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': unknown
+        }
+      }
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Stale']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  reject_v1_agents__agent_id__assistant_proposals__proposal_id__reject_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+        proposal_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  open_stream_v1_agents__agent_id__assistant_session_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['StreamOut']
         }
       }
       /** @description Validation Error */
