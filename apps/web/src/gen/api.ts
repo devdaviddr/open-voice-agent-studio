@@ -912,6 +912,14 @@ export interface paths {
 export type webhooks = Record<string, never>
 export interface components {
   schemas: {
+    /** Accepted */
+    Accepted: {
+      /** Created Tools */
+      created_tools: {
+        [key: string]: string
+      }
+      spec: components['schemas']['AgentSpec-Output']
+    }
     /** AgentCreate */
     AgentCreate: {
       /**
@@ -2919,6 +2927,7 @@ export interface components {
   headers: never
   pathItems: never
 }
+export type Accepted = components['schemas']['Accepted']
 export type AgentCreate = components['schemas']['AgentCreate']
 export type AgentPatch = components['schemas']['AgentPatch']
 export type AgentSettingsInput = components['schemas']['AgentSettings-Input']
@@ -3654,7 +3663,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': unknown
+          'application/json': components['schemas']['Accepted']
         }
       }
       /** @description Conflict */

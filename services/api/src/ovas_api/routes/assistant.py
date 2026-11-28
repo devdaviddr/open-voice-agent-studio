@@ -177,6 +177,7 @@ async def open_stream(agent_id: uuid.UUID, principal: CurrentUser, db: Db) -> St
 
 @router.post(
     "/proposals/{proposal_id}/accept",
+    response_model=Accepted,
     responses={409: {"model": Stale}},
 )
 async def accept(agent_id: uuid.UUID, proposal_id: uuid.UUID, principal: CurrentUser, db: Db):

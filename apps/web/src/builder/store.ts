@@ -20,6 +20,15 @@ import {
 } from './convert'
 import { IDLE, nextActivity, type Activity, type ActivityEvent } from './activity'
 
+export type Proposal = {
+  id: string
+  baseRevision: number
+  spec: AgentSpec
+  summary: string[]
+  issues: { code: string; message: string }[]
+  draftedTools: string[]
+}
+
 export type SaveState = 'saved' | 'pending' | 'saving' | 'conflict' | 'error'
 
 type Content = { nodes: FlowNode[]; edges: FlowEdge[]; meta: Meta }
@@ -30,6 +39,11 @@ type State = Content & {
   /** Increments on every load so subscribers can tell a reload from an edit. */
   loadCount: number
   issues: Issue[]
+  /** The assistant's open proposal, shown as ghosts until accepted or rejected. */
+  proposal: Proposal | null
+  setProposal: (p: Proposal | null) => void
+  /** Replace the draft with `spec` as one undoable edit (an accepted proposal). */
+  applySpec: (spec: AgentSpec) => void
   /** What the test console's session is doing, animated on the canvas (MVP FR-24). */
   activity: Activity
   saveState: SaveState
@@ -114,6 +128,7 @@ export const useBuilder = create<State>()(
       meta: {} as Meta,
       issues: [],
       activity: IDLE,
+      proposal: null,
       saveState: 'saved',
       conflictRevision: null,
       clipboard: null,
@@ -125,6 +140,8 @@ export const useBuilder = create<State>()(
           revision,
           ...flow,
           issues: [],
+          // A reload of the same agent keeps an open proposal; another agent drops it.
+          proposal: agentId === get().agentId ? get().proposal : null,
           saveState: 'saved',
           conflictRevision: null,
           loadCount: get().loadCount + 1,
@@ -242,6 +259,13 @@ export const useBuilder = create<State>()(
       },
 
       setIssues: (issues) => set({ issues }),
+      setProposal: (proposal) => set({ proposal }),
+      applySpec: (spec) => {
+        const { nodes, edges, meta } = specToFlow(spec)
+        lastEdit = 0 // its own undo step
+        set({ nodes, edges, meta, proposal: null })
+        lastEdit = 0 // and the next edit starts a new one
+      },
       track: (e) => {
         const activity = nextActivity(get().activity, e)
         set({ activity })
