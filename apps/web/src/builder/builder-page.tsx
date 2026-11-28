@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import {
@@ -9,9 +9,21 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  type EdgeChangeset,
+  type NodeChangeset,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { ArrowLeft, Check, CircleAlert, CloudOff, Loader2, MessageSquare, Redo2, Undo2 } from 'lucide-react'
+import {
+  ArrowLeft,
+  Check,
+  CircleAlert,
+  CloudOff,
+  Loader2,
+  MessageSquare,
+  Redo2,
+  Sparkles,
+  Undo2,
+} from 'lucide-react'
 import { useStore } from 'zustand'
 import { agentQuery, draftQuery, DraftConflictError, saveDraft, validateSpec } from '@/api/agents'
 import {
@@ -29,10 +41,12 @@ import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { flowToSpec, type NodeKind } from './convert'
+import { flowToSpec, type FlowEdge, type FlowNode, type NodeKind } from './convert'
 import { edgeTypes, KINDS, nodeTypes } from './flow-components'
 import { Inspector } from './inspector'
+import { AssistantPanel } from './assistant-panel'
 import { TestConsole } from './console'
+import { withGhosts } from './proposal-ghosts'
 import { PublishButton, VersionsButton } from './versions'
 import { contentKey, isValidConnection, redo, undo, useBuilder } from './store'
 
@@ -52,7 +66,8 @@ function Builder({ agentId }: { agentId: string }) {
   const { data: agent } = useSuspenseQuery(agentQuery(agentId))
   const { data: draft } = useSuspenseQuery(draftQuery(agentId))
   const loadedFor = useBuilder((s) => s.agentId)
-  const [testing, setTesting] = useState(false)
+  const [panel, setPanel] = useState<'inspector' | 'test' | 'assistant'>('inspector')
+  const testing = panel === 'test'
 
   useEffect(() => {
     useBuilder.getState().load(agentId, draft.revision, draft.spec)
@@ -70,16 +85,22 @@ function Builder({ agentId }: { agentId: string }) {
         name={agent.name}
         liveVersion={agent.live_version}
         testing={testing}
-        onToggleTest={() => setTesting((t) => !t)}
+        onToggleTest={() => setPanel((p) => (p === 'test' ? 'inspector' : 'test'))}
+        assisting={panel === 'assistant'}
+        onToggleAssistant={() => setPanel((p) => (p === 'assistant' ? 'inspector' : 'assistant'))}
       />
       <div className="flex min-h-0 flex-1">
         <Palette />
         <main className="min-w-0 flex-1">
           <Canvas />
         </main>
-        {testing ? (
+        {panel === 'test' ? (
           <aside className="w-[420px] shrink-0 border-l" aria-label="Test console">
-            <TestConsole agentId={agentId} onClose={() => setTesting(false)} />
+            <TestConsole agentId={agentId} onClose={() => setPanel('inspector')} />
+          </aside>
+        ) : panel === 'assistant' ? (
+          <aside className="w-[420px] shrink-0 border-l" aria-label="Assistant">
+            <AssistantPanel agentId={agentId} onClose={() => setPanel('inspector')} />
           </aside>
         ) : (
           <aside className="w-80 shrink-0 border-l" aria-label="Inspector">
@@ -97,10 +118,28 @@ function Builder({ agentId }: { agentId: string }) {
 }
 
 function Canvas() {
-  const nodes = useBuilder((s) => s.nodes)
-  const edges = useBuilder((s) => s.edges)
-  const { onNodesChange, onEdgesChange, onConnect, addNode } = useBuilder.getState()
+  const draftNodes = useBuilder((s) => s.nodes)
+  const draftEdges = useBuilder((s) => s.edges)
+  const proposal = useBuilder((s) => s.proposal)
+  // An open assistant proposal is drawn as ghosts over the draft (builder-assistant FR-4).
+  const { nodes, edges } = useMemo(
+    () => withGhosts(draftNodes, draftEdges, proposal?.spec ?? null),
+    [draftNodes, draftEdges, proposal],
+  )
+  const { onConnect, addNode } = useBuilder.getState()
   const { screenToFlowPosition } = useReactFlow()
+  // Ghosts are not in the draft: drop React Flow's changes for them (their measurements would
+  // otherwise rewrite the node list, re-render the ghosts and loop, starving autosave).
+  const onNodesChange = useCallback((changes: NodeChangeset<FlowNode>) => {
+    const ids = new Set(useBuilder.getState().nodes.map((n) => n.id))
+    for (const c of changes.toArray()) if ('id' in c && !ids.has(c.id)) changes.removeForNode(c.id)
+    if (!changes.isEmpty()) useBuilder.getState().onNodesChange(changes)
+  }, [])
+  const onEdgesChange = useCallback((changes: EdgeChangeset<FlowEdge>) => {
+    const ids = new Set(useBuilder.getState().edges.map((e) => e.id))
+    for (const c of changes.toArray()) if ('id' in c && !ids.has(c.id)) changes.removeForEdge(c.id)
+    if (!changes.isEmpty()) useBuilder.getState().onEdgesChange(changes)
+  }, [])
 
   const onDrop = useCallback(
     (e: DragEvent) => {
@@ -207,12 +246,16 @@ function TopBar({
   liveVersion,
   testing,
   onToggleTest,
+  assisting,
+  onToggleAssistant,
 }: {
   agentId: string
   name: string
   liveVersion: number | null | undefined
   testing: boolean
   onToggleTest: () => void
+  assisting: boolean
+  onToggleAssistant: () => void
 }) {
   const revision = useBuilder((s) => s.revision)
   const issues = useBuilder((s) => s.issues)
@@ -282,6 +325,14 @@ function TopBar({
           aria-pressed={testing}
         >
           <MessageSquare className="size-3.5" /> Test
+        </Button>
+        <Button
+          size="sm"
+          variant={assisting ? 'secondary' : 'outline'}
+          onClick={onToggleAssistant}
+          aria-pressed={assisting}
+        >
+          <Sparkles className="size-3.5" /> Assistant
         </Button>
         <PublishButton agentId={agentId} />
       </div>
