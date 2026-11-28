@@ -8,9 +8,11 @@ import type {
   NoteNode,
   RouterNode,
   StartNode,
+  ToolCallNode,
 } from '@/gen/agent-spec'
 
-export type SpecNode = StartNode | AgentStepNode | ExtractNode | RouterNode | EndNode | NoteNode
+export type SpecNode =
+  StartNode | AgentStepNode | ExtractNode | RouterNode | ToolCallNode | EndNode | NoteNode
 export type NodeKind = SpecNode['type']
 type FlowNodeOf<K extends NodeKind> = RFNode<
   Extract<SpecNode, { type: K }>['data'] & Record<string, unknown>,
@@ -28,7 +30,7 @@ export type Meta = Omit<AgentSpec, 'graph'>
 export function specToFlow(spec: AgentSpec): { nodes: FlowNode[]; edges: FlowEdge[]; meta: Meta } {
   const { graph, ...meta } = spec
   const nodes = graph.nodes
-    .filter((n): n is SpecNode => n.type !== 'tool_call' && n.type !== 'handoff')
+    .filter((n): n is SpecNode => n.type !== 'handoff')
     .map((n) => ({ id: n.id, type: n.type, position: n.position, data: n.data }) as FlowNode)
   const edges = graph.edges.map((e): FlowEdge => ({
     id: e.id,

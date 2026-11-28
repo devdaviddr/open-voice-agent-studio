@@ -77,6 +77,12 @@ function describe(e: Record<string, unknown>): Item | null {
       }
     case 'tool_call':
       return { kind: 'event', text: `tool ${e.name}(${JSON.stringify(e.arguments)})` }
+    case 'tool_confirm': {
+      const args = Object.entries((e.arguments as Record<string, unknown>) ?? {})
+        .map(([k, v]) => `${k}: ${String(v)}`)
+        .join(', ')
+      return { kind: 'event', tone: 'warn', text: `${e.name} waits for the caller's yes (${args})` }
+    }
     case 'knowledge':
       return { kind: 'event', text: `knowledge “${e.query}”: ${(e.results as unknown[]).length} results` }
     case 'memory': {

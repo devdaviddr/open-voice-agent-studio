@@ -88,3 +88,38 @@ test('the agent calls an attached tool, live and then mocked', async ({ page }) 
   await expect(panel.getByText('mock', { exact: true })).toBeVisible()
   await expect(panel.getByText(/^From the tool:.*mocked-slot/)).toBeVisible()
 })
+
+// spec/tools AC-7: a confirm-first tool only runs after the caller says yes.
+test('a confirm-first tool waits for the caller', async ({ page }) => {
+  await signInAsOwner(page)
+  await page.goto('/tools')
+  await page.getByRole('button', { name: 'New tool' }).click()
+  await expect(page).toHaveURL(/\/tools\/[0-9a-f-]+$/)
+  await page.getByLabel('Name', { exact: true }).fill('book_slot')
+  await page.getByLabel('When to use it').fill('Book a slot for the caller.')
+  await page.getByRole('button', { name: 'Add parameter' }).click()
+  await page.getByLabel('Parameter name').fill('email')
+  await page.getByLabel('URL').fill('http://stub-llm:8200/echo?email={{email}}')
+  await page.getByRole('switch', { name: /Confirm first/ }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+
+  await page.goto('/agents')
+  await newAgent(page, 'Booking agent', 'Blank')
+  await page.getByRole('checkbox', { name: /book_slot/ }).click()
+  await saved(page)
+  const panel = page.getByRole('complementary', { name: 'Test console' })
+  await page.getByRole('button', { name: 'Test' }).click()
+  await panel.getByRole('button', { name: 'Start session' }).click()
+
+  await say(page, 'Please book a slot for ana@example.com')
+  await expect(
+    panel.getByText(/book_slot waits for the caller's yes \(email: ana@example.com\)/),
+  ).toBeVisible()
+  await expect(panel.getByText(/^From the tool:.*needs_confirmation/)).toBeVisible()
+  await expect(panel.getByText(/^200 · \d+ ms$/)).toHaveCount(0)
+
+  await say(page, 'Yes, book the slot for ana@example.com')
+  await expect(panel.getByText(/^200 · \d+ ms$/)).toBeVisible()
+  await expect(panel.getByText(/^From the tool:.*"ok": true/)).toBeVisible()
+})

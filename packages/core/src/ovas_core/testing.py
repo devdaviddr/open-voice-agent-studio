@@ -12,9 +12,11 @@ class FakeLlm:
         replies: Sequence[str | ToolCall] | None = None,
         choices: list[int] | None = None,
         extract: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        agreements: list[bool] | None = None,
     ) -> None:
         self.replies = list(replies or [])
         self.choices = list(choices or [])
+        self.agreements = list(agreements or [])
         self.extract = extract or (lambda props: {k: None for k in props})
         self.stream_calls: list[dict[str, Any]] = []
         self.json_calls: list[dict[str, Any]] = []
@@ -33,6 +35,8 @@ class FakeLlm:
         props = schema["properties"]
         if "choice" in props:
             return {"choice": self.choices.pop(0) if self.choices else 0}
+        if "agreed" in props:
+            return {"agreed": self.agreements.pop(0) if self.agreements else True}
         if "summary" in props:
             return {"summary": "Caller is chatting."}
         return self.extract(props)

@@ -36,7 +36,7 @@ import { TestConsole } from './console'
 import { PublishButton, VersionsButton } from './versions'
 import { contentKey, isValidConnection, redo, undo, useBuilder } from './store'
 
-const PALETTE: NodeKind[] = ['agent_step', 'extract', 'router', 'end', 'note', 'start']
+const PALETTE: NodeKind[] = ['agent_step', 'extract', 'router', 'tool_call', 'end', 'note', 'start']
 const SAVE_DELAY = 1000
 const VALIDATE_DELAY = 400
 

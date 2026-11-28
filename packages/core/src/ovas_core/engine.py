@@ -20,6 +20,8 @@ from typing import Any, Protocol
 
 import celpy
 from celpy.adapter import json_to_cel
+from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
+from jsonpath_ng.parser import parse as jsonpath
 
 from ovas_core.spec import (
     AgentSpec,
@@ -33,6 +35,7 @@ from ovas_core.spec import (
     NoteNode,
     RouterNode,
     StartNode,
+    ToolCallNode,
     VariableDef,
     VoiceSettings,
 )
@@ -208,6 +211,25 @@ BUILTIN_TOOLS: dict[str, dict[str, Any]] = {
             "required": ["query"],
         },
     },
+    "go_to_node": {
+        "description": "Move the conversation to another step when the caller clearly needs it.",
+        "parameters": {
+            "type": "object",
+            "properties": {"step": {"type": "string", "description": "The step's name"}},
+            "required": ["step"],
+        },
+    },
+    "set_variable": {
+        "description": "Record a detail the caller gave, in one of the agent's variables.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "The variable's name"},
+                "value": {"type": ["string", "number", "boolean"]},
+            },
+            "required": ["name", "value"],
+        },
+    },
     "recall_memory": {
         "description": "Search what you remember about this caller from earlier conversations.",
         "parameters": {
@@ -235,6 +257,9 @@ class TextSession:
     # Workspace tools this session may call, by tool id (a snapshot; spec/tools FR-12).
     tools: dict[str, WebhookTool] = field(default_factory=dict)
     call_tool: ToolCaller | None = None
+    # Confirm-first calls waiting for the caller's yes: tool_id -> {args, turn} (spec/tools FR-8).
+    pending_confirm: dict[str, dict[str, Any]] = field(default_factory=dict)
+    goto: str | None = None  # set by the go_to_node tool, applied after the reply
 
     history: list[dict[str, Any]] = field(default_factory=list)
     summary: str = ""
@@ -323,6 +348,8 @@ class TextSession:
                 await self._advance(nxt, hops + 1)
         elif isinstance(node, ExtractNode):
             await self._run_extract(node, hops)
+        elif isinstance(node, ToolCallNode):
+            await self._run_tool_node(node, hops)
         elif isinstance(node, EndNode):
             if node.data.message:
                 await self._say(
@@ -468,6 +495,9 @@ class TextSession:
             )
         if self.ended:
             await self.emit("ended", {"outcome": self.outcome})
+        elif self.goto:
+            target, self.goto = self.goto, None
+            await self._advance(target)
 
     async def _system_prompt(self, node: AgentStepNode) -> str:
         parts = [render(self.spec.settings.prompt, self.variables)]
@@ -502,7 +532,7 @@ class TextSession:
         else:
             names.add("recall_memory")
         tools = [
-            {"type": "function", "function": {"name": n, **BUILTIN_TOOLS[n]}}
+            {"type": "function", "function": {"name": n, **self._builtin_spec(n)}}
             for n in sorted(names)
             if n in BUILTIN_TOOLS
         ]
@@ -519,6 +549,24 @@ class TextSession:
                 }
             )
         return tools or None
+
+    def _builtin_spec(self, name: str) -> dict[str, Any]:
+        spec = BUILTIN_TOOLS[name]
+        if name == "go_to_node":
+            steps = ", ".join(f'"{label}"' for label in self._step_labels())
+            return {**spec, "description": f"{spec['description']} Steps: {steps}."}
+        if name == "set_variable":
+            names = ", ".join(self.declared) or "none"
+            return {**spec, "description": f"{spec['description']} Variables: {names}."}
+        return spec
+
+    def _step_labels(self) -> dict[str, str]:
+        """Steps go_to_node may move to: label -> node id."""
+        return {
+            n.data.label: n.id
+            for n in self.nodes.values()
+            if not isinstance(n, StartNode) and hasattr(n.data, "label")
+        }
 
     def _workspace_tools(self, node: AgentStepNode) -> list[tuple[str, WebhookTool]]:
         """Attached workspace tools available in this step (spec/tools FR-6)."""
@@ -542,6 +590,12 @@ class TextSession:
             result: Any = {"ok": True}
         elif call.name == "search_knowledge" and self.search_knowledge:
             result = await self._knowledge(str(call.arguments.get("query", "")), node, 4)
+        elif call.name == "go_to_node":
+            result = self._go_to(str(call.arguments.get("step", "")))
+        elif call.name == "set_variable":
+            result = await self._set_from_tool(
+                call.arguments.get("name"), call.arguments.get("value")
+            )
         elif call.name == "recall_memory" and self.recall_memory:
             result = await self.recall_memory(str(call.arguments.get("query", "")), 5)
             await self.emit("memory", {"recalled": [{"fact": f} for f in result]})
@@ -576,6 +630,11 @@ class TextSession:
             await self.emit("tool_call", {**ids, "arguments": call.arguments, "mock": False})
             await self.emit("tool_result", {**ids, **outcome, "latency_ms": 0})
             return json.dumps(outcome)
+
+        if tool.confirm:
+            held = await self._confirmation(tool_id, tool, call.arguments, ids)
+            if held is not None:
+                return held
 
         if tool.wait_message:
             voice = (
@@ -619,6 +678,176 @@ class TextSession:
                 + " Do not invent a result.",
             }
         return json.dumps(reply, default=str)
+
+    async def _confirmation(
+        self, tool_id: str, tool: WebhookTool, arguments: dict[str, Any], ids: dict[str, Any]
+    ) -> str | None:
+        """None when the call may go ahead; otherwise the reply that holds it (spec/tools FR-8)."""
+        canon = json.dumps(arguments, sort_keys=True)
+        pending = self.pending_confirm.get(tool_id)
+        if pending is None or pending["args"] != canon or pending["turn"] >= self.usage["turns"]:
+            self.pending_confirm[tool_id] = {"args": canon, "turn": self.usage["turns"]}
+            await self.emit("tool_confirm", {**ids, "arguments": arguments})
+            details = ", ".join(f"{k}: {v}" for k, v in arguments.items())
+            return json.dumps(
+                {
+                    "ok": False,
+                    "status": "needs_confirmation",
+                    "instruction": "Before doing this, read these details back to the caller in "
+                    f"plain words and ask them to confirm: {details}. Call {tool.name} again "
+                    "with the same details only after they say yes.",
+                }
+            )
+        del self.pending_confirm[tool_id]
+        if await self._caller_agreed():
+            return None
+        await self.emit("tool_call", {**ids, "arguments": arguments, "mock": False})
+        await self.emit("tool_result", {**ids, "ok": False, "status": "declined", "latency_ms": 0})
+        return json.dumps(
+            {
+                "ok": False,
+                "status": "declined",
+                "instruction": "The caller did not agree, so it was not done. Ask what they "
+                "would like instead.",
+            }
+        )
+
+    async def _caller_agreed(self) -> bool:
+        """One small model call: did the caller's latest reply clearly agree?"""
+        self.usage["llm_calls"] += 1
+        try:
+            result = await self.llm.json(
+                [
+                    {
+                        "role": "system",
+                        "content": "The agent read some details back and asked the caller to "
+                        "confirm. Did the caller's latest reply clearly agree? Unclear means no.",
+                    },
+                    {"role": "user", "content": self._transcript(last=4)},
+                ],
+                model=self._model(),
+                schema={
+                    "type": "object",
+                    "properties": {"agreed": {"type": "boolean"}},
+                    "required": ["agreed"],
+                },
+            )
+        except (ValueError, TypeError):
+            return False
+        return result.get("agreed") is True
+
+    def _go_to(self, step: str) -> dict[str, Any]:
+        labels = self._step_labels()
+        wanted = step.strip().lower()
+        target = next((i for label, i in labels.items() if label.lower() == wanted), None)
+        if target is None and step in self.nodes and not isinstance(self.nodes[step], StartNode):
+            target = step
+        if target is None:
+            return {"ok": False, "error": f"No step called {step!r}.", "steps": list(labels)}
+        self.goto = target
+        return {"ok": True, "moving_to": step}
+
+    async def _set_from_tool(self, name: Any, value: Any) -> dict[str, Any]:
+        var = self.declared.get(str(name))
+        if var is None:
+            return {
+                "ok": False,
+                "error": f"No variable called {name!r}.",
+                "variables": list(self.declared),
+            }
+        try:
+            coerced = coerce(var, value)
+        except ValueError as e:
+            await self.emit(
+                "variable_rejected", {"name": var.name, "value": value, "reason": str(e)}
+            )
+            return {"ok": False, "error": f"{var.name}: {e}"}
+        await self._set_variable(var.name, coerced)
+        return {"ok": True}
+
+    async def _run_tool_node(self, node: ToolCallNode, hops: int) -> None:
+        """Call a tool at a fixed point in the flow, map the result, route on tool.ok (FR-7)."""
+        ref = node.data.tool
+        tool_id = getattr(ref, "tool_id", None)
+        tool = self.tools.get(tool_id) if tool_id else None
+        ids = {
+            "call_id": f"node-{node.id}-{self.usage['tool_calls']}",
+            "node_id": node.id,
+            "name": tool.name if tool else str(tool_id),
+            "tool_id": tool_id,
+        }
+        arguments = {k: self._cel_value(expr) for k, expr in node.data.args.items()}
+        arguments = {k: v for k, v in arguments.items() if v is not None}
+        result: dict[str, Any]
+        if tool is None or not self.call_tool:
+            result = {"ok": False, "status": "error", "error": "This tool is not available."}
+        elif problems := argument_errors(tool, arguments):
+            result = {"ok": False, "status": "invalid", "error": "; ".join(problems)}
+        elif self.usage["tool_calls"] >= MAX_TOOL_CALLS:
+            result = {"ok": False, "status": "limit", "error": "Tool call limit reached."}
+        else:
+            if tool.wait_message:
+                await self._say(
+                    render(tool.wait_message, self.variables), voice=self.spec.settings.voice
+                )
+            mock = bool(tool.mock and tool.mock.enabled)
+            await self.emit("tool_call", {**ids, "arguments": arguments, "mock": mock})
+            self.usage["tool_calls"] += 1
+            assert tool_id is not None
+            result = await self.call_tool(tool_id, arguments, node.id)
+            result.setdefault("mock", mock)
+        if "mock" not in result:
+            await self.emit("tool_call", {**ids, "arguments": arguments, "mock": False})
+        ok = bool(result.get("ok"))
+        await self.emit(
+            "tool_result",
+            {
+                **ids,
+                "ok": ok,
+                "status": result.get("status"),
+                "latency_ms": result.get("latency_ms", 0),
+                "mock": bool(result.get("mock")),
+                "result": _clip(result.get("body"), EVENT_RESULT_CHARS),
+                "error": result.get("error"),
+            },
+        )
+        if ok:
+            await self._map_result(node, result.get("body"))
+        self.variables["tool"] = {"ok": ok, "status": result.get("status")}
+        await self.emit("variable_set", {"name": "tool.ok", "value": ok})
+        nxt = await self._take_edge(node)
+        if nxt is None:
+            await self.emit(
+                "error", {"message": f"Tool call '{node.data.label}' had nowhere to go."}
+            )
+            await self.end("error")
+        else:
+            await self._advance(nxt, hops + 1)
+
+    async def _map_result(self, node: ToolCallNode, body: Any) -> None:
+        for name, path in node.data.result_map.items():
+            var = self.declared.get(name)
+            if var is None:
+                continue
+            try:
+                matches = jsonpath(path).find(body)
+            except (JsonPathParserError, JsonPathLexerError) as e:  # bad path: report, go on
+                await self.emit(
+                    "variable_rejected", {"name": name, "value": None, "reason": str(e)}
+                )
+                continue
+            if not matches:
+                await self.emit(
+                    "variable_rejected",
+                    {"name": name, "value": None, "reason": f"{path} not found"},
+                )
+                continue
+            try:
+                await self._set_variable(name, coerce(var, matches[0].value))
+            except ValueError as e:
+                await self.emit(
+                    "variable_rejected", {"name": name, "value": matches[0].value, "reason": str(e)}
+                )
 
     async def _knowledge(self, query: str, node: AgentStepNode, k: int) -> list[dict[str, Any]]:
         assert self.search_knowledge
