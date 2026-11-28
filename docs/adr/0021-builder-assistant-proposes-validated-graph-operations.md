@@ -1,6 +1,6 @@
 # ADR-0021: Builder assistant proposes validated graph operations
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-11-29)
 - **Date:** 2026-11-28
 
 ## Context
