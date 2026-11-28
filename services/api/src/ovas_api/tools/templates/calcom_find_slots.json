@@ -1,0 +1,32 @@
+{
+  "id": "calcom_find_slots",
+  "title": "Find free slots",
+  "service": "Cal.com",
+  "summary": "Look up open appointment times for one of your event types.",
+  "docs_url": "https://cal.com/docs/api-reference/v2/slots/get-available-slots",
+  "secrets": [{"name": "CALCOM_API_KEY", "how": "Cal.com → Settings → Developer → API keys → Create"}],
+  "checklist": [
+    "Add the secret CALCOM_API_KEY in Settings.",
+    "Find your event type's numeric ID in Cal.com (Event types → open one → the number in the URL).",
+    "Try it with that ID and two ISO dates, e.g. 2026-12-01 and 2026-12-02."
+  ],
+  "definition": {
+    "name": "calcom_find_slots",
+    "description": "Find free appointment times between two dates. Use before offering times to the caller.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "event_type_id": {"type": "integer", "description": "The Cal.com event type ID"},
+        "start": {"type": "string", "description": "First day to search, YYYY-MM-DD"},
+        "end": {"type": "string", "description": "Last day to search, YYYY-MM-DD"}
+      },
+      "required": ["event_type_id", "start", "end"]
+    },
+    "method": "GET",
+    "url": "https://api.cal.com/v2/slots?eventTypeId={{event_type_id}}&start={{start}}&end={{end}}",
+    "headers": {"Authorization": "Bearer {{secrets.CALCOM_API_KEY}}", "cal-api-version": "2024-09-04"},
+    "wait_message": "Let me check the diary.",
+    "failure_message": "I can't reach the diary right now. Can I take your number and call you back?",
+    "mock": {"enabled": false, "status": 200, "body": {"status": "success", "data": {"2026-12-01": [{"start": "2026-12-01T14:00:00.000Z"}, {"start": "2026-12-01T15:00:00.000Z"}]}}}
+  }
+}

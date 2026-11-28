@@ -52,7 +52,11 @@ def _lookup(name: str, ctx: dict[str, Any]) -> Any:
 
 
 def render(template: str, ctx: dict[str, Any], mode: str) -> str:
-    """mode: "url" (percent-encoded), "text" (as is) or "json" (JSON-safe)."""
+    """mode: "url" or "form" (percent-encoded), "text" (as is) or "json" (JSON-safe).
+
+    Secrets go into URLs as they are: they are set by the workspace owner, and some hold a path
+    (a Slack webhook) that encoding would break.
+    """
     if mode == "json":
         # A placeholder that is a whole JSON string ("{{x}}") becomes the JSON value of x.
         template = re.sub(
@@ -64,7 +68,9 @@ def render(template: str, ctx: dict[str, Any], mode: str) -> str:
     def one(m: re.Match[str]) -> str:
         value = _lookup(m.group(1), ctx)
         text = value if isinstance(value, str) else json.dumps(value)
-        if mode == "url":
+        if mode == "url" and m.group(1).startswith("secrets."):
+            return text
+        if mode in ("url", "form"):
             return quote(text, safe="")
         if mode == "json":
             return json.dumps(text)[1:-1]
@@ -92,8 +98,10 @@ def build_request(
     ctx = _context(arguments, variables, secrets)
     url = render(tool.url, ctx, "url")
     headers = {k: render(v, ctx, "text") for k, v in tool.headers.items()}
-    body = render(tool.body, ctx, "json") if tool.body else None
-    if body is not None and not any(k.lower() == "content-type" for k in headers):
+    content_type = next((v for k, v in headers.items() if k.lower() == "content-type"), "")
+    form = "x-www-form-urlencoded" in content_type.lower()
+    body = render(tool.body, ctx, "form" if form else "json") if tool.body else None
+    if body is not None and not content_type:
         headers["Content-Type"] = "application/json"
     masked = MaskedRequest(
         method=tool.method,

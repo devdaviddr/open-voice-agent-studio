@@ -633,6 +633,63 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/tools/from-template': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Create From Template */
+    post: operations['create_from_template_v1_tools_from_template_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/tools/stats': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Tool Stats
+     * @description Live (not mock) calls per tool over the last days, from session events (FR-5).
+     */
+    get: operations['tool_stats_v1_tools_stats_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/tools/templates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Templates
+     * @description The integration gallery (FR-4).
+     */
+    get: operations['list_templates_v1_tools_templates_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/tools/{tool_id}': {
     parameters: {
       query?: never
@@ -1267,6 +1324,11 @@ export interface components {
       lines?: string[] | null
       /** Path */
       path: string
+    }
+    /** FromTemplate */
+    FromTemplate: {
+      /** Template */
+      template: string
     }
     /** Graph */
     'Graph-Input': {
@@ -2089,6 +2151,13 @@ export interface components {
        */
       provider: string
     }
+    /** TemplateSecret */
+    TemplateSecret: {
+      /** How */
+      how: string
+      /** Name */
+      name: string
+    }
     /** ToolCallData */
     'ToolCallData-Input': {
       /**
@@ -2254,6 +2323,33 @@ export interface components {
        * @default false
        */
       truncated: boolean
+    }
+    /** ToolStats */
+    ToolStats: {
+      /** Calls */
+      calls: number
+      /** Failures */
+      failures: number
+      /** Median Ms */
+      median_ms: number | null
+    }
+    /** ToolTemplate */
+    ToolTemplate: {
+      /** Checklist */
+      checklist: string[]
+      definition: components['schemas']['WebhookTool']
+      /** Docs Url */
+      docs_url: string | null
+      /** Id */
+      id: string
+      /** Secrets */
+      secrets: components['schemas']['TemplateSecret'][]
+      /** Service */
+      service: string
+      /** Summary */
+      summary: string
+      /** Title */
+      title: string
     }
     /** ToolUpdate */
     ToolUpdate: {
@@ -2575,6 +2671,7 @@ export type ExtractDataOutput = components['schemas']['ExtractData-Output']
 export type ExtractNodeInput = components['schemas']['ExtractNode-Input']
 export type ExtractNodeOutput = components['schemas']['ExtractNode-Output']
 export type FieldChange = components['schemas']['FieldChange']
+export type FromTemplate = components['schemas']['FromTemplate']
 export type GraphInput = components['schemas']['Graph-Input']
 export type GraphOutput = components['schemas']['Graph-Output']
 export type HttpValidationError = components['schemas']['HTTPValidationError']
@@ -2639,6 +2736,7 @@ export type StartNodeInput = components['schemas']['StartNode-Input']
 export type StartNodeOutput = components['schemas']['StartNode-Output']
 export type SttSettingsInput = components['schemas']['SttSettings-Input']
 export type SttSettingsOutput = components['schemas']['SttSettings-Output']
+export type TemplateSecret = components['schemas']['TemplateSecret']
 export type ToolCallDataInput = components['schemas']['ToolCallData-Input']
 export type ToolCallDataOutput = components['schemas']['ToolCallData-Output']
 export type ToolCallIn = components['schemas']['ToolCallIn']
@@ -2648,6 +2746,8 @@ export type ToolCallOut = components['schemas']['ToolCallOut']
 export type ToolCreate = components['schemas']['ToolCreate']
 export type ToolOut = components['schemas']['ToolOut']
 export type ToolResult = components['schemas']['ToolResult']
+export type ToolStats = components['schemas']['ToolStats']
+export type ToolTemplate = components['schemas']['ToolTemplate']
 export type ToolUpdate = components['schemas']['ToolUpdate']
 export type Transcript = components['schemas']['Transcript']
 export type TryIn = components['schemas']['TryIn']
@@ -4343,6 +4443,107 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ToolOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  create_from_template_v1_tools_from_template_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FromTemplate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ToolOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  tool_stats_v1_tools_stats_get: {
+    parameters: {
+      query?: {
+        days?: number
+      }
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            [key: string]: components['schemas']['ToolStats']
+          }
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_templates_v1_tools_templates_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ToolTemplate'][]
         }
       }
       /** @description Validation Error */

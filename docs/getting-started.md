@@ -72,7 +72,15 @@ Every session is kept under **Sessions** with its transcript and events.
 - **Memory**: switch on **Long-term memory**, set a test caller ID, chat, end the session. A new
   session for the same caller starts with what it learned. **Memories** shows and deletes it.
 
-## 8. Publish
+## 8. Connect a service
+
+**Tools → Add from gallery** and pick a service (Cal.com, HubSpot, Twilio, Slack, Zendesk,
+Shopify, Airtable) or start a blank tool. Add the keys it asks for under **Settings → Secrets**,
+press **Run** to try it, and keep a response as the sample. Then tick the tool under **Tools** in
+the agent's settings. While testing, switch on the tool's **mock response** so console sessions
+don't create real bookings or texts.
+
+## 9. Publish
 
 **Publish** freezes the draft as version 1 and makes it live. Keep editing the draft; **Versions**
 compares any two and can restore or roll back.
@@ -85,4 +93,6 @@ compares any two and can restore or roll back.
 - **Port already in use**: another app holds 5173, 8000, 8100, 8002 or 8003. Stop it, or override
   the ports in a Compose override file.
 - **Sign-in is refused from another URL**: add that origin to `OVAS_ALLOWED_ORIGINS`.
+- **A tool is "blocked"**: tools may only call public addresses. To call something on your network,
+  add its host or range to `OVAS_TOOL_ALLOWED_HOSTS`, e.g. `["192.168.0.0/24"]`.
 - **Services** in the sidebar shows which backend services are up.

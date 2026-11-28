@@ -1,11 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Copy, Plus, Trash2, Wrench } from 'lucide-react'
+import { Copy, LayoutGrid, Plus, Trash2, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
-import { blankTool, toolsQuery, useCreateTool, useDeleteTool, useDuplicateTool } from '@/api/tools'
+import { useState } from 'react'
+import {
+  blankTool,
+  toolStatsQuery,
+  toolsQuery,
+  useCreateTool,
+  useDeleteTool,
+  useDuplicateTool,
+} from '@/api/tools'
 import { PageHeader } from '@/components/layout/app-shell'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { GalleryDialog } from './tool-gallery'
 
 const host = (url: string) => {
   try {
@@ -17,6 +26,8 @@ const host = (url: string) => {
 
 export function ToolsPage() {
   const { data: tools = [] } = useQuery(toolsQuery)
+  const { data: stats = {} } = useQuery(toolStatsQuery)
+  const [gallery, setGallery] = useState(false)
   const create = useCreateTool()
   const duplicate = useDuplicateTool()
   const del = useDeleteTool()
@@ -35,6 +46,9 @@ export function ToolsPage() {
         title="Tools"
         description="Let agents call the services you use: calendars, CRMs, messaging."
       >
+        <Button variant="outline" onClick={() => setGallery(true)}>
+          <LayoutGrid className="size-4" /> Add from gallery
+        </Button>
         <Button onClick={newTool} disabled={create.isPending}>
           <Plus className="size-4" /> New tool
         </Button>
@@ -47,9 +61,12 @@ export function ToolsPage() {
             </span>
             <h2 className="font-medium">No tools yet</h2>
             <p className="text-muted-foreground text-sm">
-              A tool is one call to a service, like "find free slots" or "send an SMS". Create one, try it,
-              then attach it to an agent.
+              A tool is one call to a service, like "find free slots" or "send an SMS". Start from the gallery
+              or create one, try it, then attach it to an agent.
             </p>
+            <Button variant="outline" onClick={() => setGallery(true)}>
+              <LayoutGrid className="size-4" /> Add from gallery
+            </Button>
           </div>
         </div>
       ) : (
@@ -60,6 +77,7 @@ export function ToolsPage() {
                 <th className="py-2 font-medium">Tool</th>
                 <th className="py-2 font-medium">Calls</th>
                 <th className="py-2 font-medium">Status</th>
+                <th className="py-2 font-medium">Last 7 days</th>
                 <th className="py-2" />
               </tr>
             </thead>
@@ -90,6 +108,11 @@ export function ToolsPage() {
                       <Badge variant="outline">not tried</Badge>
                     )}
                   </td>
+                  <td className="text-muted-foreground py-2 text-xs tabular-nums">
+                    {stats[t.id]
+                      ? `${stats[t.id].calls} calls · ${stats[t.id].failures} failed · ${stats[t.id].median_ms ?? '–'} ms`
+                      : 'no calls'}
+                  </td>
                   <td className="py-2 text-right whitespace-nowrap">
                     <Button
                       variant="ghost"
@@ -114,6 +137,7 @@ export function ToolsPage() {
           </table>
         </div>
       )}
+      <GalleryDialog open={gallery} onOpenChange={setGallery} />
     </>
   )
 }

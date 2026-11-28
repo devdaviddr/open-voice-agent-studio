@@ -123,3 +123,33 @@ test('a confirm-first tool waits for the caller', async ({ page }) => {
   await expect(panel.getByText(/^200 · \d+ ms$/)).toBeVisible()
   await expect(panel.getByText(/^From the tool:.*"ok": true/)).toBeVisible()
 })
+
+// spec/tools AC-4: start a tool from the gallery and follow its setup checklist.
+test('add a tool from the gallery and set it up', async ({ page }) => {
+  await signInAsOwner(page)
+  await page.goto('/tools')
+  await page.getByRole('button', { name: 'Add from gallery' }).first().click()
+  await page.getByRole('button', { name: 'Slack: Post to a channel' }).click()
+  await expect(page).toHaveURL(/\/tools\/[0-9a-f-]+$/)
+  const toolPath = new URL(page.url()).pathname
+  await expect(page.getByText('Set up Slack: Post to a channel')).toBeVisible()
+  const secretRow = page.getByRole('listitem').filter({ hasText: 'SLACK_WEBHOOK_PATH' })
+  await expect(secretRow.getByText('missing')).toBeVisible()
+  await expect(page.getByLabel('URL')).toHaveValue(
+    'https://hooks.slack.com/services/{{secrets.SLACK_WEBHOOK_PATH}}',
+  )
+
+  await page.goto('/settings')
+  await page.getByLabel('Name', { exact: true }).fill('SLACK_WEBHOOK_PATH')
+  await page.getByLabel('Value').fill('T000/B000/e2e')
+  await page.getByRole('button', { name: 'Add secret' }).click()
+  await expect(page.getByText('SLACK_WEBHOOK_PATH', { exact: true })).toBeVisible()
+
+  await page.goto(toolPath)
+  await expect(
+    page.getByRole('listitem').filter({ hasText: 'SLACK_WEBHOOK_PATH' }).getByText('set'),
+  ).toBeVisible()
+  await page.goto('/tools')
+  const row = page.getByRole('row', { name: /slack_post_message/ })
+  await expect(row.getByText('no calls')).toBeVisible()
+})

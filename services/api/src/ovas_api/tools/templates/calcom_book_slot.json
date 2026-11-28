@@ -1,0 +1,36 @@
+{
+  "id": "calcom_book_slot",
+  "title": "Book a slot",
+  "service": "Cal.com",
+  "summary": "Create a booking for the caller at a time they chose.",
+  "docs_url": "https://cal.com/docs/api-reference/v2/bookings/create-a-booking",
+  "secrets": [{"name": "CALCOM_API_KEY", "how": "Cal.com → Settings → Developer → API keys → Create"}],
+  "checklist": [
+    "Add the secret CALCOM_API_KEY in Settings.",
+    "Keep Confirm first on: the agent reads the booking back before it books.",
+    "Turn the mock on while testing, so test calls don't create real bookings."
+  ],
+  "definition": {
+    "name": "calcom_book_slot",
+    "description": "Book an appointment once the caller has chosen a time and given their name and email.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "event_type_id": {"type": "integer", "description": "The Cal.com event type ID"},
+        "start": {"type": "string", "description": "Start time in ISO 8601 UTC, from find slots"},
+        "name": {"type": "string", "description": "Caller's full name"},
+        "email": {"type": "string", "description": "Caller's email address"},
+        "time_zone": {"type": "string", "description": "Caller's time zone, e.g. Australia/Melbourne"}
+      },
+      "required": ["event_type_id", "start", "name", "email", "time_zone"]
+    },
+    "method": "POST",
+    "url": "https://api.cal.com/v2/bookings",
+    "headers": {"Authorization": "Bearer {{secrets.CALCOM_API_KEY}}", "cal-api-version": "2024-08-13"},
+    "body": "{\"eventTypeId\": \"{{event_type_id}}\", \"start\": \"{{start}}\", \"attendee\": {\"name\": \"{{name}}\", \"email\": \"{{email}}\", \"timeZone\": \"{{time_zone}}\"}}",
+    "wait_message": "One moment while I book that.",
+    "failure_message": "The booking didn't go through. Would another time suit?",
+    "confirm": true,
+    "mock": {"enabled": false, "status": 201, "body": {"status": "success", "data": {"id": 1234, "uid": "mock-booking", "start": "2026-12-01T14:00:00.000Z", "status": "accepted"}}}
+  }
+}

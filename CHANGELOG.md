@@ -4,6 +4,32 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-11-29
+
+Tools (`spec/tools`), the first part of milestone M3.
+
+### Added
+- Secrets: write-only, encrypted API keys used in tools as `{{secrets.NAME}}`.
+- Tool library and editor: parameters built in a form, request templates for URL, headers and a
+  JSON or form body, waiting and failure lines, timeouts, confirm first, mock responses.
+- Try it: run a tool for real with secrets masked in everything shown; keep a response as the
+  sample.
+- Integration gallery: Cal.com (find slots, book), HubSpot, Twilio SMS, Slack, Zendesk, Shopify,
+  Airtable and a blank webhook, each with a setup checklist.
+- Agents call attached tools in conversation (narrowable per step), with argument checks, a
+  30-call limit per session, and every call shown in the console and on the canvas.
+- Tool call node: call a tool at a fixed point in the flow, map the response into variables and
+  route on `tool.ok`.
+- Confirm first enforced by the engine; built-in tools `go_to_node` and `set_variable`.
+- Published versions and running sessions keep their own copy of tool definitions; the version
+  diff lists tool changes.
+- Tool usage over the last seven days on the Tools page.
+
+### Security
+- Tools can only reach public addresses (checked after DNS resolution, inside the connection),
+  unless allowed in `OVAS_TOOL_ALLOWED_HOSTS`; redirects are not followed; responses are capped at
+  1 MB.
+
 ## [0.3.0] - 2026-11-28
 
 The MVP (`spec/mvp`).
@@ -44,4 +70,5 @@ Foundation (`spec/m0-foundation`): monorepo, Postgres with pgvector and migratio
 
 Initial skeleton: React frontend, Python agent service, Rust audio service, Docker Compose.
 
+[0.4.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.4.0
 [0.3.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.3.0
