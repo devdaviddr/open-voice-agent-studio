@@ -45,5 +45,21 @@ class ApiClient:
         res.raise_for_status()
         return res.json()
 
+    async def call_tool(
+        self,
+        session_id: str,
+        tool_id: str,
+        arguments: dict[str, Any],
+        node_id: str,
+        variables: dict[str, Any],
+    ) -> dict[str, Any]:
+        res = await self.http.post(
+            f"/internal/sessions/{session_id}/tools/{tool_id}/call",
+            json={"arguments": arguments, "node_id": node_id, "variables": variables},
+            timeout=45.0,  # the tool's own timeout is at most 30 s
+        )
+        res.raise_for_status()
+        return res.json()
+
     async def aclose(self) -> None:
         await self.http.aclose()

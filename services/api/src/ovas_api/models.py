@@ -115,6 +115,8 @@ class AgentVersion(IdMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     spec: Mapped[dict] = mapped_column(JSONB)
+    # Copies of the workspace tools this version uses, by tool id (spec/tools FR-12).
+    tool_snapshot: Mapped[dict] = mapped_column(JSONB, default=dict)
 
 
 class LlmProvider(IdMixin, Base):
@@ -146,6 +148,8 @@ class Session(IdMixin, Base):
     channel: Mapped[str] = mapped_column(String(20), default="console")
     end_user_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
     spec: Mapped[dict] = mapped_column(JSONB)
+    # The tool definitions this session runs with, by tool id (draft: copied at start).
+    tools: Mapped[dict] = mapped_column(JSONB, default=dict)
     variables: Mapped[dict] = mapped_column(JSONB, default=dict)
     usage: Mapped[dict] = mapped_column(JSONB, default=dict)
     outcome: Mapped[str | None] = mapped_column(String(100), nullable=True)

@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 TOOL_NAME = r"^[a-z][a-z0-9_]{0,63}$"
 SECRET_NAME = r"^[A-Z][A-Z0-9_]{0,63}$"
+# Built-in tool names (ovas_core.spec.BuiltinTool); a workspace tool may not shadow them.
+RESERVED_NAMES = {"end_session", "go_to_node", "set_variable", "search_knowledge", "recall_memory"}
 PLACEHOLDER = re.compile(r"\{\{\s*([a-zA-Z_][\w.]*)\s*\}\}")
 
 
@@ -44,6 +46,13 @@ class WebhookTool(BaseModel):
     failure_message: str | None = Field(default=None, max_length=300)
     confirm: bool = False
     mock: MockResponse | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _not_builtin(cls, v: str) -> str:
+        if v in RESERVED_NAMES:
+            raise ValueError(f"{v} is a built-in tool name; choose another")
+        return v
 
     @field_validator("parameters")
     @classmethod

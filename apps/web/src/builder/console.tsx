@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { CircleStop, Loader2, Mic, Play, RotateCcw, Send, Square, Volume2, VolumeX, X } from 'lucide-react'
+import {
+  CircleStop,
+  Loader2,
+  Mic,
+  Play,
+  RotateCcw,
+  Send,
+  Square,
+  Volume2,
+  VolumeX,
+  Wrench,
+  X,
+} from 'lucide-react'
 import { cn } from 'cn'
 import { NotRunnableError, startSession, type SessionTarget } from '@/api/sessions'
 import { SttError, transcribe as speechToText } from '@/api/stt'
@@ -26,6 +38,18 @@ type Item =
   | { kind: 'agent'; text: string; nodeId?: string; ms?: number; streaming?: boolean }
   | { kind: 'user'; text: string; voice?: boolean }
   | { kind: 'event'; text: string; tone?: 'info' | 'warn' | 'error' }
+  | {
+      kind: 'tool'
+      callId: string
+      name: string
+      args: Record<string, unknown>
+      mock: boolean
+      ok?: boolean
+      status?: string | number
+      latency?: number
+      result?: unknown
+      error?: string | null
+    }
 
 type Status = 'idle' | 'connecting' | 'live' | 'ended'
 
@@ -69,6 +93,48 @@ function describe(e: Record<string, unknown>): Item | null {
     default:
       return null
   }
+}
+
+type ToolItem = Extract<Item, { kind: 'tool' }>
+
+/** One workspace tool call: what was sent, mock or live, and what came back (spec/tools FR-13). */
+function ToolRow({ item }: { item: ToolItem }) {
+  const args = Object.entries(item.args)
+    .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+    .join(', ')
+  const done = item.status !== undefined
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 font-mono text-[11px]">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Wrench className="size-3 text-amber-600 dark:text-amber-400" aria-hidden />
+        <span className="font-medium">{item.name}</span>
+        <span className="text-muted-foreground">({args})</span>
+        {item.mock && (
+          <Badge variant="outline" className="h-4 px-1 text-[10px]">
+            mock
+          </Badge>
+        )}
+        <span className="ml-auto">
+          {!done ? (
+            <Loader2 className="size-3 animate-spin" aria-label="Calling" />
+          ) : (
+            <span className={item.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'}>
+              {String(item.status)} · {item.latency} ms
+            </span>
+          )}
+        </span>
+      </div>
+      {item.error && <p className="text-destructive">{item.error}</p>}
+      {done && item.result !== undefined && item.result !== null && (
+        <details>
+          <summary className="text-muted-foreground cursor-pointer">result</summary>
+          <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap">
+            {typeof item.result === 'string' ? item.result : JSON.stringify(item.result, null, 2)}
+          </pre>
+        </details>
+      )}
+    </div>
+  )
 }
 
 export function TestConsole({ agentId, onClose }: { agentId: string; onClose: () => void }) {
@@ -147,14 +213,46 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
       case 'edge':
         track({ type: 'edge', edge_id: String(e.edge_id) })
         break
+      case 'tool_call':
+        track({ type: 'tool_call', name: e.call_id ? String(e.name) : undefined })
+        break
       case 'token':
       case 'assistant_message':
-      case 'tool_call':
       case 'knowledge':
       case 'memory':
       case 'ended':
         track({ type: e.type })
         break
+    }
+    // Workspace tool calls (they carry a call_id) get their own row (spec/tools FR-13).
+    if (e.type === 'tool_call' && e.call_id) {
+      const item: Item = {
+        kind: 'tool',
+        callId: String(e.call_id),
+        name: String(e.name),
+        args: (e.arguments as Record<string, unknown>) ?? {},
+        mock: Boolean(e.mock),
+      }
+      setItems((xs) => [...xs, item])
+      return
+    }
+    if (e.type === 'tool_result' && e.call_id) {
+      setItems((xs) =>
+        xs.map((x) =>
+          x.kind === 'tool' && x.callId === e.call_id
+            ? {
+                ...x,
+                ok: Boolean(e.ok),
+                status: e.status as string | number,
+                latency: Number(e.latency_ms ?? 0),
+                result: e.result,
+                error: (e.error as string | null) ?? null,
+                mock: Boolean(e.mock ?? x.mock),
+              }
+            : x,
+        ),
+      )
+      return
     }
     if (e.type === 'token') {
       setItems((xs) => {
@@ -409,7 +507,9 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
             </p>
           )}
           {items.map((item, i) =>
-            item.kind === 'event' ? (
+            item.kind === 'tool' ? (
+              <ToolRow key={i} item={item} />
+            ) : item.kind === 'event' ? (
               <p
                 key={i}
                 className={cn(

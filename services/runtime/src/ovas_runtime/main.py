@@ -11,6 +11,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from ovas_core.engine import TextSession
 from ovas_core.spec import AgentSpec
 from ovas_core.tokens import verify_session
+from ovas_core.tools import WebhookTool
 from ovas_runtime import __version__
 from ovas_runtime.api_client import ApiClient
 from ovas_runtime.config import get_settings
@@ -90,8 +91,19 @@ async def stream(ws: WebSocket, session_id: str, token: str = "") -> None:
             log.exception("memory recall failed in %s", session_id)
             return []
 
+    async def call_tool(tool_id: str, arguments: dict[str, Any], node_id: str) -> dict[str, Any]:
+        try:
+            return await api.call_tool(session_id, tool_id, arguments, node_id, session.variables)
+        except Exception as e:  # the API is unreachable: the agent apologises instead
+            log.exception("tool call failed in %s", session_id)
+            return {"ok": False, "status": "error", "latency_ms": 0, "error": type(e).__name__}
+
+    tools = {i: WebhookTool.model_validate(d) for i, d in (data.get("tools") or {}).items()}
+
     session = TextSession(
         spec=spec,
+        tools=tools,
+        call_tool=call_tool if tools else None,
         # MVP FR-16: memory needs it switched on and a known end user.
         recall_memory=recall_memory if spec.memory.enabled and data.get("end_user_id") else None,
         # MVP FR-15: only agents with attached sources get the tool and auto top-k.
