@@ -127,3 +127,61 @@ async def test_log_each_call_in_notion_adds_the_template_and_a_wired_node(llm): 
     assert ("confirm", "booked") not in edges
     assert p["needs_connections"] == ["notion"] and "Notion is not connected yet" in result.message
     assert receptionist().graph.nodes[0].id in nodes  # nothing else removed
+
+
+async def test_stub_serves_the_fake_google_sign_in_and_calendar():  # integrations AC-7
+    """The e2e stack's stub-llm doubles as fake Google: authorize, token, then a Calendar call."""
+    import base64
+    import hashlib
+    from urllib.parse import parse_qs, urlsplit
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=stub_llm.app), base_url="http://stub"
+    ) as http:
+        assert (await http.get("/health")).json() == {"status": "ok"}  # the stub's own route
+        verifier = "v" * 50
+        challenge = (
+            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+            .rstrip(b"=")
+            .decode()
+        )
+        redirect = "http://localhost:5173/api/v1/connections/callback"
+        auth = await http.get(
+            "/o/oauth2/v2/auth",
+            params={
+                "response_type": "code",
+                "client_id": "e2e-client",
+                "redirect_uri": redirect,
+                "state": "s1",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "scope": "openid email",
+            },
+        )
+        assert auth.status_code == 302
+        back = urlsplit(auth.headers["location"])
+        assert f"{back.scheme}://{back.netloc}{back.path}" == redirect
+        query = parse_qs(back.query)
+        assert query["state"] == ["s1"]
+        token = await http.post(
+            "/token",
+            data={
+                "grant_type": "authorization_code",
+                "code": query["code"][0],
+                "redirect_uri": redirect,
+                "client_id": "e2e-client",
+                "client_secret": "e2e-secret",
+                "code_verifier": verifier,
+            },
+        )
+        assert token.status_code == 200
+        access = token.json()["access_token"]
+        busy = await http.post(
+            "/calendar/v3/freeBusy",
+            json={"timeMin": "a", "timeMax": "b", "items": [{"id": "primary"}]},
+            headers={"Authorization": f"Bearer {access}"},
+        )
+        assert busy.status_code == 200
+        assert busy.json()["calendars"]["primary"]["busy"]
+        refused = await http.post("/calendar/v3/freeBusy", json={})
+        assert refused.status_code == 401

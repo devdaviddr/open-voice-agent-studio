@@ -49,6 +49,28 @@ snapshot), and the runtime calls `/internal/sessions/{id}/tools/{tool}/call` aga
 The engine owns the conversational rules: argument checks, waiting and failure lines, confirm
 first and the Tool call node.
 
+### Connections
+
+OAuth connections live in the API next to secrets (ADR-0022, `ovas_api.connections`). A provider
+registry describes Google and Notion: authorize and token URLs, PKCE, scopes, API hosts and extra
+headers, all overridable by settings so tests and the e2e stack use a fake provider. The studio
+only follows redirects:
+
+```
+Settings → PUT /v1/connections/apps/{p} → POST /v1/connections/{p}/start → provider sign-in
+  → GET /v1/connections/callback (signed, single-use state; PKCE) → tokens stored encrypted
+  → 303 /settings?connected={p}
+```
+
+When a tool names a connection, the executor checks the tool's own URL against the provider's
+API hosts, then gets an access token (refreshing it under a row lock if it expires within a
+minute; a refused refresh marks the connection `needs_reconnect`), adds the authorization header
+and masks the token as `[secret:connection:{p}]` in everything it returns. Gmail's send body is
+built server-side into an RFC 822 message (`body_format: "gmail_raw"`). The assistant's context
+lists connection status and gallery templates (never tokens or client secrets); its
+`add_tool_from_template` operation drafts a template as a tool, and proposals carry
+`needs_connections`, worked out again on every read so they follow Settings.
+
 ## Builder assistant
 
 The assistant's conversation runs in the runtime (`/v1/assistant/{thread}/stream`); threads and

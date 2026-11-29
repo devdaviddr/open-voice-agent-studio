@@ -1,6 +1,7 @@
-import { useSuspenseQuery, useQuery } from '@tanstack/react-query'
+import { useSuspenseQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { meQuery } from '@/api/auth'
 import { llmQuery, useTestLlm, useUpdateLlm } from '@/api/llm'
 import { Button } from '@/components/ui/button'
@@ -10,6 +11,9 @@ import { healthQuery, settingsQuery, useUpdateSettings } from '@/api/workspace'
 import { PageHeader } from '@/components/layout/app-shell'
 import { SpeakCard } from '@/components/speak-card'
 import { SecretsCard } from './secrets-card'
+import { ConnectionsCard } from './connections-card'
+import { PROVIDER_TITLES, connectionsQuery } from '@/api/connections'
+import type { ConnectionNotice } from '@/lib/connections'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
@@ -171,11 +175,22 @@ export function PlaygroundPage() {
   )
 }
 
-export function SettingsPage() {
+export function SettingsPage({ notice }: { notice?: ConnectionNotice }) {
   const { data: me } = useSuspenseQuery(meQuery)
   const { data: settings } = useSuspenseQuery(settingsQuery)
   const update = useUpdateSettings()
   const isOwner = me?.role === 'owner'
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const connected = notice?.connected
+  // Back from a successful sign-in (integrations FR-2): say so once, then tidy the URL.
+  useEffect(() => {
+    if (!connected) return
+    const title = PROVIDER_TITLES[connected as keyof typeof PROVIDER_TITLES] ?? connected
+    toast.success(`${title} connected`, { id: `connected-${connected}` })
+    void qc.invalidateQueries({ queryKey: connectionsQuery.queryKey })
+    void navigate({ to: '/settings', search: {}, replace: true, hash: 'connections' })
+  }, [connected, navigate, qc])
   return (
     <>
       <PageHeader title="Settings" description={settings.name} />
@@ -213,6 +228,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
         <LlmCard isOwner={isOwner} />
+        <ConnectionsCard isOwner={isOwner} notice={notice} />
         <SecretsCard isOwner={isOwner} />
       </div>
     </>

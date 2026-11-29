@@ -53,7 +53,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -267,8 +267,9 @@ def create_app(state: FakeState) -> FastAPI:
 
     @app.post("/token")
     async def google_token(request: Request) -> Response:
-        await record(request, state.token_requests)
-        form = dict(await request.form())
+        rec = await record(request, state.token_requests)
+        # Parsed by hand: the e2e stub-llm serves this app without python-multipart.
+        form = {k: v[-1] for k, v in parse_qs(rec.body, keep_blank_values=True).items()}
         return exchange(
             "google", str(form.get("client_id", "")), str(form.get("client_secret", "")), form
         )

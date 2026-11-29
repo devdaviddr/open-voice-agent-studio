@@ -4,15 +4,14 @@ Each Gmail, Calendar and Notion template must validate, name its connection and 
 the request the real service expects. Requests go to the fake provider (tests/fake_provider.py),
 never to Google or Notion.
 
-`send_connected` below stands in for the executor's connection step (T-2): it renders the request
-with the real `build_request`, checks the host lock on the rendered URL, routes it to the fake,
-adds the provider's auth headers and, for `body_format: "gmail_raw"`, builds the RFC 822 message.
+`send_connected` below runs the executor's connection steps against a token issued by the fake:
+the real `build_request`, the host lock on the rendered URL, the real `gmail_raw` helper for
+`body_format: "gmail_raw"`, the provider's auth headers, then `Provider.route` to the fake.
 """
 
 import base64
 import json
 from email import message_from_bytes, policy
-from email.message import EmailMessage
 from typing import Any
 
 import httpx
@@ -20,6 +19,7 @@ import pytest
 
 from ovas_api.connections.providers import get_provider
 from ovas_api.tools.executor import build_request
+from ovas_api.tools.gmail import gmail_raw
 from ovas_api.tools.templates import ORDER, ToolTemplate, templates
 from ovas_core.tools import WebhookTool, argument_errors, secret_names
 
@@ -52,16 +52,6 @@ SCOPES = {
 SECRETS = {"NOTION_DATABASE_ID": NOTION_DB, "NOTION_PAGE_ID": NOTION_PAGE}
 
 
-def _gmail_raw(fields: dict[str, Any]) -> bytes:
-    """Stand-in for the executor's gmail_raw helper (plan DD-5)."""
-    msg = EmailMessage()
-    msg["To"] = fields["to"]
-    msg["Subject"] = fields["subject"]
-    msg.set_content(fields["body"])
-    raw = base64.urlsafe_b64encode(msg.as_bytes()).rstrip(b"=").decode()
-    return json.dumps({"raw": raw}).encode()
-
-
 async def send_connected(
     tool: WebhookTool, arguments: dict[str, Any], fake: FakeProviderServer
 ) -> tuple[httpx.Response, RecordedRequest, Any]:
@@ -74,8 +64,8 @@ async def send_connected(
     url, headers, body, _ = build_request(tool, arguments, {}, SECRETS)
     assert provider.allows_url(url), url  # host lock on the tool's own URL, not the routed one
     rendered = json.loads(body) if body is not None else None
-    if tool.body_format == "gmail_raw":
-        body = _gmail_raw(rendered)
+    if tool.body_format == "gmail_raw" and body is not None:
+        body = gmail_raw(body.decode()).encode()  # the executor's helper (plan DD-5)
     headers |= provider.auth_headers(access)
     before = len(fake.state.requests)
     async with httpx.AsyncClient() as c:

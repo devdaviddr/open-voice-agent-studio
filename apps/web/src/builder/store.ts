@@ -7,7 +7,7 @@ import {
   type NodeChangeset,
   type XYPosition,
 } from '@xyflow/react'
-import type { Issue } from '@/gen/api'
+import type { Issue, ToolAuth } from '@/gen/api'
 import type { AgentSpec } from '@/gen/agent-spec'
 import {
   flowToSpec,
@@ -27,6 +27,8 @@ export type Proposal = {
   summary: string[]
   issues: { code: string; message: string }[]
   draftedTools: string[]
+  /** Providers its tools sign in with that are not connected yet (integrations FR-9). */
+  needsConnections: ToolAuth['connection'][]
 }
 
 export type SaveState = 'saved' | 'pending' | 'saving' | 'conflict' | 'error'

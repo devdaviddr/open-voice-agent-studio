@@ -54,9 +54,10 @@ check: lint typecheck gen-check test ## Everything CI runs
 
 E2E := docker compose -p ovas-e2e -f docker-compose.yml -f docker-compose.e2e.yml
 E2E_WEB_PORT ?= 5173
+E2E_STUB_PORT ?= 8200
 
 e2e: ## Browser end-to-end tests against a throwaway stack with the stub LLM
-	E2E_WEB_PORT=$(E2E_WEB_PORT) $(E2E) up -d --build --wait db stub-llm api runtime web
+	E2E_WEB_PORT=$(E2E_WEB_PORT) E2E_STUB_PORT=$(E2E_STUB_PORT) $(E2E) up -d --build --wait db stub-llm api runtime web
 	@for i in $$(seq 1 60); do curl -sf http://localhost:$(E2E_WEB_PORT)/api/health >/dev/null && break; sleep 2; done
-	E2E_WEB_PORT=$(E2E_WEB_PORT) pnpm --filter @ovas/web e2e; status=$$?; \
+	E2E_WEB_PORT=$(E2E_WEB_PORT) E2E_STUB_PORT=$(E2E_STUB_PORT) pnpm --filter @ovas/web e2e; status=$$?; \
 	  [ -n "$(KEEP)" ] || $(E2E) down -v; exit $$status

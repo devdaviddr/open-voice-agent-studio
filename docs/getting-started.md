@@ -84,6 +84,14 @@ press **Run** to try it, and keep a response as the sample. Then tick the tool u
 the agent's settings. While testing, switch on the tool's **mock response** so console sessions
 don't create real bookings or texts.
 
+For **Gmail, Google Calendar and Notion**, connect the service first in **Settings →
+Connections** (owner only): create an OAuth app in Google Cloud (enable the Gmail and Calendar
+APIs; in testing mode add yourself as a test user) or a public integration in Notion, register the
+redirect URI shown there, paste the client ID and secret, and press **Connect**. Then add, for
+example, **Google Calendar: Find free times** from the gallery; its editor shows **Sign in with:
+Google** and **Run** calls your calendar. The Notion templates also ask for the database or page ID
+as a secret, and the pages must be shared with your integration in Notion.
+
 ## 9. Publish
 
 **Publish** freezes the draft as version 1 and makes it live. Keep editing the draft; **Versions**

@@ -12,6 +12,7 @@ import { knowledgeQuery } from '@/api/knowledge'
 import { toolQuery, toolsQuery } from '@/api/tools'
 import { llmQuery } from '@/api/llm'
 import { sessionQuery, sessionsQuery } from '@/api/sessions'
+import { connectionNotice } from '@/lib/connections'
 import { AppShell } from '@/components/layout/app-shell'
 import { AuthPage } from './routes/auth-page'
 import { BuilderPage } from './builder/builder-page'
@@ -40,6 +41,8 @@ const rootRoute = createRootRouteWithContext<Ctx>()({
     </main>
   ),
 })
+
+type SettingsSearch = { connected?: string; connection_error?: string; provider?: string }
 
 type AuthSearch = { redirect?: string }
 const validateAuthSearch = (s: Record<string, unknown>): AuthSearch =>
@@ -153,8 +156,22 @@ const servicesRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/settings',
+  // Where the OAuth callback lands (integrations FR-2): ?connected=… or ?connection_error=…
+  validateSearch: (s: Record<string, unknown>): SettingsSearch => {
+    const n = connectionNotice(s)
+    return {
+      ...(n.connected ? { connected: n.connected } : {}),
+      ...(n.error ? { connection_error: n.error } : {}),
+      ...(n.provider ? { provider: n.provider } : {}),
+    }
+  },
   loader: ({ context }) => context.queryClient.ensureQueryData(llmQuery),
-  component: SettingsPage,
+  component: function Settings() {
+    const s = settingsRoute.useSearch()
+    return (
+      <SettingsPage notice={{ connected: s.connected, error: s.connection_error, provider: s.provider }} />
+    )
+  },
 })
 
 const routeTree = rootRoute.addChildren([
