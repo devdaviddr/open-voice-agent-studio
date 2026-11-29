@@ -1,0 +1,56 @@
+{
+  "id": "obsidian_search_notes",
+  "title": "Search notes",
+  "service": "Obsidian",
+  "summary": "Full-text search of the vault: each match's path and a short snippet.",
+  "docs_url": "https://coddingtonbear.github.io/obsidian-local-rest-api/",
+  "secrets": [],
+  "scopes": [],
+  "checklist": [
+    "Connect Obsidian in Settings → Connections: install and enable the community Local REST API plugin in an Obsidian app that stays running, then save its address and API key and press Test.",
+    "Pair it with Obsidian: read a note so the agent can open the best match.",
+    "Try it with a word you know is in your notes."
+  ],
+  "definition": {
+    "name": "obsidian_search_notes",
+    "description": "Search the team's Obsidian notes for words or a phrase. Returns matching notes' paths with a snippet around each match.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Words to look for"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "method": "POST",
+    "url": "{{connection.base_url}}/search/simple/?query={{query}}&contextLength=120",
+    "headers": {},
+    "auth": {
+      "connection": "obsidian"
+    },
+    "failure_message": "I couldn't search the notes just now.",
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": [
+        {
+          "filename": "FAQ/Opening hours.md",
+          "score": -0.4,
+          "matches": [
+            {
+              "match": {
+                "start": 12,
+                "end": 25
+              },
+              "context": "We are open Monday to Friday, 8 am to 6 pm."
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

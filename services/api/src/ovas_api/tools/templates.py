@@ -26,7 +26,7 @@ class ToolTemplate(BaseModel):
     checklist: list[str]
     # What the template's connection (definition.auth) must grant (spec/integrations FR-5): OAuth
     # scopes for Google; for Notion, the integration capabilities chosen in Notion's own settings.
-    # Empty for templates that authenticate with secrets.
+    # Empty for templates that authenticate with secrets, and for Obsidian (a key has no scopes).
     scopes: list[str] = []
     definition: WebhookTool
 
@@ -49,6 +49,12 @@ ORDER = [
     "notion_add_page",
     "notion_query_database",
     "notion_append_text",
+    "obsidian_append_daily_note",
+    "obsidian_create_note",
+    "obsidian_search_notes",
+    "obsidian_read_note",
+    "obsidian_update_note",
+    "obsidian_delete_note",
     "blank_webhook",
 ]
 

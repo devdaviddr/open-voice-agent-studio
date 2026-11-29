@@ -21,7 +21,7 @@ from ovas_core.validate import Issue, validate
 log = logging.getLogger("ovas.runtime.assistant")
 
 MAX_REPAIRS = 3
-PROVIDER_TITLES = {"google": "Google", "notion": "Notion"}
+PROVIDER_TITLES = {"google": "Google", "notion": "Notion", "obsidian": "Obsidian"}
 PROMPT_CHARS = 300  # long prompts are cut in the compact draft (plan §6)
 
 
@@ -95,8 +95,8 @@ Operations (a JSON list in "ops"):
   (adds a gallery template as a new tool, created when the user accepts; "attach" also gives it
   to the agent; "name" is optional and renames it. Until then refer to it as
   {"kind":"workspace","tool_id":"draft:<tool_name>"} in tool_call nodes and step tool lists.
-  For Gmail, Google Calendar, Notion and the other listed services always use a template: never
-  write those tools yourself.)
+  For Gmail, Google Calendar, Notion, Obsidian and the other listed services always use a
+  template: never write those tools yourself.)
 
 Tool call nodes: "args" maps each parameter to an expression over variables, such as
 "caller.name" or "'Phone call'" (quote fixed text); "result_map" maps a variable to a JSON path
@@ -108,10 +108,10 @@ Rules:
 - Use the ids from the current draft exactly. Every step must be reachable from start and able to
   reach an end.
 - Never invent document, tool or template ids; use only those listed.
-- Some tools need a connection (Google or Notion) that only the workspace owner can make, in
-  Settings. You cannot connect anything yourself. If what you propose needs a connection that is
-  not "connected", say so in "message" (for example "Notion is not connected yet; connect it in
-  Settings → Connections").
+- Some tools need a connection (Google, Notion or Obsidian) that only the workspace owner can
+  make, in Settings. You cannot connect anything yourself. If what you propose needs a
+  connection that is not "connected", say so in "message" (for example "Notion is not connected
+  yet; connect it in Settings → Connections").
 - Put operations in "ops" only when you are proposing a change; otherwise leave "ops" out.
 - "quick_replies" are up to four short answers the user can tap.
 - When you mention a step, write its id in double brackets, like [[triage]]; the studio turns it

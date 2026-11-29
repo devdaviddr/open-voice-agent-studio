@@ -20,13 +20,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { grantedServices, scopeLabel, type ConnectionNotice } from '@/lib/connections'
+import { ObsidianSection } from './obsidian-connection'
 
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString() : 'never')
 
 /**
- * Settings → Connections (integrations FR-1–FR-3, FR-7): each provider's own OAuth app, with the
- * redirect URI to register, and Connect / Reconnect / Disconnect. Secrets and tokens are never
- * shown; the client secret is write-only.
+ * Settings → Connections (integrations FR-1–FR-3, FR-7, FR-13): each OAuth provider's own app,
+ * with the redirect URI to register, and Connect / Reconnect / Disconnect; Obsidian's address and
+ * API key with Test. Secrets, tokens and keys are never shown; they are write-only.
  */
 export function ConnectionsCard({ isOwner, notice }: { isOwner: boolean; notice?: ConnectionNotice }) {
   const { data, error } = useQuery(connectionsQuery)
@@ -35,8 +36,9 @@ export function ConnectionsCard({ isOwner, notice }: { isOwner: boolean; notice?
       <CardHeader>
         <CardTitle>Connections</CardTitle>
         <CardDescription>
-          Sign in to Google and Notion once for the workspace, through your own OAuth apps. Tools that use a
-          connection get its access automatically; tokens never leave the server.
+          Sign in to Google and Notion once for the workspace, through your own OAuth apps, and connect an
+          Obsidian vault with its Local REST API key. Tools that use a connection get its access
+          automatically; tokens and keys never leave the server.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
@@ -50,17 +52,26 @@ export function ConnectionsCard({ isOwner, notice }: { isOwner: boolean; notice?
             </p>
           </div>
         )}
-        {data?.providers.map((p) => (
-          <ProviderSection
-            key={p.id}
-            provider={p}
-            app={data.apps.find((a) => a.provider === p.id)}
-            connection={data.connections.find((c) => c.provider === p.id)}
-            status={connectionStatus(data, p.id)}
-            isOwner={isOwner}
-            error={notice?.provider === p.id ? notice.error : undefined}
-          />
-        ))}
+        {data?.providers.map((p) =>
+          p.kind === 'key' ? (
+            <ObsidianSection
+              key={p.id}
+              provider={p}
+              connection={data.connections.find((c) => c.provider === p.id)}
+              isOwner={isOwner}
+            />
+          ) : (
+            <ProviderSection
+              key={p.id}
+              provider={p}
+              app={data.apps.find((a) => a.provider === p.id)}
+              connection={data.connections.find((c) => c.provider === p.id)}
+              status={connectionStatus(data, p.id)}
+              isOwner={isOwner}
+              error={notice?.provider === p.id ? notice.error : undefined}
+            />
+          ),
+        )}
         {!isOwner && (
           <p className="text-muted-foreground text-sm">
             Only the workspace owner can set up or change connections.

@@ -593,6 +593,47 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/connections/obsidian': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Save Obsidian
+     * @description Save the plugin's address and API key (FR-10). The key is write-only and encrypted.
+     */
+    put: operations['save_obsidian_v1_connections_obsidian_put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/connections/obsidian/test': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Test Obsidian
+     * @description Call the plugin's status endpoint (GET /) with the saved key, through the same executor
+     *     path as Obsidian tools: host lock, private-address exception for this host, key masked.
+     */
+    post: operations['test_obsidian_v1_connections_obsidian_test_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/connections/{provider}': {
     parameters: {
       query?: never
@@ -1360,7 +1401,7 @@ export interface components {
        * Provider
        * @enum {string}
        */
-      provider: 'google' | 'notion'
+      provider: 'google' | 'notion' | 'obsidian'
       /** Scopes */
       scopes: string[]
       /** Status */
@@ -2137,7 +2178,7 @@ export interface components {
        * Provider
        * @enum {string}
        */
-      provider: 'google' | 'notion'
+      provider: 'google' | 'notion' | 'obsidian'
       /** Redirect Uri */
       redirect_uri: string
       /**
@@ -2145,6 +2186,43 @@ export interface components {
        * Format: date-time
        */
       updated_at: string
+    }
+    /** ObsidianIn */
+    ObsidianIn: {
+      /** Api Key */
+      api_key?: string | null
+      /** Base Url */
+      base_url: string
+    }
+    /** ObsidianOut */
+    ObsidianOut: {
+      api_key: components['schemas']['SecretFlag']
+      /** Base Url */
+      base_url: string
+      /**
+       * Connected At
+       * Format: date-time
+       */
+      connected_at: string
+      /** Last Used At */
+      last_used_at: string | null
+      /**
+       * Provider
+       * @default obsidian
+       * @constant
+       */
+      provider: 'obsidian'
+      /** Status */
+      status: string
+    }
+    /** ObsidianTestOut */
+    ObsidianTestOut: {
+      /** Authenticated */
+      authenticated: boolean
+      /** Message */
+      message: string
+      /** Ok */
+      ok: boolean
     }
     /** Position */
     Position: {
@@ -2184,7 +2262,7 @@ export interface components {
        * Needs Connections
        * @default []
        */
-      needs_connections: ('google' | 'notion')[]
+      needs_connections: ('google' | 'notion' | 'obsidian')[]
       /** Ops */
       ops: {
         [key: string]: unknown
@@ -2203,7 +2281,12 @@ export interface components {
        * Id
        * @enum {string}
        */
-      id: 'google' | 'notion'
+      id: 'google' | 'notion' | 'obsidian'
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'oauth' | 'key'
       /** Scopes */
       scopes: string[]
       /** Title */
@@ -2215,7 +2298,7 @@ export interface components {
        * Provider
        * @enum {string}
        */
-      provider: 'google' | 'notion'
+      provider: 'google' | 'notion' | 'obsidian'
       /**
        * Status
        * @enum {string}
@@ -2653,7 +2736,7 @@ export interface components {
      */
     TemplateInfo: {
       /** Connection */
-      connection: ('google' | 'notion') | null
+      connection: ('google' | 'notion' | 'obsidian') | null
       /** Id */
       id: string
       /** Parameters */
@@ -2696,13 +2779,16 @@ export interface components {
      *     At call time the API adds the provider's `Authorization: Bearer <token>` (refreshing it when
      *     needed) plus its required headers (Notion-Version), and refuses any URL whose host is not one
      *     of that provider's API hosts. The token never appears in the definition, results or events.
+     *
+     *     For "obsidian" the only allowed host is the saved base URL's scheme, host and port; the URL
+     *     refers to it as {{connection.base_url}} (integrations FR-11, plan DD-6).
      */
     ToolAuth: {
       /**
        * Connection
        * @enum {string}
        */
-      connection: 'google' | 'notion'
+      connection: 'google' | 'notion' | 'obsidian'
     }
     /** ToolCallData */
     'ToolCallData-Input': {
@@ -3091,7 +3177,7 @@ export interface components {
      * @description What a builder defines. Templates use {{param}}, {{secrets.NAME}} and {{variable}}.
      */
     WebhookTool: {
-      /** @description Authenticate through a workspace connection (OAuth) */
+      /** @description Authenticate through a workspace connection (OAuth or key) */
       auth?: components['schemas']['ToolAuth'] | null
       /** Body */
       body?: string | null
@@ -3099,12 +3185,18 @@ export interface components {
        * Body Format
        * @description Server-side body transform; None sends the body as rendered
        */
-      body_format?: 'gmail_raw' | null
+      body_format?: ('gmail_raw' | 'text' | 'obsidian_update') | null
       /**
        * Confirm
        * @default false
        */
       confirm: boolean
+      /**
+       * Create Only
+       * @description Refuse the call when a GET of the same URL answers 200 (no overwrite)
+       * @default false
+       */
+      create_only: boolean
       /**
        * Description
        * @description When to use it
@@ -3277,6 +3369,9 @@ export type NoteNodeInput = components['schemas']['NoteNode-Input']
 export type NoteNodeOutput = components['schemas']['NoteNode-Output']
 export type OAuthAppIn = components['schemas']['OAuthAppIn']
 export type OAuthAppOut = components['schemas']['OAuthAppOut']
+export type ObsidianIn = components['schemas']['ObsidianIn']
+export type ObsidianOut = components['schemas']['ObsidianOut']
+export type ObsidianTestOut = components['schemas']['ObsidianTestOut']
 export type Position = components['schemas']['Position']
 export type PronunciationEntry = components['schemas']['PronunciationEntry']
 export type ProposalOut = components['schemas']['ProposalOut']
@@ -4625,7 +4720,7 @@ export interface operations {
       query?: never
       header?: never
       path: {
-        provider: 'google' | 'notion'
+        provider: 'google' | 'notion' | 'obsidian'
       }
       cookie?: {
         ovas_session?: string | null
@@ -4692,12 +4787,78 @@ export interface operations {
       }
     }
   }
+  save_obsidian_v1_connections_obsidian_put: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ObsidianIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ObsidianOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  test_obsidian_v1_connections_obsidian_test_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ObsidianTestOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   disconnect_v1_connections__provider__delete: {
     parameters: {
       query?: never
       header?: never
       path: {
-        provider: 'google' | 'notion'
+        provider: 'google' | 'notion' | 'obsidian'
       }
       cookie?: {
         ovas_session?: string | null
@@ -4728,7 +4889,7 @@ export interface operations {
       query?: never
       header?: never
       path: {
-        provider: 'google' | 'notion'
+        provider: 'google' | 'notion' | 'obsidian'
       }
       cookie?: {
         ovas_session?: string | null

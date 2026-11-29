@@ -11,7 +11,7 @@ import secrets
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import urlencode
 
 import httpx
@@ -50,6 +50,9 @@ class SecretFlag(BaseModel):
 class ProviderOut(BaseModel):
     id: ConnectionProvider
     title: str
+    # "oauth": an OAuth app and Connect (Google, Notion); "key": a base URL and an API key
+    # (Obsidian, FR-10).
+    kind: Literal["oauth", "key"]
     scopes: list[str]
     docs_url: str
 
@@ -107,6 +110,17 @@ def _connection_out(c: Connection) -> ConnectionOut:
         connected_at=c.connected_at,
         last_used_at=c.last_used_at,
     )
+
+
+def _oauth_only(provider: str) -> Provider:
+    p = get_provider(provider)
+    if p.kind != "oauth":
+        raise HTTPException(
+            422,
+            f"{p.title} connects with an address and an API key, not OAuth: save them in "
+            "Settings → Connections.",
+        )
+    return p
 
 
 async def _app(db: Db, workspace_id: uuid.UUID, provider: str) -> OAuthApp | None:
@@ -173,7 +187,9 @@ async def list_connections(principal: CurrentUser, db: Db) -> ConnectionsOut:
     return ConnectionsOut(
         redirect_uri=redirect_uri(),
         providers=[
-            ProviderOut(id=p.id, title=p.title, scopes=list(p.scopes), docs_url=p.docs_url)
+            ProviderOut(
+                id=p.id, title=p.title, kind=p.kind, scopes=list(p.scopes), docs_url=p.docs_url
+            )
             for p in providers().values()
         ],
         apps=[_app_out(a) for a in apps],
@@ -186,6 +202,7 @@ async def save_app(
     provider: ConnectionProvider, body: OAuthAppIn, owner: Owner, db: Db
 ) -> OAuthAppOut:
     """The workspace's own OAuth client for a provider (FR-1). The secret is write-only."""
+    _oauth_only(provider)
     app = await _app(db, owner.workspace_id, provider)
     if app is None:
         app = OAuthApp(workspace_id=owner.workspace_id, provider=provider, client_id=body.client_id)
@@ -204,7 +221,7 @@ async def save_app(
 async def start_connection(provider: ConnectionProvider, owner: Owner, db: Db) -> StartOut:
     """Begin the authorization-code flow (FR-2): PKCE where supported and a signed, single-use
     state bound to this user, workspace and provider, valid for 10 minutes."""
-    p = get_provider(provider)
+    p = _oauth_only(provider)
     app = await _app(db, owner.workspace_id, provider)
     if app is None or app.client_secret_encrypted is None:
         raise HTTPException(

@@ -420,3 +420,94 @@ def test_connection_note_says_reconnect_for_a_revoked_connection():  # integrati
     assert connection_note(ctx, ["google"]).startswith("Google needs reconnecting.")
     both = connection_note(ctx, ["google", "notion"])
     assert both.startswith("Google needs reconnecting; Notion is not connected yet.")
+
+
+# --- integrations 1.1: Obsidian (spec/integrations FR-13) ------------------------------------
+
+OBSIDIAN_DAILY_TOOL = {
+    "name": "obsidian_append_daily_note",
+    "description": "Add text to the end of today's daily note.",
+    "parameters": {
+        "type": "object",
+        "properties": {"text": {"type": "string", "description": "The Markdown to add"}},
+        "required": ["text"],
+    },
+    "method": "POST",
+    "url": "{{connection.base_url}}/periodic/daily/",
+    "headers": {"Content-Type": "text/markdown"},
+    "body": "\n{{text}}\n",
+    "body_format": "text",
+    "auth": {"connection": "obsidian"},
+}
+
+
+def obsidian_ctx(obsidian="not_connected", **extra) -> dict[str, Any]:
+    """A context as the API sends it with the Obsidian daily-note template in the gallery."""
+    return ctx(
+        connections=[
+            {"provider": "google", "status": "not_connected"},
+            {"provider": "notion", "status": "not_connected"},
+            {"provider": "obsidian", "status": obsidian},
+        ],
+        templates=[
+            {
+                "id": "obsidian_append_daily_note",
+                "tool_name": "obsidian_append_daily_note",
+                "title": "Append to today's daily note",
+                "service": "Obsidian",
+                "summary": "Add a line to today's daily note.",
+                "connection": "obsidian",
+                "parameters": OBSIDIAN_DAILY_TOOL["parameters"],
+            }
+        ],
+        template_tools={"obsidian_append_daily_note": OBSIDIAN_DAILY_TOOL},
+        **extra,
+    )
+
+
+APPEND_DAILY = [
+    {"op": "add_tool_from_template", "template": "obsidian_append_daily_note"},
+    {
+        "op": "add_node",
+        "node": {
+            "id": "ast-daily",
+            "type": "tool_call",
+            "position": {"x": 0, "y": 0},
+            "data": {
+                "label": "Append to the daily note",
+                "tool": {"kind": "workspace", "tool_id": "draft:obsidian_append_daily_note"},
+                "args": {"text": "'Phone call'"},
+            },
+        },
+    },
+    {"op": "disconnect", "id": "e-confirmed"},
+    {
+        "op": "connect",
+        "edge": {
+            "source": "confirm",
+            "target": "ast-daily",
+            "condition": {"kind": "llm", "text": "confirmed the booking"},
+        },
+    },
+    {"op": "connect", "edge": {"source": "ast-daily", "target": "booked"}},
+]
+
+
+async def test_an_obsidian_proposal_says_obsidian_is_not_connected():  # integrations AC-13
+    text = system_prompt(obsidian_ctx())
+    assert "obsidian not_connected" in text and '"connection": "obsidian"' in text
+    assert "connection.base_url" not in text and "periodic" not in text  # no request details
+    llm = Scripted({"message": "I'll append each call.", "ops": APPEND_DAILY})
+    result = await run_turn(llm, obsidian_ctx(), "Append each call to my daily note")
+    p = result.proposal
+    assert p and p["issues"] == [] and p["needs_connections"] == ["obsidian"]
+    assert p["drafted_tools"][0]["auth"] == {"connection": "obsidian"}
+    assert "Obsidian is not connected yet" in result.message
+
+    connected = await run_turn(
+        Scripted({"message": "Done.", "ops": APPEND_DAILY}),
+        obsidian_ctx(obsidian="connected"),
+        "Append each call to my daily note",
+    )
+    assert connected.proposal and connected.proposal["needs_connections"] == []
+    assert "not connected" not in connected.message

@@ -1,9 +1,11 @@
-"""The OAuth provider registry (spec/integrations plan §3).
+"""The connection provider registry (spec/integrations plan §3, §9).
 
 One `Provider` per supported service says how to send the person to sign in, how to exchange and
 refresh tokens, which API hosts a connected tool may call, which headers every call needs and how
-to name the connected account. Endpoints and hosts come from `Settings`, so tests and e2e can
-point them at the fake provider in `services/api/tests/fake_provider.py`.
+to name the connected account. Obsidian is a key connection (`kind = "key"`): no OAuth, and its
+only API host is the workspace's saved base URL, given at call time (plan DD-6). Endpoints and
+hosts come from `Settings`, so tests and e2e can point them at the fake provider in
+`services/api/tests/fake_provider.py`.
 
 Pure functions only: no database and no network. The OAuth routes, the refresh logic and the
 executor build on these.
@@ -15,7 +17,7 @@ import json
 import secrets
 from dataclasses import dataclass, field
 from typing import Any, Literal
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import SplitResult, urlencode, urlsplit
 
 import httpx
 from pydantic import BaseModel
@@ -81,6 +83,12 @@ class Provider:
     userinfo_url: str | None = None
     # Test/e2e only (OVAS_*_API_BASE_URL): where connected calls really go; see `route`.
     api_base_url: str | None = None
+    # "oauth": signs in through the provider (Google, Notion). "key": the owner saves a base URL
+    # and an API key (Obsidian); no app, no refresh, no callback.
+    kind: Literal["oauth", "key"] = "oauth"
+    # Key connections only: the workspace's saved base URL (None when not connected). The host
+    # lock then allows exactly its scheme, host and port (plan DD-6).
+    base_url: str | None = None
 
     def authorize_redirect(
         self, *, client_id: str, redirect_uri: str, state: str, code_challenge: str | None
@@ -185,9 +193,24 @@ class Provider:
         return False
 
     def allows_url(self, url: str) -> bool:
-        """FR-4 for a whole URL: https (or http only when rerouted for tests) to an API host."""
-        parts = urlsplit(url)
-        return parts.scheme == "https" and self.allows_host(parts.hostname or "")
+        """FR-4 for a whole URL: https to one of the API hosts. For a key connection (FR-11):
+        exactly the saved base URL's scheme, host and port."""
+        try:
+            parts = urlsplit(url)
+            if self.kind == "key":
+                return bool(self.base_url) and origin(parts) == origin(
+                    urlsplit(self.base_url or "")
+                )
+            return parts.scheme == "https" and self.allows_host(parts.hostname or "")
+        except ValueError:  # an invalid port
+            return False
+
+    @property
+    def base_host(self) -> str | None:
+        """A key connection's saved host: its tools may reach it on a private address (FR-11)."""
+        if self.kind != "key" or not self.base_url:
+            return None
+        return (urlsplit(self.base_url).hostname or "").lower() or None
 
     def route(self, url: str) -> str:
         """The URL to actually call for a connected tool's (host-checked) `url`.
@@ -205,6 +228,16 @@ class Provider:
     def auth_headers(self, access_token: str) -> dict[str, str]:
         """Headers the executor adds to a connected tool's request."""
         return {"Authorization": f"Bearer {access_token}", **self.extra_headers}
+
+
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def origin(parts: SplitResult) -> tuple[str, str, int | None]:
+    """(scheme, host, port) of a split URL, the scheme's default port filled in. Raises
+    ValueError for an invalid port."""
+    scheme = parts.scheme.lower()
+    return scheme, (parts.hostname or "").lower(), parts.port or DEFAULT_PORTS.get(scheme)
 
 
 def id_token_claims(token: object) -> dict[str, Any]:
@@ -240,8 +273,14 @@ def redirect_uri(settings: Settings | None = None) -> str:
     return f"{origin}/api/v1/connections/callback"
 
 
-def get_provider(provider_id: str, settings: Settings | None = None) -> Provider:
-    """The registry entry for `provider_id`, built from current settings."""
+OBSIDIAN_DOCS = "https://github.com/coddingtonbear/obsidian-local-rest-api"
+
+
+def get_provider(
+    provider_id: str, settings: Settings | None = None, *, base_url: str | None = None
+) -> Provider:
+    """The registry entry for `provider_id`, built from current settings. `base_url` is the
+    workspace's saved Obsidian address (key connections only; None: not connected)."""
     s = settings or get_settings()
     if provider_id == "google":
         return Provider(
@@ -284,6 +323,23 @@ def get_provider(provider_id: str, settings: Settings | None = None) -> Provider
             extra_headers={"Notion-Version": s.notion_version},
             docs_url="https://developers.notion.com/docs/authorization",
             api_base_url=s.notion_api_base_url,
+        )
+    if provider_id == "obsidian":
+        host = urlsplit(base_url).hostname if base_url else None
+        return Provider(
+            id="obsidian",
+            title="Obsidian",
+            authorize_url="",
+            token_url="",
+            token_auth="form",
+            pkce=False,
+            scopes=(),
+            authorize_params={},
+            api_hosts=(host,) if host else (),
+            extra_headers={},
+            docs_url=OBSIDIAN_DOCS,
+            kind="key",
+            base_url=base_url,
         )
     raise UnknownProvider(f"Unknown provider {provider_id!r}; use one of {CONNECTION_PROVIDERS}")
 

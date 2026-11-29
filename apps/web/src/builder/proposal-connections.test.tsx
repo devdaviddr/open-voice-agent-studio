@@ -7,8 +7,9 @@ import { ProposalConnections } from './proposal-connections'
 const connections = (connected: string[]) => ({
   redirect_uri: 'http://localhost:5173/api/v1/connections/callback',
   providers: [
-    { id: 'google', title: 'Google', scopes: [], docs_url: 'https://example.com' },
-    { id: 'notion', title: 'Notion', scopes: [], docs_url: 'https://example.com' },
+    { id: 'google', title: 'Google', kind: 'oauth', scopes: [], docs_url: 'https://example.com' },
+    { id: 'notion', title: 'Notion', kind: 'oauth', scopes: [], docs_url: 'https://example.com' },
+    { id: 'obsidian', title: 'Obsidian', kind: 'key', scopes: [], docs_url: 'https://example.com' },
   ],
   apps: [],
   connections: connected.map((provider) => ({
@@ -21,7 +22,11 @@ const connections = (connected: string[]) => ({
   })),
 })
 
-function renderWith(role: 'owner' | 'member', connected: string[], needs: ('google' | 'notion')[]) {
+function renderWith(
+  role: 'owner' | 'member',
+  connected: string[],
+  needs: ('google' | 'notion' | 'obsidian')[],
+) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (req: Request) => {
@@ -49,6 +54,13 @@ describe('ProposalConnections', () => {
     renderWith('owner', ['google'], ['notion'])
     expect(await screen.findByRole('button', { name: 'Connect Notion' })).toBeInTheDocument()
     expect(screen.getByText(/Notion is not connected yet/)).toBeInTheDocument()
+  })
+
+  // integrations AC-13 (FR-13): the same for Obsidian.
+  it('offers the owner Connect for Obsidian', async () => {
+    renderWith('owner', [], ['obsidian'])
+    expect(await screen.findByRole('button', { name: 'Connect Obsidian' })).toBeInTheDocument()
+    expect(screen.getByText(/Obsidian is not connected yet/)).toBeInTheDocument()
   })
 
   it('tells a member to ask the owner instead of offering Connect', async () => {

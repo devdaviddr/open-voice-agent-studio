@@ -7,6 +7,10 @@
 # only the sign-in page (authorize URL) is opened by the browser, so that one URL uses the stub's
 # host port. Connected tools keep their real https://*.googleapis.com / api.notion.com URLs, pass
 # the host lock on them, and are then routed to the stub by OVAS_*_API_BASE_URL.
+#
+# The same fake also answers like Obsidian's Local REST API plugin (integrations AC-13): the owner
+# saves http://stub-llm:8200 as the Obsidian address (plain http is allowed because stub-llm is in
+# OVAS_TOOL_ALLOWED_HOSTS) with the key fake-obsidian-api-key. No extra settings are needed.
 services:
   stub-llm:
     build: { context: ., dockerfile: services/runtime/Dockerfile }

@@ -96,6 +96,8 @@ def test_connected_templates_validate_and_name_connection_and_scopes():  # integ
         assert d.mock is not None and not d.mock.enabled and d.mock.body, tid
         assert d.description and d.parameters["properties"] and d.failure_message, tid
     for tid in set(ORDER) - set(CONNECTED):
+        if tid.startswith("obsidian_"):  # test_obsidian.py (integrations AC-12)
+            continue
         assert found[tid].definition.auth is None and found[tid].scopes == [], tid
     # Writes that reach real people are confirmed first.
     assert found["gmail_send_email"].definition.confirm

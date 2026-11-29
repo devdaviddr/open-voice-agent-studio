@@ -6,7 +6,8 @@ All notable changes to this project. The format follows
 
 ## [Unreleased] - 0.6.0
 
-Integrations: Google (Gmail, Calendar) and Notion connections (`spec/integrations`, ADR-0022).
+Integrations: Google (Gmail, Calendar), Notion and Obsidian connections (`spec/integrations`,
+ADR-0022).
 
 ### Added
 - Settings → Connections: each workspace's own OAuth app per provider (client secret write-only
@@ -24,6 +25,23 @@ Integrations: Google (Gmail, Calendar) and Notion connections (`spec/integration
   which providers are connected, and proposals that need an unconnected one offer Connect.
 - End-to-end tests against a fake OAuth provider served by the stub LLM; no real Google or Notion
   in CI.
+- Obsidian (integrations 1.1): Settings → Connections → Obsidian takes the address of an Obsidian
+  app running the community **Local REST API** plugin and the plugin's API key (write-only,
+  encrypted), with **Test** and Disconnect. https, or plain http only for a host listed in
+  `OVAS_TOOL_ALLOWED_HOSTS`. To set it up: in Obsidian install and enable *Local REST API*
+  (Settings → Community plugins), copy the API key from its settings page, make its server
+  reachable from the API (bind it to a reachable address or put it behind a TLS reverse proxy),
+  then save the address and key in the studio and press Test.
+- Tools using the Obsidian connection get `Authorization: Bearer <key>`, may only call the saved
+  address's scheme, host and port (`{{connection.base_url}}` in the URL), and may reach that one
+  host on a private network; other tools are unaffected. Note paths (`note_path`) stay
+  vault-relative, keep their slashes, get `.md` and may not contain `..`.
+- Obsidian gallery templates: append to today's daily note, create a note (never overwrites),
+  search notes, read a note, update a note (append, under a heading or replace; confirm first)
+  and delete a note (confirm first). Tools gain `body_format: "text"` (send Markdown as is),
+  `body_format: "obsidian_update"` and `create_only`.
+- The builder assistant knows whether Obsidian is connected; "append each call to my daily note"
+  proposes the daily-note template and offers Connect when Obsidian is not connected.
 
 ## [0.5.0] - 2026-11-29
 

@@ -548,8 +548,10 @@ function ConnectionPicker({
       hint={
         value ? (
           <>
-            The {PROVIDER_TITLES[value]} connection adds the Authorization header at call time; the URL must
-            be on {PROVIDER_API_HOSTS[value]} over https.{' '}
+            The {PROVIDER_TITLES[value]} connection adds the Authorization header at call time;{' '}
+            {value === 'obsidian'
+              ? 'the URL should start with {{connection.base_url}} (the address saved in Settings; no other host is allowed) and take note paths from a note_path parameter.'
+              : `the URL must be on ${PROVIDER_API_HOSTS[value]} over https.`}{' '}
             <Link to="/settings" hash="connections" className="underline underline-offset-2">
               Settings → Connections
             </Link>
