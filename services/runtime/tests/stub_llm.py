@@ -11,7 +11,9 @@ Behaviour, deterministic:
 - Summaries and Extract fields get fixed, empty-ish answers.
 - Builder assistant (structured turns with "ops"): "collect … email" adds caller.email to the first
   Extract node; "add a step called X" adds and wires a step; on a new agent it asks two
-  questions, then sends a plan, then builds it once the plan is confirmed.
+  questions, then sends a plan, then builds it once the plan is confirmed. "log each call in
+  Notion" (or "record ... in Notion") adds the listed Notion "add a page" template with
+  add_tool_from_template and a Tool call node wired in before the first end (integrations AC-8).
 - Tools: when the caller mentions "slot" and a workspace tool is offered, it calls the first one,
   filling required arguments from the message (an email address, a weekday, else "test"); once
   the tool result is back, it answers "From the tool: …" with the start of the result.
@@ -123,6 +125,66 @@ def _step(node_id: str, label: str, prompt: str) -> dict[str, Any]:
     }
 
 
+TEMPLATES = "Gallery templates (add with add_tool_from_template): "
+
+
+def _templates(system: str) -> list[dict[str, Any]]:
+    line = next((x for x in system.splitlines() if x.startswith(TEMPLATES)), None)
+    return json.loads(line.removeprefix(TEMPLATES)) if line else []
+
+
+def _arg(param: str, variables: set[str]) -> str:
+    """A CEL expression for a template parameter: a caller variable if one fits, else text."""
+    if any(w in param for w in ("name", "title")) and "caller.name" in variables:
+        return "caller.name"
+    if "email" in param and "caller.email" in variables:
+        return "caller.email"
+    return "'Phone call logged by the voice agent'"
+
+
+def log_in_notion(system: str, draft: dict[str, Any]) -> dict[str, Any]:
+    """Add the Notion page template and a Tool call node before the first end (AC-8)."""
+    notion = [t for t in _templates(system) if t.get("service", "").lower() == "notion"]
+    template = next(
+        (t for t in notion if re.search(r"add|page|create", t["id"])), notion[0] if notion else None
+    )
+    end = _first(draft, "end")
+    into_end = next((e for e in draft["edges"] if end and e["target"] == end["id"]), None)
+    if template is None or end is None or into_end is None:
+        return {"message": "I can't find a Notion template to use."}
+    variables = {v["name"] for v in draft.get("variables", [])}
+    node = {
+        "id": "ast-log-call",
+        "type": "tool_call",
+        "position": {"x": 0, "y": 0},
+        "data": {
+            "label": "Log the call in Notion",
+            "tool": {"kind": "workspace", "tool_id": f"draft:{template['tool_name']}"},
+            "args": {p: _arg(p, variables) for p in template.get("required", [])},
+            "result_map": {"call.notion_page": "$.id"},
+        },
+    }
+    return {
+        "message": f"I'll log each call in Notion ({template['title']}) before it ends.",
+        "ops": [
+            {"op": "add_tool_from_template", "template": template["id"]},
+            {"op": "upsert_variable", "variable": {"name": "call.notion_page", "type": "string"}},
+            {"op": "add_node", "node": node},
+            {"op": "disconnect", "id": into_end["id"]},
+            {
+                "op": "connect",
+                "edge": {
+                    "source": into_end["source"],
+                    "target": "ast-log-call",
+                    "order": into_end.get("order"),
+                    "condition": into_end.get("condition"),
+                },
+            },
+            {"op": "connect", "edge": {"source": "ast-log-call", "target": end["id"]}},
+        ],
+    }
+
+
 def assistant_reply(messages: list[dict[str, Any]]) -> dict[str, Any]:
     system, said = _last(messages, "system"), _last(messages, "user")
     draft = _draft(messages)
@@ -166,6 +228,8 @@ def assistant_reply(messages: list[dict[str, Any]]) -> dict[str, Any]:
         steps = [n for n in draft["nodes"] if n["type"] != "note"]
         walk = ", then ".join(f"[[{n['id']}]]" for n in steps)
         return {"message": f"This agent goes {walk}."}
+    if re.search(r"\b(log|record|save)\b", said, re.I) and re.search(r"\bnotion\b", said, re.I):
+        return log_in_notion(system, draft)
     extract = _first(draft, "extract")
     if re.search(r"\bemail\b", said, re.I) and extract:
         outputs = [*extract["data"].get("outputs", []), "caller.email"]

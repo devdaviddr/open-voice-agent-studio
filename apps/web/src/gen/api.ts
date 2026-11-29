@@ -1380,6 +1380,10 @@ export interface components {
     /**
      * Context
      * @description What the assistant may see (FR-6, FR-11): no secret values, no session transcripts.
+     *
+     *     `connections` and `templates` go into the prompt (integrations FR-9); `template_tools` holds
+     *     the templates' tool definitions (placeholders only, never secret values) for apply_ops and is
+     *     never shown to the LLM.
      */
     Context: {
       /**
@@ -1389,6 +1393,8 @@ export interface components {
       agent_id: string
       /** Agent Name */
       agent_name: string
+      /** Connections */
+      connections: components['schemas']['ProviderStatus'][]
       /** Documents */
       documents: {
         [key: string]: unknown
@@ -1408,6 +1414,12 @@ export interface components {
       revision: number
       /** State */
       state: string
+      /** Template Tools */
+      template_tools: {
+        [key: string]: components['schemas']['WebhookTool']
+      }
+      /** Templates */
+      templates: components['schemas']['TemplateInfo'][]
       /**
        * Thread Id
        * Format: uuid
@@ -2067,6 +2079,8 @@ export interface components {
       issues?: {
         [key: string]: unknown
       }[]
+      /** Needs Connections */
+      needs_connections?: string[]
       /** Ops */
       ops: {
         [key: string]: unknown
@@ -2166,6 +2180,11 @@ export interface components {
       issues: {
         [key: string]: unknown
       }[]
+      /**
+       * Needs Connections
+       * @default []
+       */
+      needs_connections: ('google' | 'notion')[]
       /** Ops */
       ops: {
         [key: string]: unknown
@@ -2189,6 +2208,19 @@ export interface components {
       scopes: string[]
       /** Title */
       title: string
+    }
+    /** ProviderStatus */
+    ProviderStatus: {
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: 'google' | 'notion'
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'connected' | 'needs_reconnect' | 'not_connected'
     }
     /** Publish */
     Publish: {
@@ -2614,6 +2646,28 @@ export interface components {
        * @default whisper
        */
       provider: string
+    }
+    /**
+     * TemplateInfo
+     * @description A gallery template as the assistant sees it (integrations FR-9): no request details.
+     */
+    TemplateInfo: {
+      /** Connection */
+      connection: ('google' | 'notion') | null
+      /** Id */
+      id: string
+      /** Parameters */
+      parameters: {
+        [key: string]: unknown
+      }
+      /** Service */
+      service: string
+      /** Summary */
+      summary: string
+      /** Title */
+      title: string
+      /** Tool Name */
+      tool_name: string
     }
     /** TemplateSecret */
     TemplateSecret: {
@@ -3222,6 +3276,7 @@ export type Position = components['schemas']['Position']
 export type PronunciationEntry = components['schemas']['PronunciationEntry']
 export type ProposalOut = components['schemas']['ProposalOut']
 export type ProviderOut = components['schemas']['ProviderOut']
+export type ProviderStatus = components['schemas']['ProviderStatus']
 export type Publish = components['schemas']['Publish']
 export type PublishRejected = components['schemas']['PublishRejected']
 export type RecordingSettingsInput = components['schemas']['RecordingSettings-Input']
@@ -3256,6 +3311,7 @@ export type StartOut = components['schemas']['StartOut']
 export type StreamOut = components['schemas']['StreamOut']
 export type SttSettingsInput = components['schemas']['SttSettings-Input']
 export type SttSettingsOutput = components['schemas']['SttSettings-Output']
+export type TemplateInfo = components['schemas']['TemplateInfo']
 export type TemplateSecret = components['schemas']['TemplateSecret']
 export type ThreadOut = components['schemas']['ThreadOut']
 export type ToolAuth = components['schemas']['ToolAuth']

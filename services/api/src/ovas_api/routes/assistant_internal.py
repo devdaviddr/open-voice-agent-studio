@@ -8,11 +8,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
 from ovas_api.auth import Db
+from ovas_api.connections.assistant_view import (
+    ProviderStatus,
+    connection_statuses,
+    tool_connection,
+)
 from ovas_api.knowledge.service import knowledge_ids
 from ovas_api.models import Agent, AssistantProposal, AssistantThread, KnowledgeSource, Tool
 from ovas_api.routes.internal import require_internal_key
 from ovas_api.routes.llm import ResolvedLlm, resolve_llm
 from ovas_api.tools.snapshot import tool_ids
+from ovas_api.tools.templates import templates as gallery
+from ovas_core.tools import ConnectionProvider, WebhookTool
 
 router = APIRouter(
     prefix="/internal/assistant/threads",
@@ -21,8 +28,25 @@ router = APIRouter(
 )
 
 
+class TemplateInfo(BaseModel):
+    """A gallery template as the assistant sees it (integrations FR-9): no request details."""
+
+    id: str
+    tool_name: str  # the drafted tool is referred to as "draft:<tool_name>" until accepted
+    title: str
+    service: str
+    summary: str
+    connection: ConnectionProvider | None  # the connection the tool needs, if any
+    parameters: dict[str, Any]
+
+
 class Context(BaseModel):
-    """What the assistant may see (FR-6, FR-11): no secret values, no session transcripts."""
+    """What the assistant may see (FR-6, FR-11): no secret values, no session transcripts.
+
+    `connections` and `templates` go into the prompt (integrations FR-9); `template_tools` holds
+    the templates' tool definitions (placeholders only, never secret values) for apply_ops and is
+    never shown to the LLM.
+    """
 
     thread_id: uuid.UUID
     agent_id: uuid.UUID
@@ -35,6 +59,9 @@ class Context(BaseModel):
     tools: list[dict[str, Any]]
     knowledge_ids: list[str]
     tool_ids: list[str]
+    connections: list[ProviderStatus]
+    templates: list[TemplateInfo]
+    template_tools: dict[str, WebhookTool]
     llm: ResolvedLlm
 
 
@@ -50,6 +77,8 @@ class NewProposal(BaseModel):
     issues: list[dict[str, Any]] = Field(default_factory=list)
     summary: list[str] = Field(default_factory=list)
     drafted_tools: list[dict[str, Any]] = Field(default_factory=list)
+    # Sent by the runtime for its own message; not stored, the review endpoint works it out live.
+    needs_connections: list[str] = Field(default_factory=list)
 
 
 class Created(BaseModel):
@@ -93,11 +122,26 @@ async def context(thread_id: uuid.UUID, db: Db) -> Context:
                 "name": t.definition.get("name"),
                 "description": t.definition.get("description", ""),
                 "parameters": t.definition.get("parameters", {}),
+                "connection": tool_connection(t.definition),
             }
             for t in tools
         ],
         knowledge_ids=await knowledge_ids(db, ws),
         tool_ids=await tool_ids(db, ws),
+        connections=await connection_statuses(db, ws),
+        templates=[
+            TemplateInfo(
+                id=t.id,
+                tool_name=t.definition.name,
+                title=t.title,
+                service=t.service,
+                summary=t.summary,
+                connection=t.definition.auth.connection if t.definition.auth else None,
+                parameters=t.definition.parameters,
+            )
+            for t in gallery().values()
+        ],
+        template_tools={t.id: t.definition for t in gallery().values()},
         llm=await resolve_llm(db, ws),
     )
 
