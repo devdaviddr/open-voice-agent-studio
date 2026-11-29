@@ -20,6 +20,11 @@ export const PROVIDER_TITLES: Record<ConnectionProvider, string> = {
   obsidian: 'Obsidian',
 }
 
+/** A provider id the API sent, if it is one the studio knows (proposals, events). */
+export function isConnectionProvider(x: unknown): x is ConnectionProvider {
+  return typeof x === 'string' && Object.hasOwn(PROVIDER_TITLES, x)
+}
+
 /**
  * The API hosts a connected tool may call (FR-4, the host lock; defaults of the API settings).
  * Obsidian's is the address its owner saved (FR-11), so there is no fixed host to show.

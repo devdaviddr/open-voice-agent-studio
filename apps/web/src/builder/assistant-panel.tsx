@@ -31,7 +31,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Textarea } from '@/components/ui/textarea'
-import type { ToolAuth } from '@/gen/api'
+import { isConnectionProvider } from '@/api/connections'
 import { ProposalConnections } from './proposal-connections'
 import { stepLinks } from './step-links'
 import { useBuilder, type Proposal } from './store'
@@ -58,9 +58,7 @@ const toProposal = (p: ProposalOut | (Record<string, unknown> & { id: string }))
   draftedTools: ((p.drafted_tools as (string | { name: string })[]) ?? []).map((t) =>
     typeof t === 'string' ? t : t.name,
   ),
-  needsConnections: ((p.needs_connections as string[] | undefined) ?? []).filter(
-    (x): x is ToolAuth['connection'] => x === 'google' || x === 'notion',
-  ),
+  needsConnections: ((p.needs_connections as unknown[] | undefined) ?? []).filter(isConnectionProvider),
 })
 
 /** The builder assistant (spec/builder-assistant): chat, plans and proposals to review. */
