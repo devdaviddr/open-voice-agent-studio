@@ -2649,6 +2649,11 @@ export interface components {
       docs_url: string | null
       /** Id */
       id: string
+      /**
+       * Scopes
+       * @default []
+       */
+      scopes: string[]
       /** Secrets */
       secrets: components['schemas']['TemplateSecret'][]
       /** Service */

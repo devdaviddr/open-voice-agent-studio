@@ -1,0 +1,79 @@
+{
+  "id": "notion_query_database",
+  "title": "Query a database",
+  "service": "Notion",
+  "summary": "Look up entries in a Notion database, e.g. a customer or an earlier call.",
+  "docs_url": "https://developers.notion.com/reference/post-database-query",
+  "secrets": [
+    {
+      "name": "NOTION_DATABASE_ID",
+      "how": "Open the database as a full page in Notion; it is the 32-character ID in the URL, before ?v="
+    }
+  ],
+  "scopes": [
+    "Read content"
+  ],
+  "checklist": [
+    "Connect Notion in Settings → Connections (your own public Notion integration). Give the integration the Read content capability.",
+    "Share the database with the integration: in Notion, ••• → Connections → add your integration.",
+    "Add the database's ID as the secret NOTION_DATABASE_ID in Settings.",
+    "It matches the title column called Name; change \"Name\" in the body if your title column has another name."
+  ],
+  "definition": {
+    "name": "notion_query_database",
+    "description": "Find entries in the team's Notion database whose title contains some text, e.g. the caller's name.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Text the entry's title contains, e.g. the caller's name"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "method": "POST",
+    "url": "https://api.notion.com/v1/databases/{{secrets.NOTION_DATABASE_ID}}/query",
+    "headers": {},
+    "body": "{\"filter\": {\"property\": \"Name\", \"title\": {\"contains\": \"{{text}}\"}}, \"page_size\": 5}",
+    "auth": {
+      "connection": "notion"
+    },
+    "failure_message": "I can't look that up right now, but I can still help.",
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": {
+        "object": "list",
+        "has_more": false,
+        "results": [
+          {
+            "object": "page",
+            "id": "mock-page-1",
+            "url": "https://www.notion.so/mock-page-1",
+            "properties": {
+              "Name": {
+                "type": "title",
+                "title": [
+                  {
+                    "plain_text": "Ana Lee: move appointment"
+                  }
+                ]
+              },
+              "Notes": {
+                "type": "rich_text",
+                "rich_text": [
+                  {
+                    "plain_text": "Wants Tuesday afternoon instead of morning."
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

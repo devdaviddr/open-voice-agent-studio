@@ -1,0 +1,65 @@
+{
+  "id": "gmail_send_email",
+  "title": "Send an email",
+  "service": "Gmail",
+  "summary": "Email the caller or your team: a confirmation, a summary, a message.",
+  "docs_url": "https://developers.google.com/gmail/api/reference/rest/v1/users.messages/send",
+  "secrets": [],
+  "scopes": [
+    "https://www.googleapis.com/auth/gmail.send"
+  ],
+  "checklist": [
+    "Connect Google in Settings → Connections (your own OAuth app, with the Gmail API and Google Calendar API enabled in its Google Cloud project).",
+    "Keep Confirm first on: the agent reads the recipient and the message back before it sends.",
+    "Turn the mock on while testing, so test calls don't send real emails.",
+    "If your Google OAuth app is in testing mode, Google ends the sign-in after 7 days: press Reconnect in Settings → Connections when the tool says Google needs reconnecting."
+  ],
+  "definition": {
+    "name": "gmail_send_email",
+    "description": "Send a short plain-text email from the connected Gmail account, e.g. a booking confirmation to the caller.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string",
+          "description": "Recipient's email address"
+        },
+        "subject": {
+          "type": "string",
+          "description": "Subject line"
+        },
+        "message": {
+          "type": "string",
+          "description": "The email text, plain text"
+        }
+      },
+      "required": [
+        "to",
+        "subject",
+        "message"
+      ]
+    },
+    "method": "POST",
+    "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+    "headers": {},
+    "body": "{\"to\": \"{{to}}\", \"subject\": \"{{subject}}\", \"body\": \"{{message}}\"}",
+    "body_format": "gmail_raw",
+    "auth": {
+      "connection": "google"
+    },
+    "wait_message": "One moment while I send that.",
+    "failure_message": "The email didn't go through. I'll make a note so the team can follow up.",
+    "confirm": true,
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": {
+        "id": "18c0mockmsg",
+        "threadId": "18c0mockthr",
+        "labelIds": [
+          "SENT"
+        ]
+      }
+    }
+  }
+}
