@@ -43,3 +43,29 @@ def test_secret_references_are_found_everywhere():  # tools AC-1
         body='{"token": "{{secrets.BODY_TOKEN}}"}',
     )
     assert secret_names(t) == {"ACCOUNT", "CRM_KEY", "BODY_TOKEN"}
+
+
+def test_tools_without_auth_stay_valid():  # integrations AC-4 (backward compatible)
+    t = tool()
+    assert t.auth is None and t.body_format is None
+    assert WebhookTool.model_validate(t.model_dump()) == t
+
+
+def test_auth_names_a_known_connection():  # integrations AC-4
+    t = tool(auth={"connection": "notion"})
+    assert t.auth is not None and t.auth.connection == "notion"
+    assert t.model_dump()["auth"] == {"connection": "notion"}
+    with pytest.raises(ValidationError):
+        tool(auth={"connection": "dropbox"})
+    with pytest.raises(ValidationError):
+        tool(auth={"connection": "google", "token": "x"})
+
+
+def test_gmail_raw_body_format_needs_a_body():  # integrations AC-5 (plan DD-5)
+    body = '{"to": "{{to}}", "subject": "{{subject}}", "body": "{{body}}"}'
+    t = tool(auth={"connection": "google"}, method="POST", body=body, body_format="gmail_raw")
+    assert t.body_format == "gmail_raw"
+    with pytest.raises(ValidationError):
+        tool(body_format="gmail_raw")
+    with pytest.raises(ValidationError):
+        tool(body="{}", body_format="base64")

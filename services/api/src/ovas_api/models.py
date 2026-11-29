@@ -306,3 +306,62 @@ class AssistantProposal(IdMixin, Base):
     # open -> accepted | rejected | stale
     status: Mapped[str] = mapped_column(String(20), default="open")
     accepted_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class OAuthApp(IdMixin, Base):
+    """A workspace's own OAuth client for one provider (spec/integrations FR-1, ADR-0022)."""
+
+    __tablename__ = "oauth_apps"
+    __table_args__ = (UniqueConstraint("workspace_id", "provider"),)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(20))  # ovas_core.tools.ConnectionProvider
+    client_id: Mapped[str] = mapped_column(String(500))
+    # AES-GCM (ovas_api.crypto); write-only, serialised as {"set": true|false}.
+    client_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Connection(IdMixin, Base):
+    """The workspace's signed-in account at a provider; tokens never leave the API (FR-2, FR-3)."""
+
+    __tablename__ = "connections"
+    __table_args__ = (UniqueConstraint("workspace_id", "provider"),)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(20))
+    account: Mapped[str] = mapped_column(String(320), default="")
+    scopes: Mapped[list] = mapped_column(JSONB, default=list)
+    # AES-GCM (ovas_api.crypto).
+    access_token_encrypted: Mapped[str] = mapped_column(Text)
+    refresh_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # None: the access token does not expire.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # connected | needs_reconnect
+    status: Mapped[str] = mapped_column(String(20), default="connected")
+    connected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class OAuthState(IdMixin, Base):
+    """A sign-in in progress: the signed `state` carries `nonce`; deleted when used (NFR-1)."""
+
+    __tablename__ = "oauth_states"
+    nonce: Mapped[str] = mapped_column(String(64), unique=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(String(20))
+    # PKCE code verifier, AES-GCM encrypted; None for providers without PKCE (Notion).
+    verifier_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

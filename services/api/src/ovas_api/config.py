@@ -32,6 +32,19 @@ class Settings(BaseSettings):
     tool_allowed_hosts: list[str] = []
     # Run the background job worker inside the API process.
     job_worker: bool = True
+    # OAuth connections (spec/integrations, ADR-0022). The redirect URI each workspace registers
+    # with its OAuth app; unset means <first allowed origin>/api/v1/connections/callback.
+    oauth_redirect_url: str | None = None
+    # Provider endpoints. Defaults are the real services; tests and e2e point them at a fake.
+    google_authorize_url: str = "https://accounts.google.com/o/oauth2/v2/auth"
+    google_token_url: str = "https://oauth2.googleapis.com/token"
+    google_userinfo_url: str = "https://openidconnect.googleapis.com/v1/userinfo"
+    # Hosts a Google-connected tool may call ("*." matches any subdomain).
+    google_api_hosts: list[str] = ["*.googleapis.com"]
+    notion_authorize_url: str = "https://api.notion.com/v1/oauth/authorize"
+    notion_token_url: str = "https://api.notion.com/v1/oauth/token"
+    notion_api_hosts: list[str] = ["api.notion.com"]
+    notion_version: str = "2022-06-28"
 
 
 @lru_cache
