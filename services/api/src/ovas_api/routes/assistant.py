@@ -3,6 +3,7 @@
 The conversation itself runs in the runtime (ADR-0021); these endpoints store and review it.
 """
 
+import copy
 import uuid
 from datetime import datetime
 from typing import Any
@@ -14,15 +15,29 @@ from sqlalchemy import select, update
 
 from ovas_api.auth import CurrentUser, Db
 from ovas_api.config import get_settings
+from ovas_api.connections.assistant_view import needs_connections
 from ovas_api.models import Agent, AssistantProposal, AssistantThread, Tool
 from ovas_api.routes.agents import get_agent
+from ovas_core.assistant import DRAFT_PREFIX, draft_refs
 from ovas_core.spec import AgentSpec
 from ovas_core.tokens import sign_session
-from ovas_core.tools import WebhookTool
+from ovas_core.tools import ConnectionProvider, WebhookTool
 
 router = APIRouter(prefix="/v1/agents/{agent_id}/assistant", tags=["assistant"])
 
-DRAFT_PREFIX = "draft:"  # attach_tool refs to tools drafted in the same proposal
+
+def resolve_drafts(spec: dict[str, Any], created: dict[str, uuid.UUID]) -> dict[str, Any]:
+    """A copy of `spec` with every "draft:<name>" tool ref swapped for the created tool's id.
+
+    Covers the agent's tools, step tool lists and Tool call nodes (integrations FR-8).
+    """
+    out = copy.deepcopy(spec)
+    for ref in draft_refs(out):
+        tool_id = str(ref.get("tool_id") or "")
+        name = tool_id.removeprefix(DRAFT_PREFIX)
+        if tool_id.startswith(DRAFT_PREFIX) and name in created:
+            ref["tool_id"] = str(created[name])
+    return out
 
 
 class AssistantMessage(BaseModel):
@@ -41,6 +56,8 @@ class ProposalOut(BaseModel):
     ops: list[dict[str, Any]]
     spec: AgentSpec
     drafted_tools: list[str]
+    # Providers the proposal's tools use that are not connected yet (integrations FR-9).
+    needs_connections: list[ConnectionProvider] = []
     status: str
     created_at: datetime
 
@@ -66,7 +83,8 @@ class Stale(BaseModel):
     current_revision: int
 
 
-def proposal_out(p: AssistantProposal) -> ProposalOut:
+async def proposal_out(db: Db, p: AssistantProposal) -> ProposalOut:
+    """The proposal for review; `needs_connections` is worked out now, so it follows Settings."""
     return ProposalOut(
         id=p.id,
         base_revision=p.base_revision,
@@ -75,6 +93,7 @@ def proposal_out(p: AssistantProposal) -> ProposalOut:
         ops=p.ops,
         spec=AgentSpec.model_validate(p.spec),
         drafted_tools=[t["name"] for t in p.drafted_tools],
+        needs_connections=await needs_connections(db, p.workspace_id, p.spec, p.drafted_tools),
         status=p.status,
         created_at=p.created_at,
     )
@@ -145,7 +164,7 @@ async def read_thread(agent_id: uuid.UUID, principal: CurrentUser, db: Db) -> Th
         id=thread.id,
         state=thread.state,
         messages=[AssistantMessage.model_validate(m) for m in thread.messages],
-        open_proposal=proposal_out(proposal) if proposal else None,
+        open_proposal=await proposal_out(db, proposal) if proposal else None,
     )
 
 
@@ -212,15 +231,7 @@ async def accept(agent_id: uuid.UUID, proposal_id: uuid.UUID, principal: Current
         db.add(row)
         await db.flush()
         created[tool.name] = row.id
-    spec = dict(proposal.spec)
-    spec["tools"] = [
-        {"kind": "workspace", "tool_id": str(created[t["tool_id"].removeprefix(DRAFT_PREFIX)])}
-        if t.get("kind") == "workspace"
-        and str(t.get("tool_id", "")).startswith(DRAFT_PREFIX)
-        and t["tool_id"].removeprefix(DRAFT_PREFIX) in created
-        else t
-        for t in spec.get("tools", [])
-    ]
+    spec = resolve_drafts(proposal.spec, created)
     proposal.status = "accepted"
     proposal.accepted_revision = agent.draft_revision + 1
     await db.commit()

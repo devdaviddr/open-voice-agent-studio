@@ -6,6 +6,7 @@ validates the result and shows it as a proposal. Pure code: no LLM, no database.
 """
 
 import re
+from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -23,6 +24,7 @@ from ovas_core.spec import (
 from ovas_core.tools import WebhookTool
 
 PREFIX = "ast-"
+DRAFT_PREFIX = "draft:"  # tool refs to tools drafted in the same proposal, rewritten on accept
 COLUMN = 320  # px between columns (plan DD-3)
 ROW = 140  # px between rows
 NODE_W, NODE_H, GAP = 240, 120, 20  # canvas node box used for overlap checks
@@ -110,6 +112,21 @@ class DraftTool(_Op):
     tool: WebhookTool
 
 
+class AddToolFromTemplate(_Op):
+    """A gallery template as a new workspace tool, created only on accept (integrations FR-8).
+
+    The tool is referenced as "draft:<name>" (attached when `attach` is true, and usable in Tool
+    call nodes and step tool lists) until the accept endpoint swaps in the created id.
+    """
+
+    op: Literal["add_tool_from_template"] = "add_tool_from_template"
+    template: str = Field(description="A gallery template id")
+    name: str | None = Field(
+        default=None, description="The tool's name; the template's if left out"
+    )
+    attach: bool = Field(default=False, description="Attach the tool to the agent")
+
+
 Op = Annotated[
     AddNode
     | UpdateNode
@@ -122,7 +139,8 @@ Op = Annotated[
     | RemoveVariable
     | AttachKnowledge
     | AttachTool
-    | DraftTool,
+    | DraftTool
+    | AddToolFromTemplate,
     Field(discriminator="op"),
 ]
 OPS = TypeAdapter(list[Op])
@@ -163,6 +181,7 @@ class _Draft:
         self.nodes: list[dict[str, Any]] = self.doc["graph"]["nodes"]
         self.edges: list[dict[str, Any]] = self.doc["graph"]["edges"]
         self.id_map: dict[str, str] = {}
+        self.templates: Mapping[str, WebhookTool] = {}
 
     def node(self, ref: str) -> dict[str, Any]:
         real = self.id_map.get(ref, ref)
@@ -194,9 +213,15 @@ class _Draft:
         return candidate
 
 
-def apply_ops(spec: AgentSpec, ops: list[Op]) -> ApplyResult:
-    """Apply operations to a copy of `spec`. Failing operations are skipped and reported."""
+def apply_ops(
+    spec: AgentSpec, ops: list[Op], templates: Mapping[str, WebhookTool] | None = None
+) -> ApplyResult:
+    """Apply operations to a copy of `spec`. Failing operations are skipped and reported.
+
+    `templates` maps gallery template ids to their tool definitions, for add_tool_from_template.
+    """
     d = _Draft(spec)
+    d.templates = templates or {}
     errors: list[str] = []
     added: list[str] = []
     drafted: list[WebhookTool] = []
@@ -328,9 +353,52 @@ def _apply(d: _Draft, op: Op, added: list[str], drafted: list[WebhookTool]) -> s
                 return f"Attached tool {data.get('name') or data.get('tool_id')}"
             return None
         case DraftTool(tool=tool):
+            _check_draft_name(drafted, tool.name)
             drafted.append(tool)
             return f"Drafted a new tool {tool.name}"
+        case AddToolFromTemplate(template=template_id, name=name, attach=attach):
+            template = d.templates.get(template_id)
+            if template is None:
+                raise OpError(
+                    f"there is no template {template_id!r}; use one of the listed template ids"
+                )
+            tool = template
+            if name and name != template.name:
+                try:
+                    tool = WebhookTool.model_validate({**template.model_dump(), "name": name})
+                except ValidationError as e:
+                    raise OpError(f"invalid tool name {name!r}: {e.errors()[0]['msg']}") from e
+            _check_draft_name(drafted, tool.name)
+            drafted.append(tool)
+            if not attach:
+                return f"Added a new tool {tool.name} from the {template_id} template"
+            ref = {"kind": "workspace", "tool_id": DRAFT_PREFIX + tool.name}
+            if ref not in d.doc["tools"]:
+                d.doc["tools"].append(ref)
+            return f"Added and attached a new tool {tool.name} from the {template_id} template"
     raise OpError(f"unknown operation {op.op}")
+
+
+def _check_draft_name(drafted: list[WebhookTool], name: str) -> None:
+    if any(t.name == name for t in drafted):
+        raise OpError(f"a tool named {name!r} is already drafted; give it another name")
+
+
+def draft_refs(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every workspace tool ref in a spec document (agent tools, step tool lists, Tool call nodes).
+
+    The returned dicts are the spec's own, so callers can rewrite "draft:<name>" ids in place.
+    """
+    refs = [t for t in spec.get("tools", []) if t.get("kind") == "workspace"]
+    for node in spec.get("graph", {}).get("nodes", []):
+        data = node.get("data") or {}
+        if node.get("type") == "agent_step":
+            refs += [t for t in data.get("tools") or [] if t.get("kind") == "workspace"]
+        elif (
+            node.get("type") == "tool_call" and (data.get("tool") or {}).get("kind") == "workspace"
+        ):
+            refs.append(data["tool"])
+    return refs
 
 
 def _box(node: dict[str, Any]) -> tuple[float, float, float, float]:

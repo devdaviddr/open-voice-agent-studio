@@ -13,13 +13,15 @@ from typing import Any, Protocol
 
 from pydantic import ValidationError
 
-from ovas_core.assistant import OPS, apply_ops
+from ovas_core.assistant import DRAFT_PREFIX, OPS, apply_ops, draft_refs
 from ovas_core.spec import AgentSpec
+from ovas_core.tools import CONNECTION_PROVIDERS, WebhookTool
 from ovas_core.validate import Issue, validate
 
 log = logging.getLogger("ovas.runtime.assistant")
 
 MAX_REPAIRS = 3
+PROVIDER_TITLES = {"google": "Google", "notion": "Notion"}
 PROMPT_CHARS = 300  # long prompts are cut in the compact draft (plan §6)
 
 
@@ -89,12 +91,27 @@ Operations (a JSON list in "ops"):
 - {"op":"remove_variable","name":"caller.fax"}
 - {"op":"attach_knowledge","source_id":"<document id>"}
 - {"op":"attach_tool","tool":{"kind":"workspace","tool_id":"<tool id>"}}
+- {"op":"add_tool_from_template","template":"<template id>","attach":true}
+  (adds a gallery template as a new tool, created when the user accepts; "attach" also gives it
+  to the agent; "name" is optional and renames it. Until then refer to it as
+  {"kind":"workspace","tool_id":"draft:<tool_name>"} in tool_call nodes and step tool lists.
+  For Gmail, Google Calendar, Notion and the other listed services always use a template: never
+  write those tools yourself.)
+
+Tool call nodes: "args" maps each parameter to an expression over variables, such as
+"caller.name" or "'Phone call'" (quote fixed text); "result_map" maps a variable to a JSON path
+in the response, such as "$.id". Leave the node by an edge with a null condition (or add an
+{"kind":"else"} edge) so the flow continues when the call fails.
 
 Rules:
 - Make the smallest change that does what the user asked. Never touch unrelated nodes.
 - Use the ids from the current draft exactly. Every step must be reachable from start and able to
   reach an end.
-- Never invent document or tool ids; use only those listed.
+- Never invent document, tool or template ids; use only those listed.
+- Some tools need a connection (Google or Notion) that only the workspace owner can make, in
+  Settings. You cannot connect anything yourself. If what you propose needs a connection that is
+  not "connected", say so in "message" (for example "Notion is not connected yet; connect it in
+  Settings → Connections").
 - Put operations in "ops" only when you are proposing a change; otherwise leave "ops" out.
 - "quick_replies" are up to four short answers the user can tap.
 - When you mention a step, write its id in double brackets, like [[triage]]; the studio turns it
@@ -175,10 +192,26 @@ def system_prompt(ctx: dict[str, Any]) -> str:
         + (json.dumps([{"id": d["id"], "name": d["name"]} for d in ctx["documents"]]) or "none")
     )
     parts.append(
+        "Connections: "
+        + (
+            ", ".join(f"{c['provider']} {c['status']}" for c in ctx.get("connections", []))
+            or "none"
+        )
+    )
+    parts.append(
+        "Gallery templates (add with add_tool_from_template): "
+        + json.dumps([_template_line(t) for t in ctx.get("templates", [])])
+    )
+    parts.append(
         "Workspace tools you may attach: "
         + json.dumps(
             [
-                {"id": t["id"], "name": t["name"], "description": t["description"]}
+                {
+                    "id": t["id"],
+                    "name": t["name"],
+                    "description": t["description"],
+                    **({"connection": t["connection"]} if t.get("connection") else {}),
+                }
                 for t in ctx["tools"]
             ]
         )
@@ -187,6 +220,49 @@ def system_prompt(ctx: dict[str, Any]) -> str:
         f'Agent "{ctx["agent_name"]}". Current draft:\n' + json.dumps(compact_draft(ctx["draft"]))
     )
     return "\n\n".join(parts)
+
+
+def _template_line(t: dict[str, Any]) -> dict[str, Any]:
+    """A gallery template for the prompt: what it does, what it needs, its parameters."""
+    params = t.get("parameters") or {}
+    line: dict[str, Any] = {
+        "id": t["id"],
+        "tool_name": t["tool_name"],
+        "service": t["service"],
+        "title": t["title"],
+        "parameters": {
+            name: str(p.get("description", "")) if isinstance(p, dict) else ""
+            for name, p in (params.get("properties") or {}).items()
+        },
+        "required": params.get("required", []),
+    }
+    if t.get("connection"):
+        line["connection"] = t["connection"]
+    return line
+
+
+def template_tools(ctx: dict[str, Any]) -> dict[str, WebhookTool]:
+    """The templates' tool definitions for apply_ops; an unreadable one is left out and logged."""
+    out: dict[str, WebhookTool] = {}
+    for template_id, definition in (ctx.get("template_tools") or {}).items():
+        try:
+            out[template_id] = WebhookTool.model_validate(definition)
+        except ValidationError:
+            log.warning("template %s has an invalid definition; skipped", template_id)
+    return out
+
+
+def needs_connections(
+    ctx: dict[str, Any], spec: AgentSpec, drafted: list[WebhookTool]
+) -> list[str]:
+    """Providers the proposal's tools use that are not connected (integrations FR-9)."""
+    by_id = {t["id"]: t.get("connection") for t in ctx["tools"]}
+    wanted = {t.auth.connection for t in drafted if t.auth}
+    wanted |= {
+        c for ref in draft_refs(spec.model_dump(mode="json")) if (c := by_id.get(ref["tool_id"]))
+    }
+    connected = {c["provider"] for c in ctx.get("connections", []) if c["status"] == "connected"}
+    return [p for p in CONNECTION_PROVIDERS if p in wanted and p not in connected]
 
 
 def _history(ctx: dict[str, Any], limit: int = 20) -> list[dict[str, str]]:
@@ -228,6 +304,7 @@ async def run_turn(llm: JsonLlm, ctx: dict[str, Any], user_text: str) -> TurnRes
     base = AgentSpec.model_validate(ctx["draft"])
     known_k, known_t = ctx["knowledge_ids"], ctx["tool_ids"]
     before = {_key(i) for i in validate(base, known_k, known_t)}
+    templates = template_tools(ctx)
 
     at_limit = ctx["state"] == "interviewing" and _asked(ctx) >= MAX_QUESTIONS
     schema = {**TURN_SCHEMA, "required": ["message", "plan"]} if at_limit else TURN_SCHEMA
@@ -258,11 +335,11 @@ async def run_turn(llm: JsonLlm, ctx: dict[str, Any], user_text: str) -> TurnRes
             problems = [
                 f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors()[:8]
             ]
-        applied = apply_ops(base, ops) if ops else None
+        applied = apply_ops(base, ops, templates) if ops else None
         issues = []
         if applied:
             problems += applied.errors
-            drafted = [f"draft:{t.name}" for t in applied.drafted_tools]
+            drafted = [DRAFT_PREFIX + t.name for t in applied.drafted_tools]
             issues = [
                 i
                 for i in validate(applied.spec, known_k, [*known_t, *drafted])
@@ -292,6 +369,7 @@ async def run_turn(llm: JsonLlm, ctx: dict[str, Any], user_text: str) -> TurnRes
     if applied is None:
         result.message += "\n\n(I could not form a valid change. Could you rephrase?)"
         return result
+    missing = needs_connections(ctx, applied.spec, applied.drafted_tools)
     result.proposal = {
         "base_revision": ctx["revision"],
         "ops": [o.model_dump(mode="json") for o in ops],
@@ -299,7 +377,15 @@ async def run_turn(llm: JsonLlm, ctx: dict[str, Any], user_text: str) -> TurnRes
         "issues": [i.model_dump(mode="json") for i in issues],
         "summary": applied.summary,
         "drafted_tools": [t.model_dump(mode="json") for t in applied.drafted_tools],
+        "needs_connections": missing,
     }
+    if missing and "not connected" not in result.message.lower():
+        names = " and ".join(PROVIDER_TITLES[p] for p in missing)
+        verb, it = ("is", "it") if len(missing) == 1 else ("are", "them")
+        result.message += (
+            f"\n\n{names} {verb} not connected yet; the workspace owner can connect {it} in "
+            "Settings → Connections."
+        )
     if issues or applied.errors:
         result.message += "\n\n(Some problems remain in this proposal; they are listed with it.)"
     if ctx["state"] in ("interviewing", "planned"):

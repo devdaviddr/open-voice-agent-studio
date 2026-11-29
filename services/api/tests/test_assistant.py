@@ -1,8 +1,15 @@
 """Builder assistant threads, proposals and context (builder-assistant FR-4, FR-6, FR-10, FR-11)."""
 
+import uuid
 from urllib.parse import parse_qs, urlparse
 
+from sqlalchemy import select, update
+
 from ovas_api.config import get_settings
+from ovas_api.crypto import encrypt
+from ovas_api.db import get_sessionmaker
+from ovas_api.models import Agent, AssistantProposal, Connection, OAuthApp
+from ovas_api.tools.templates import templates
 from ovas_core.tokens import verify_session
 
 from .test_sessions import internal_headers, new_agent
@@ -154,3 +161,183 @@ async def test_context_carries_no_secret_values(owner, monkeypatch):  # builder-
     body = res.json()
     assert [tool["name"] for tool in body["tools"]] == ["crm"]
     assert body["revision"] == 1 and body["state"] == "editing"
+
+
+# --- integrations: templates and connections (spec/integrations FR-8, FR-9) -----------------
+
+NOTION_TOOL = {
+    "name": "notion_add_page",
+    "description": "Log the call as a page in a Notion database.",
+    "parameters": {
+        "type": "object",
+        "properties": {"title": {"type": "string"}},
+        "required": ["title"],
+    },
+    "method": "POST",
+    "url": "https://api.notion.com/v1/pages",
+    "body": '{"properties": {"Name": {"title": [{"text": {"content": "{{title}}"}}]}}}',
+    "auth": {"connection": "notion"},
+}
+DRAFT_REF = {"kind": "workspace", "tool_id": "draft:notion_add_page"}
+
+
+async def _workspace_id(agent_id: str) -> uuid.UUID:
+    async with get_sessionmaker()() as db:
+        ws = await db.scalar(select(Agent.workspace_id).where(Agent.id == uuid.UUID(agent_id)))
+        assert ws is not None
+        return ws
+
+
+async def _connect(workspace_id: uuid.UUID, provider: str, status: str = "connected") -> None:
+    async with get_sessionmaker()() as db:
+        db.add(
+            Connection(
+                workspace_id=workspace_id,
+                provider=provider,
+                account="ana@clinic.example",
+                scopes=[],
+                access_token_encrypted=encrypt("at-very-secret"),
+                refresh_token_encrypted=encrypt("rt-very-secret"),
+                status=status,
+            )
+        )
+        await db.commit()
+
+
+def _log_call_spec(spec: dict) -> dict:
+    """The receptionist with a Notion Tool call node, step tool list and agent tool (drafted)."""
+    spec["tools"] = [*spec["tools"], DRAFT_REF]
+    for node in spec["graph"]["nodes"]:
+        if node["id"] == "confirm":
+            node["data"]["tools"] = [DRAFT_REF]
+    spec["graph"]["nodes"].append(
+        {
+            "id": "ast-log-call",
+            "type": "tool_call",
+            "position": {"x": 900, "y": 0},
+            "data": {"label": "Log the call", "tool": DRAFT_REF, "args": {"title": "caller.name"}},
+        }
+    )
+    spec["graph"]["edges"].append(
+        {"id": "e-log", "source": "ast-log-call", "target": "booked", "order": 1}
+    )
+    return spec
+
+
+async def test_accept_creates_template_tools_and_rewrites_every_draft_ref(
+    owner,
+):  # integrations AC-8
+    agent_id = await new_agent(owner, "receptionist")
+    t = await thread(owner, agent_id)
+    draft = (await owner.get(f"/v1/agents/{agent_id}/draft")).json()
+    pid = await propose(
+        owner,
+        t["id"],
+        _log_call_spec(draft["spec"]),
+        draft["revision"],
+        drafted_tools=[NOTION_TOOL],
+        needs_connections=["notion"],
+    )
+    res = await owner.post(f"/v1/agents/{agent_id}/assistant/proposals/{pid}/accept")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    tool_id = body["created_tools"]["notion_add_page"]
+    ref = {"kind": "workspace", "tool_id": tool_id}
+    spec = body["spec"]
+    nodes = {n["id"]: n for n in spec["graph"]["nodes"]}
+    assert ref in spec["tools"] and DRAFT_REF not in spec["tools"]
+    assert nodes["confirm"]["data"]["tools"] == [ref]
+    assert nodes["ast-log-call"]["data"]["tool"] == ref
+    assert "draft:" not in res.text
+    created = (await owner.get(f"/v1/tools/{tool_id}")).json()["definition"]
+    assert created["auth"] == {"connection": "notion"} and created["url"] == NOTION_TOOL["url"]
+    # The stored proposal keeps its draft refs; only the returned spec changes.
+    async with get_sessionmaker()() as db:
+        stored = await db.get(AssistantProposal, uuid.UUID(pid))
+        assert stored and DRAFT_REF in stored.spec["tools"]
+
+
+async def test_a_proposal_needing_an_unconnected_provider_says_so(
+    owner, monkeypatch
+):  # integrations AC-9
+    monkeypatch.setattr(get_settings(), "secret_key", "test-secret-key")
+    agent_id = await new_agent(owner, "receptionist")
+    t = await thread(owner, agent_id)
+    draft = (await owner.get(f"/v1/agents/{agent_id}/draft")).json()
+    await propose(
+        owner,
+        t["id"],
+        _log_call_spec(draft["spec"]),
+        draft["revision"],
+        drafted_tools=[NOTION_TOOL],
+    )
+    assert (await thread(owner, agent_id))["open_proposal"]["needs_connections"] == ["notion"]
+    ws = await _workspace_id(agent_id)
+    await _connect(ws, "notion", status="needs_reconnect")
+    assert (await thread(owner, agent_id))["open_proposal"]["needs_connections"] == ["notion"]
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(Connection)
+            .where(Connection.workspace_id == ws, Connection.provider == "notion")
+            .values(status="connected")
+        )
+        await db.commit()
+    assert (await thread(owner, agent_id))["open_proposal"]["needs_connections"] == []
+
+
+async def test_existing_connected_tools_in_a_proposal_count_too(owner):  # integrations AC-9
+    tool = await owner.post("/v1/tools", json={"definition": NOTION_TOOL})
+    assert tool.status_code in (200, 201), tool.text
+    tool_id = tool.json()["id"]
+    agent_id = await new_agent(owner, "receptionist")
+    t = await thread(owner, agent_id)
+    draft = (await owner.get(f"/v1/agents/{agent_id}/draft")).json()
+    spec = draft["spec"]
+    spec["tools"] = [*spec["tools"], {"kind": "workspace", "tool_id": tool_id}]
+    await propose(owner, t["id"], spec, draft["revision"])
+    assert (await thread(owner, agent_id))["open_proposal"]["needs_connections"] == ["notion"]
+
+
+async def test_context_lists_connections_and_templates_without_secrets(
+    owner, monkeypatch
+):  # integrations AC-9
+    monkeypatch.setattr(get_settings(), "secret_key", "test-secret-key")
+    agent_id = await new_agent(owner, "receptionist")
+    ws = await _workspace_id(agent_id)
+    async with get_sessionmaker()() as db:
+        db.add(
+            OAuthApp(
+                workspace_id=ws,
+                provider="google",
+                client_id="cid-not-for-the-llm",
+                client_secret_encrypted=encrypt("cs-very-secret"),
+            )
+        )
+        await db.commit()
+    await _connect(ws, "google")
+    await owner.post(
+        "/v1/tools",
+        json={"definition": {**NOTION_TOOL, "name": "log_in_notion"}},
+    )
+    t = await thread(owner, agent_id)
+    res = await owner.get(f"/internal/assistant/threads/{t['id']}", headers=internal_headers())
+    assert res.status_code == 200, res.text
+    for secret in ("at-very-secret", "rt-very-secret", "cs-very-secret", "cid-not-for-the-llm"):
+        assert secret not in res.text
+    assert "ana@clinic.example" not in res.text
+    body = res.json()
+    assert body["connections"] == [
+        {"provider": "google", "status": "connected"},
+        {"provider": "notion", "status": "not_connected"},
+    ]
+    gallery = templates()
+    assert [x["id"] for x in body["templates"]] == list(gallery)
+    for item in body["templates"]:
+        definition = gallery[item["id"]].definition
+        assert item["tool_name"] == definition.name
+        assert item["connection"] == (definition.auth.connection if definition.auth else None)
+        assert set(item) == {
+            "id", "tool_name", "title", "service", "summary", "connection", "parameters"
+        }  # fmt: skip
+    assert set(body["template_tools"]) == set(gallery)
+    assert {x["name"]: x["connection"] for x in body["tools"]} == {"log_in_notion": "notion"}

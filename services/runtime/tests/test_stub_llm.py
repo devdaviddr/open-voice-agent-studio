@@ -98,3 +98,32 @@ async def test_drives_the_builder_assistant_loop(llm):
     assert result.proposal and result.proposal["issues"] == []
     step = await run_turn(llm, ctx(receptionist()), "Add a step called Billing")
     assert step.proposal and "Added Agent step 'Billing'" in step.proposal["summary"]
+
+
+async def test_log_each_call_in_notion_adds_the_template_and_a_wired_node(llm):  # integrations AC-8
+    from ovas_core.templates import receptionist
+    from ovas_runtime.assistant import run_turn
+
+    from .test_assistant import integrations_ctx
+
+    result = await run_turn(llm, integrations_ctx(), "Log each call in Notion")
+    p = result.proposal
+    assert p and p["issues"] == [] and result.attempts == 1
+    assert p["ops"][0] == {
+        "op": "add_tool_from_template",
+        "template": "notion_add_page",
+        "name": None,
+        "attach": False,
+    }
+    assert [t["name"] for t in p["drafted_tools"]] == ["notion_add_page"]
+    nodes = {n["id"]: n for n in p["spec"]["graph"]["nodes"]}
+    node = nodes["ast-log-call"]
+    assert node["type"] == "tool_call"
+    assert node["data"]["tool"] == {"kind": "workspace", "tool_id": "draft:notion_add_page"}
+    assert node["data"]["args"] == {"title": "caller.name"}
+    assert node["data"]["result_map"] == {"call.notion_page": "$.id"}
+    edges = {(e["source"], e["target"]) for e in p["spec"]["graph"]["edges"]}
+    assert ("confirm", "ast-log-call") in edges and ("ast-log-call", "booked") in edges
+    assert ("confirm", "booked") not in edges
+    assert p["needs_connections"] == ["notion"] and "Notion is not connected yet" in result.message
+    assert receptionist().graph.nodes[0].id in nodes  # nothing else removed

@@ -300,3 +300,114 @@ async def test_the_plan_is_required_at_the_question_limit():
     )
     await run_turn(Recording({"message": "Q?"}), ctx(blank_spec(), state="interviewing"), "hi")
     assert seen == [["message", "plan"], ["message"]]
+
+
+# --- integrations: templates and connections (spec/integrations FR-8, FR-9) -----------------
+
+NOTION_TOOL = {
+    "name": "notion_add_page",
+    "description": "Log the call as a page in a Notion database.",
+    "parameters": {
+        "type": "object",
+        "properties": {"title": {"type": "string", "description": "Page title"}},
+        "required": ["title"],
+    },
+    "method": "POST",
+    "url": "https://api.notion.com/v1/pages",
+    "headers": {"X-Template": "{{secrets.NOT_A_VALUE}}"},
+    "body": '{"properties": {"Name": {"title": [{"text": {"content": "{{title}}"}}]}}}',
+    "auth": {"connection": "notion"},
+}
+
+
+def integrations_ctx(notion="not_connected", **extra) -> dict[str, Any]:
+    """A context as the API sends it with a Notion template in the gallery (FR-9)."""
+    return ctx(
+        connections=[
+            {"provider": "google", "status": "connected"},
+            {"provider": "notion", "status": notion},
+        ],
+        templates=[
+            {
+                "id": "notion_add_page",
+                "tool_name": "notion_add_page",
+                "title": "Add a page to a database",
+                "service": "Notion",
+                "summary": "Log a call as a page.",
+                "connection": "notion",
+                "parameters": NOTION_TOOL["parameters"],
+            }
+        ],
+        template_tools={"notion_add_page": NOTION_TOOL},
+        **extra,
+    )
+
+
+LOG_IN_NOTION = [
+    {"op": "add_tool_from_template", "template": "notion_add_page"},
+    {
+        "op": "add_node",
+        "node": {
+            "id": "ast-log",
+            "type": "tool_call",
+            "position": {"x": 0, "y": 0},
+            "data": {
+                "label": "Log the call",
+                "tool": {"kind": "workspace", "tool_id": "draft:notion_add_page"},
+                "args": {"title": "caller.name"},
+            },
+        },
+    },
+    {"op": "disconnect", "id": "e-confirmed"},
+    {
+        "op": "connect",
+        "edge": {
+            "source": "confirm",
+            "target": "ast-log",
+            "condition": {"kind": "llm", "text": "confirmed the booking"},
+        },
+    },
+    {"op": "connect", "edge": {"source": "ast-log", "target": "booked"}},
+]
+
+
+def test_the_prompt_lists_connections_and_templates_but_no_request_details():  # integrations AC-9
+    text = system_prompt(integrations_ctx())
+    assert "Connections: google connected, notion not_connected" in text
+    assert '"id": "notion_add_page"' in text and '"connection": "notion"' in text
+    assert '"title": "Page title"' in text  # parameters, so it can wire Tool call nodes
+    assert "add_tool_from_template" in text and "draft:<tool_name>" in text
+    assert "api.notion.com" not in text and "secrets." not in text and "headers" not in text
+    assert "You cannot connect anything yourself" in text
+
+
+async def test_a_template_proposal_says_what_is_not_connected():  # integrations AC-8, AC-9
+    llm = Scripted({"message": "I'll log each call.", "ops": LOG_IN_NOTION})
+    result = await run_turn(llm, integrations_ctx(), "Log each call in Notion")
+    assert result.attempts == 1 and result.proposal is not None
+    p = result.proposal
+    assert p["issues"] == [] and p["needs_connections"] == ["notion"]
+    assert [t["name"] for t in p["drafted_tools"]] == ["notion_add_page"]
+    assert p["drafted_tools"][0]["auth"] == {"connection": "notion"}
+    node = next(n for n in p["spec"]["graph"]["nodes"] if n["id"] == "ast-log")
+    assert node["data"]["tool"]["tool_id"] == "draft:notion_add_page"
+    assert "Notion is not connected yet" in result.message
+    for request in llm.requests:  # the LLM never sees the template's request or secrets
+        assert all("api.notion.com" not in m["content"] for m in request)
+
+    connected = await run_turn(
+        Scripted({"message": "Done.", "ops": LOG_IN_NOTION}),
+        integrations_ctx(notion="connected"),
+        "Log each call in Notion",
+    )
+    assert connected.proposal and connected.proposal["needs_connections"] == []
+    assert "not connected" not in connected.message
+
+
+async def test_attached_workspace_tools_with_a_connection_count_too():  # integrations AC-9
+    c = integrations_ctx(notion="needs_reconnect")
+    c["tools"] = [{**c["tools"][0], "connection": "notion"}]
+    attach = [{"op": "attach_tool", "tool": {"kind": "workspace", "tool_id": "t1"}}]
+    result = await run_turn(Scripted({"message": "Attached.", "ops": attach}), c, "attach it")
+    assert result.proposal and result.proposal["needs_connections"] == ["notion"]
+    assert '"connection": "notion"' in system_prompt(c)
