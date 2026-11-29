@@ -4,7 +4,7 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 
-from openai import AsyncOpenAI, BadRequestError
+from openai import APIStatusError, AsyncOpenAI
 
 from ovas_core.engine import LlmChunk, ToolCall
 
@@ -63,30 +63,46 @@ class OpenAICompatibleLlm:
     async def json(
         self, messages: list[dict[str, Any]], *, model: str | None, schema: dict[str, Any]
     ) -> dict[str, Any]:
-        """Structured output via json_schema; falls back to json_object for older servers."""
-        try:
-            res = await self.client.chat.completions.create(
-                model=model or self.default_model,
-                messages=messages,  # type: ignore[arg-type]
-                temperature=0,
-                response_format={
-                    "type": "json_schema",
-                    "json_schema": {"name": "result", "schema": schema},
-                },  # type: ignore[arg-type]
-                extra_body=self.extra,
-            )
-        except BadRequestError:
-            hint = {"role": "system", "content": "Reply with JSON matching: " + json.dumps(schema)}
-            res = await self.client.chat.completions.create(
-                model=model or self.default_model,
-                messages=[*messages, hint],  # type: ignore[arg-type]
-                temperature=0,
-                response_format={"type": "json_object"},
-                extra_body=self.extra,
-            )
-        text = res.choices[0].message.content or "{}"
-        start, end = text.find("{"), text.rfind("}")
-        result = json.loads(text[start : end + 1] if start >= 0 else "{}")
-        if not isinstance(result, dict):
-            raise ValueError("model did not return an object")
-        return result
+        """Structured output, trying looser modes when a server cannot do the strict one.
+
+        json_schema first; then json_object with the schema as a hint (servers without schema
+        support answer 400; Strata answers 5xx when the model's JSON fails its check); then plain
+        text, with the JSON object extracted here. Raises the last error if every mode fails.
+        """
+        hint = {"role": "system", "content": "Reply with only JSON matching: " + json.dumps(schema)}
+        modes: list[tuple[dict[str, Any] | None, list[dict[str, Any]]]] = [
+            (
+                {"type": "json_schema", "json_schema": {"name": "result", "schema": schema}},
+                messages,
+            ),
+            ({"type": "json_object"}, [*messages, hint]),
+            (None, [*messages, hint]),
+        ]
+        last: Exception | None = None
+        for response_format, msgs in modes:
+            extra: dict[str, Any] = {"response_format": response_format} if response_format else {}
+            try:
+                res = await self.client.chat.completions.create(
+                    model=model or self.default_model,
+                    messages=msgs,  # type: ignore[arg-type]
+                    temperature=0,
+                    extra_body=self.extra,
+                    **extra,
+                )
+            except APIStatusError as e:
+                if e.status_code == 400 or e.status_code >= 500:
+                    last = e
+                    continue
+                raise
+            text = res.choices[0].message.content or ""
+            start, end = text.find("{"), text.rfind("}")
+            try:
+                result = json.loads(text[start : end + 1]) if start >= 0 else None
+            except json.JSONDecodeError as e:
+                last = e
+                continue
+            if isinstance(result, dict):
+                return result
+            last = ValueError("model did not return an object")
+        assert last is not None
+        raise last

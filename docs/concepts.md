@@ -66,6 +66,19 @@ is called Rex.") and they are stored for that agent and caller. The next session
 five most recent; the `recall_memory` tool searches the rest. Facts can be deleted one by one, or a
 caller forgotten entirely.
 
+## Builder assistant
+
+The **Assistant** panel in the builder builds and edits the agent with you in a chat. Start a new
+agent with **Describe it** and it asks a few questions (each with a "You decide" option), shows a
+plan, and builds it once you confirm. On an existing agent, ask for a change ("also ask for their
+email") or press **Explain** for a walkthrough whose step names select the nodes.
+
+Every change arrives as a **proposal**: ghost nodes and edges on the canvas plus a plain list of
+what changes. Nothing happens to the draft until you **Accept**, and one **Undo** reverts it. If
+you edit the draft by hand meanwhile, the proposal is marked out of date and can be redone. The
+assistant uses your workspace LLM and sees the draft and the names of your documents and tools,
+never secret values or past conversations.
+
 ## Tools and secrets
 
 A **tool** is one call to a web service: "find free slots", "send an SMS". You define it once in

@@ -56,6 +56,10 @@ again.
 
 See [Concepts](concepts.md) for nodes, edges, variables and versions.
 
+Or let the assistant do it: **New agent → Describe it**, say what the agent is for, answer its
+questions (or press "You decide"), confirm the plan, and accept the result. The **Assistant**
+button in the builder takes further changes in plain language.
+
 ## 6. Test it
 
 Press **Test**. Choose the draft or a version, optionally a **test caller ID** (needed for memory),
