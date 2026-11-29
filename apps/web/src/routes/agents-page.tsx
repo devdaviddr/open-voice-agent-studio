@@ -36,6 +36,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { assistantIntent } from '@/api/assistant'
 
 const TEMPLATES = [
   {
@@ -44,6 +46,11 @@ const TEMPLATES = [
     text: 'Books visits, answers clinic questions, handles emergencies.',
   },
   { id: 'blank', name: 'Blank', text: 'Start, one conversation step, End.' },
+  {
+    id: 'describe',
+    name: 'Describe it',
+    text: 'Tell the assistant what you need; it asks a few questions, then builds it for you.',
+  },
 ] as const
 
 const timeAgo = (iso: string) => {
@@ -144,12 +151,21 @@ export function AgentsPage() {
 
 function CreateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const [name, setName] = useState('')
-  const [template, setTemplate] = useState<'receptionist' | 'blank'>('receptionist')
+  const [template, setTemplate] = useState<(typeof TEMPLATES)[number]['id']>('receptionist')
+  const [brief, setBrief] = useState('')
   const create = useCreateAgent()
   const navigate = useNavigate()
   async function submit(e: FormEvent) {
     e.preventDefault()
-    const agent = await create.mutateAsync({ name: name.trim(), template, description: '' })
+    const describing = template === 'describe'
+    const agent = await create.mutateAsync({
+      name: name.trim(),
+      template: describing ? 'blank' : template,
+      description: '',
+    })
+    // The builder opens the assistant and sends this as its first message (assistant FR-1).
+    if (describing) assistantIntent.set(agent.id, brief.trim())
+    setBrief('')
     onOpenChange(false)
     setName('')
     await navigate({ to: '/agents/$agentId', params: { agentId: agent.id } })
@@ -203,11 +219,26 @@ function CreateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
               </label>
             ))}
           </fieldset>
+          {template === 'describe' && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="agent-brief">What should it do?</Label>
+              <Textarea
+                id="agent-brief"
+                rows={4}
+                placeholder="A receptionist for my physio clinic that books appointments and answers questions about prices."
+                value={brief}
+                onChange={(e) => setBrief(e.target.value)}
+              />
+            </div>
+          )}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={create.isPending || !name.trim()}>
+            <Button
+              type="submit"
+              disabled={create.isPending || !name.trim() || (template === 'describe' && !brief.trim())}
+            >
               Create agent
             </Button>
           </DialogFooter>

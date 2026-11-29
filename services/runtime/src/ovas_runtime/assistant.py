@@ -84,7 +84,11 @@ Rules:
   reach an end.
 - Never invent document or tool ids; use only those listed.
 - Put operations in "ops" only when you are proposing a change; otherwise leave "ops" out.
-- "quick_replies" are up to four short answers the user can tap."""
+- "quick_replies" are up to four short answers the user can tap.
+- When you mention a step, write its id in double brackets, like [[triage]]; the studio turns it
+  into a link to that step.
+- If asked to explain the flow, walk through every reachable step in order, in plain words, and
+  propose no changes."""
 
 INTERVIEW = """This agent is new. Before building, interview the user: ask ONE question per reply
 (at most eight in total) about its purpose, who calls, what to collect, where the conversation

@@ -1,11 +1,25 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Loader2, RotateCcw, Send, Sparkles, Trash2, TriangleAlert, X } from 'lucide-react'
+import { useReactFlow } from '@xyflow/react'
+import {
+  BookOpenText,
+  Check,
+  Loader2,
+  Mic,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Square,
+  Trash2,
+  TriangleAlert,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import {
   StaleProposalError,
   acceptProposal,
+  assistantIntent,
   clearThread,
   openAssistantStream,
   rejectProposal,
@@ -17,7 +31,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Textarea } from '@/components/ui/textarea'
+import { stepLinks } from './step-links'
 import { useBuilder, type Proposal } from './store'
+import { usePushToTalk } from './use-push-to-talk'
 
 type Plan = { steps?: string[]; variables?: string[]; uses?: string[] }
 type Message = {
@@ -74,7 +90,10 @@ export function AssistantPanel({ agentId, onClose }: { agentId: string; onClose:
       })),
     )
     useBuilder.getState().setProposal(thread.open_proposal ? toProposal(thread.open_proposal) : null)
-  }, [thread, isFetchedAfterMount])
+    // From "New agent → Describe it": the description is the first message (FR-1, FR-2).
+    const brief = assistantIntent.take(agentId)
+    if (brief) void send(brief)
+  }, [thread, isFetchedAfterMount]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // Braces matter: newer browsers return a Promise from scrollIntoView, and an effect must
@@ -90,6 +109,13 @@ export function AssistantPanel({ agentId, onClose }: { agentId: string; onClose:
 
   // FR-6: a proposal made against an older revision is out of date.
   const outOfDate = !!proposal && (stale || proposal.baseRevision !== revision)
+
+  const language = useBuilder((s) => s.meta.settings?.language)
+  const mic = usePushToTalk({
+    language,
+    onText: (t) => void send(t),
+    onError: (message) => setMessages((xs) => [...xs, { role: 'error', text: message }]),
+  })
 
   async function connect(): Promise<WebSocket> {
     if (ws.current && ws.current.readyState === WebSocket.OPEN) return ws.current
@@ -169,8 +195,16 @@ export function AssistantPanel({ agentId, onClose }: { agentId: string; onClose:
         <span className="text-sm font-medium">Assistant</span>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="sm"
           className="ml-auto"
+          disabled={thinking}
+          onClick={() => void send('Explain this flow')}
+        >
+          <BookOpenText className="size-3.5" /> Explain
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
           aria-label="Clear the conversation"
           onClick={() => void clear()}
         >
@@ -201,9 +235,18 @@ export function AssistantPanel({ agentId, onClose }: { agentId: string; onClose:
                   m.role === 'error' && 'text-destructive px-0 py-0 font-mono text-[11px]',
                 )}
               >
-                {m.text}
+                {m.role === 'assistant' ? <LinkedText text={m.text} /> : m.text}
               </div>
-              {m.plan && <PlanCard plan={m.plan} />}
+              {m.plan && (
+                <PlanCard
+                  plan={m.plan}
+                  onBuild={
+                    i === messages.length - 1 && !thinking && !proposal
+                      ? () => void send('Yes, build it.')
+                      : undefined
+                  }
+                />
+              )}
               {m.proposalId && proposal?.id === m.proposalId && (
                 <ProposalCard
                   proposal={proposal}
@@ -269,6 +312,23 @@ export function AssistantPanel({ agentId, onClose }: { agentId: string; onClose:
           }}
         />
         <Button
+          type="button"
+          size="icon"
+          variant={mic.state === 'recording' ? 'destructive' : 'outline'}
+          aria-label={mic.state === 'recording' ? 'Stop and send' : 'Talk to the assistant'}
+          aria-pressed={mic.state === 'recording'}
+          disabled={thinking || mic.state === 'transcribing'}
+          onClick={() => (mic.state === 'recording' ? mic.stop() : void mic.start())}
+        >
+          {mic.state === 'recording' ? (
+            <Square className="size-3.5 fill-current" />
+          ) : mic.state === 'transcribing' ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <Mic className="size-4" />
+          )}
+        </Button>
+        <Button
           type="submit"
           size="icon"
           aria-label="Send to the assistant"
@@ -281,7 +341,37 @@ export function AssistantPanel({ agentId, onClose }: { agentId: string; onClose:
   )
 }
 
-function PlanCard({ plan }: { plan: Plan }) {
+/** Assistant text with [[node]] references as links that select the step (FR-9). */
+function LinkedText({ text }: { text: string }) {
+  const nodes = useBuilder((s) => s.nodes)
+  const { fitView } = useReactFlow()
+  const labels = Object.fromEntries(
+    nodes.map((n) => [n.id, String((n.data as { label?: string }).label ?? n.type)]),
+  )
+  return (
+    <>
+      {stepLinks(text, labels).map((part, i) =>
+        'nodeId' in part ? (
+          <button
+            key={i}
+            type="button"
+            className="font-medium underline decoration-dotted underline-offset-2"
+            onClick={() => {
+              useBuilder.getState().select({ nodes: [part.nodeId] })
+              void fitView({ nodes: [{ id: part.nodeId }], duration: 300, maxZoom: 1.2 })
+            }}
+          >
+            {part.label}
+          </button>
+        ) : (
+          <span key={i}>{part.text}</span>
+        ),
+      )}
+    </>
+  )
+}
+
+function PlanCard({ plan, onBuild }: { plan: Plan; onBuild?: () => void }) {
   const rows: [string, string[] | undefined][] = [
     ['Steps', plan.steps],
     ['Variables', plan.variables],
@@ -298,6 +388,11 @@ function PlanCard({ plan }: { plan: Plan }) {
             {items!.join(' · ')}
           </div>
         ))}
+      {onBuild && (
+        <Button size="sm" className="mt-2" onClick={onBuild}>
+          <Sparkles className="size-3.5" /> Build it
+        </Button>
+      )}
     </div>
   )
 }

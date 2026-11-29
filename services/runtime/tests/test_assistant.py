@@ -238,3 +238,8 @@ def test_stream_rejects_session_tokens():
         ) as ws,
     ):
         ws.receive_json()
+
+
+def test_steps_are_written_as_links_and_explain_proposes_nothing():  # builder-assistant AC-8
+    text = system_prompt(ctx())
+    assert "[[triage]]" in text and "propose no changes" in text
