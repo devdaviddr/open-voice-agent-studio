@@ -1,0 +1,67 @@
+{
+  "id": "notion_append_text",
+  "title": "Append text to a page",
+  "service": "Notion",
+  "summary": "Add a line to a Notion page, such as a running call log or handover notes.",
+  "docs_url": "https://developers.notion.com/reference/patch-block-children",
+  "secrets": [
+    {
+      "name": "NOTION_PAGE_ID",
+      "how": "Open the page in Notion; it is the 32-character ID at the end of its URL"
+    }
+  ],
+  "scopes": [
+    "Insert content"
+  ],
+  "checklist": [
+    "Connect Notion in Settings → Connections (your own public Notion integration). Give the integration the Insert content capability.",
+    "Share the page with the integration: in Notion, ••• → Connections → add your integration.",
+    "Add the page's ID as the secret NOTION_PAGE_ID in Settings.",
+    "Try it: a new paragraph appears at the end of the page."
+  ],
+  "definition": {
+    "name": "notion_append_text",
+    "description": "Add a paragraph to the end of the team's Notion page, e.g. a one-line note about this call.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The text to add, a sentence or two"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "method": "PATCH",
+    "url": "https://api.notion.com/v1/blocks/{{secrets.NOTION_PAGE_ID}}/children",
+    "headers": {},
+    "body": "{\"children\": [{\"object\": \"block\", \"type\": \"paragraph\", \"paragraph\": {\"rich_text\": [{\"type\": \"text\", \"text\": {\"content\": \"{{text}}\"}}]}}]}",
+    "auth": {
+      "connection": "notion"
+    },
+    "failure_message": "I couldn't add that note just now, but I'll pass it on.",
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": {
+        "object": "list",
+        "results": [
+          {
+            "object": "block",
+            "id": "mock-block-1",
+            "type": "paragraph",
+            "paragraph": {
+              "rich_text": [
+                {
+                  "plain_text": "Ana Lee called to move Tuesday's appointment."
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

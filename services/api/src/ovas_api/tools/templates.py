@@ -24,6 +24,10 @@ class ToolTemplate(BaseModel):
     docs_url: str | None
     secrets: list[TemplateSecret]
     checklist: list[str]
+    # What the template's connection (definition.auth) must grant (spec/integrations FR-5): OAuth
+    # scopes for Google; for Notion, the integration capabilities chosen in Notion's own settings.
+    # Empty for templates that authenticate with secrets.
+    scopes: list[str] = []
     definition: WebhookTool
 
 
@@ -31,12 +35,20 @@ class ToolTemplate(BaseModel):
 ORDER = [
     "calcom_find_slots",
     "calcom_book_slot",
+    "calendar_find_free_times",
+    "calendar_create_event",
+    "calendar_list_events",
+    "gmail_send_email",
+    "gmail_search_messages",
     "hubspot_find_contact",
     "twilio_send_sms",
     "slack_post_message",
     "zendesk_create_ticket",
     "shopify_order_status",
     "airtable_create_record",
+    "notion_add_page",
+    "notion_query_database",
+    "notion_append_text",
     "blank_webhook",
 ]
 

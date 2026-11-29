@@ -1,0 +1,92 @@
+{
+  "id": "calendar_create_event",
+  "title": "Create an event",
+  "service": "Google Calendar",
+  "summary": "Book the caller into the calendar at a time they chose, and invite them.",
+  "docs_url": "https://developers.google.com/calendar/api/v3/reference/events/insert",
+  "secrets": [],
+  "scopes": [
+    "https://www.googleapis.com/auth/calendar.events"
+  ],
+  "checklist": [
+    "Connect Google in Settings → Connections (your own OAuth app, with the Gmail API and Google Calendar API enabled in its Google Cloud project).",
+    "Keep Confirm first on: the agent reads the booking back before it books.",
+    "Turn the mock on while testing, so test calls don't create real events or send invitations.",
+    "It books into the primary calendar and emails the caller an invitation (sendUpdates=all); change the URL to book elsewhere or not invite.",
+    "If your Google OAuth app is in testing mode, Google ends the sign-in after 7 days: press Reconnect in Settings → Connections when the tool says Google needs reconnecting."
+  ],
+  "definition": {
+    "name": "calendar_create_event",
+    "description": "Book an appointment once the caller has chosen a free time and given their name and email. Invites the caller.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "description": "Event title, e.g. Check-up with Ana Lee"
+        },
+        "start": {
+          "type": "string",
+          "description": "Start time, ISO 8601 with offset, from find free times"
+        },
+        "end": {
+          "type": "string",
+          "description": "End time, ISO 8601 with offset"
+        },
+        "time_zone": {
+          "type": "string",
+          "description": "Caller's time zone, e.g. Australia/Melbourne"
+        },
+        "email": {
+          "type": "string",
+          "description": "Caller's email address, for the invitation"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Anything the team should know, in a sentence"
+        }
+      },
+      "required": [
+        "summary",
+        "start",
+        "end",
+        "time_zone",
+        "email"
+      ]
+    },
+    "method": "POST",
+    "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all",
+    "headers": {},
+    "body": "{\"summary\": \"{{summary}}\", \"description\": \"{{notes}}\", \"start\": {\"dateTime\": \"{{start}}\", \"timeZone\": \"{{time_zone}}\"}, \"end\": {\"dateTime\": \"{{end}}\", \"timeZone\": \"{{time_zone}}\"}, \"attendees\": [{\"email\": \"{{email}}\"}]}",
+    "auth": {
+      "connection": "google"
+    },
+    "wait_message": "One moment while I book that.",
+    "failure_message": "The booking didn't go through. Would another time suit?",
+    "confirm": true,
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": {
+        "id": "mockevent1",
+        "status": "confirmed",
+        "htmlLink": "https://www.google.com/calendar/event?eid=mockevent1",
+        "summary": "Check-up with Ana Lee",
+        "start": {
+          "dateTime": "2026-12-01T14:00:00+11:00",
+          "timeZone": "Australia/Melbourne"
+        },
+        "end": {
+          "dateTime": "2026-12-01T14:30:00+11:00",
+          "timeZone": "Australia/Melbourne"
+        },
+        "attendees": [
+          {
+            "email": "ana@example.com",
+            "responseStatus": "needsAction"
+          }
+        ]
+      }
+    }
+  }
+}
