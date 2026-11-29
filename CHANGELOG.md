@@ -4,7 +4,7 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] - 0.6.0
+## [0.6.0] - 2026-11-29
 
 Integrations: Google (Gmail, Calendar), Notion and Obsidian connections (`spec/integrations`,
 ADR-0022).
@@ -126,6 +126,7 @@ Foundation (`spec/m0-foundation`): monorepo, Postgres with pgvector and migratio
 
 Initial skeleton: React frontend, Python agent service, Rust audio service, Docker Compose.
 
+[0.6.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.6.0
 [0.5.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.5.0
 [0.4.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.4.0
 [0.3.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.3.0
