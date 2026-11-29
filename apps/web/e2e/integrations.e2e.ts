@@ -67,7 +67,7 @@ test('connect Google in Settings and try a Calendar tool', async ({ page }) => {
   await page.getByLabel('time_zone *').fill('Australia/Melbourne')
   await page.getByRole('button', { name: 'Run' }).click()
   await expect(page.getByText('"kind": "calendar#freeBusy"')).toBeVisible()
-  await expect(page.getByText('"busy": [')).toBeVisible()
+  await expect(page.getByText('"busy": [').first()).toBeVisible()
   // The request carried the connection's token; the studio only shows it masked.
   await page.getByText('Request (secrets hidden)').click()
   await expect(page.getByText('Bearer [secret:connection:google]')).toBeVisible()
