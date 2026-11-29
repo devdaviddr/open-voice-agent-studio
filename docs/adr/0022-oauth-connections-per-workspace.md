@@ -1,6 +1,6 @@
 # ADR-0022: OAuth connections per workspace, held by the API
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-11-29)
 - **Date:** 2026-11-29
 
 ## Context
