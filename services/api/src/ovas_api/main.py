@@ -15,6 +15,7 @@ from ovas_api.routes import (
     assistant,
     assistant_internal,
     auth,
+    connections,
     internal,
     knowledge,
     llm,
@@ -53,6 +54,7 @@ app.include_router(versions.router)
 app.include_router(knowledge.router)
 app.include_router(memories.router)
 app.include_router(secrets.router)
+app.include_router(connections.router)
 app.include_router(tools.router)
 app.include_router(llm.router)
 app.include_router(sessions.router)

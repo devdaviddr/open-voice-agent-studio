@@ -531,6 +531,110 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/connections': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Connections
+     * @description Apps and connections of the workspace; never a client secret or a token (FR-1, FR-2).
+     */
+    get: operations['list_connections_v1_connections_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/connections/apps/{provider}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Save App
+     * @description The workspace's own OAuth client for a provider (FR-1). The secret is write-only.
+     */
+    put: operations['save_app_v1_connections_apps__provider__put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/connections/callback': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Oauth Callback
+     * @description Where the provider sends the browser back (FR-2). The state must be genuine, unexpired,
+     *     unused and belong to the signed-in user and workspace; it is used up either way. On success
+     *     the tokens are stored encrypted and the browser goes to /settings?connected=<provider>.
+     */
+    get: operations['oauth_callback_v1_connections_callback_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/connections/{provider}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Disconnect
+     * @description Forget the connection and its tokens (FR-2). Tools using it then fail with "not
+     *     connected" until the owner connects again.
+     */
+    delete: operations['disconnect_v1_connections__provider__delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/connections/{provider}/start': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start Connection
+     * @description Begin the authorization-code flow (FR-2): PKCE where supported and a signed, single-use
+     *     state bound to this user, workspace and provider, valid for 10 minutes.
+     */
+    post: operations['start_connection_v1_connections__provider__start_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/knowledge': {
     parameters: {
       query?: never
@@ -1240,6 +1344,38 @@ export interface components {
       kind: 'node' | 'edge' | 'setting' | 'variable' | 'other'
       /** Label */
       label: string
+    }
+    /** ConnectionOut */
+    ConnectionOut: {
+      /** Account */
+      account: string
+      /**
+       * Connected At
+       * Format: date-time
+       */
+      connected_at: string
+      /** Last Used At */
+      last_used_at: string | null
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: 'google' | 'notion'
+      /** Scopes */
+      scopes: string[]
+      /** Status */
+      status: string
+    }
+    /** ConnectionsOut */
+    ConnectionsOut: {
+      /** Apps */
+      apps: components['schemas']['OAuthAppOut'][]
+      /** Connections */
+      connections: components['schemas']['ConnectionOut'][]
+      /** Providers */
+      providers: components['schemas']['ProviderOut'][]
+      /** Redirect Uri */
+      redirect_uri: string
     }
     /**
      * Context
@@ -1971,6 +2107,31 @@ export interface components {
        */
       type: 'note'
     }
+    /** OAuthAppIn */
+    OAuthAppIn: {
+      /** Client Id */
+      client_id: string
+      /** Client Secret */
+      client_secret?: string | null
+    }
+    /** OAuthAppOut */
+    OAuthAppOut: {
+      /** Client Id */
+      client_id: string
+      client_secret: components['schemas']['SecretFlag']
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: 'google' | 'notion'
+      /** Redirect Uri */
+      redirect_uri: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+    }
     /** Position */
     Position: {
       /** X */
@@ -2014,6 +2175,20 @@ export interface components {
       status: string
       /** Summary */
       summary: string[]
+    }
+    /** ProviderOut */
+    ProviderOut: {
+      /** Docs Url */
+      docs_url: string
+      /**
+       * Id
+       * @enum {string}
+       */
+      id: 'google' | 'notion'
+      /** Scopes */
+      scopes: string[]
+      /** Title */
+      title: string
     }
     /** Publish */
     Publish: {
@@ -2142,6 +2317,11 @@ export interface components {
       name: string
       /** Value */
       value: string
+    }
+    /** SecretFlag */
+    SecretFlag: {
+      /** Set */
+      set: boolean
     }
     /** SecretOut */
     SecretOut: {
@@ -2398,6 +2578,11 @@ export interface components {
        * @enum {string}
        */
       type: 'start'
+    }
+    /** StartOut */
+    StartOut: {
+      /** Authorize Url */
+      authorize_url: string
     }
     /** StreamOut */
     StreamOut: {
@@ -2968,6 +3153,8 @@ export type BuiltinToolRefOutput = components['schemas']['BuiltinToolRef-Output'
 export type CelConditionInput = components['schemas']['CelCondition-Input']
 export type CelConditionOutput = components['schemas']['CelCondition-Output']
 export type Change = components['schemas']['Change']
+export type ConnectionOut = components['schemas']['ConnectionOut']
+export type ConnectionsOut = components['schemas']['ConnectionsOut']
 export type Context = components['schemas']['Context']
 export type Created = components['schemas']['Created']
 export type Diff = components['schemas']['Diff']
@@ -3024,9 +3211,12 @@ export type NewProposal = components['schemas']['NewProposal']
 export type NoteData = components['schemas']['NoteData']
 export type NoteNodeInput = components['schemas']['NoteNode-Input']
 export type NoteNodeOutput = components['schemas']['NoteNode-Output']
+export type OAuthAppIn = components['schemas']['OAuthAppIn']
+export type OAuthAppOut = components['schemas']['OAuthAppOut']
 export type Position = components['schemas']['Position']
 export type PronunciationEntry = components['schemas']['PronunciationEntry']
 export type ProposalOut = components['schemas']['ProposalOut']
+export type ProviderOut = components['schemas']['ProviderOut']
 export type Publish = components['schemas']['Publish']
 export type PublishRejected = components['schemas']['PublishRejected']
 export type RecordingSettingsInput = components['schemas']['RecordingSettings-Input']
@@ -3038,6 +3228,7 @@ export type RouterNodeOutput = components['schemas']['RouterNode-Output']
 export type RuntimeSession = components['schemas']['RuntimeSession']
 export type SampleResponse = components['schemas']['SampleResponse']
 export type SecretCreate = components['schemas']['SecretCreate']
+export type SecretFlag = components['schemas']['SecretFlag']
 export type SecretOut = components['schemas']['SecretOut']
 export type SecretState = components['schemas']['SecretState']
 export type SecretValue = components['schemas']['SecretValue']
@@ -3056,6 +3247,7 @@ export type StartDataInput = components['schemas']['StartData-Input']
 export type StartDataOutput = components['schemas']['StartData-Output']
 export type StartNodeInput = components['schemas']['StartNode-Input']
 export type StartNodeOutput = components['schemas']['StartNode-Output']
+export type StartOut = components['schemas']['StartOut']
 export type StreamOut = components['schemas']['StreamOut']
 export type SttSettingsInput = components['schemas']['SttSettings-Input']
 export type SttSettingsOutput = components['schemas']['SttSettings-Output']
@@ -4318,6 +4510,173 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['Me']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_connections_v1_connections_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConnectionsOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  save_app_v1_connections_apps__provider__put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        provider: 'google' | 'notion'
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OAuthAppIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OAuthAppOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  oauth_callback_v1_connections_callback_get: {
+    parameters: {
+      query?: {
+        state?: string
+        code?: string | null
+        error?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': unknown
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  disconnect_v1_connections__provider__delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        provider: 'google' | 'notion'
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  start_connection_v1_connections__provider__start_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        provider: 'google' | 'notion'
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['StartOut']
         }
       }
       /** @description Validation Error */

@@ -10,6 +10,8 @@ import httpcore
 from pydantic import BaseModel
 
 from ovas_api.config import get_settings
+from ovas_api.connections.tokens import ConnectionAuth, ConnectionUnavailable
+from ovas_api.tools.gmail import InvalidMessage, gmail_raw
 from ovas_api.tools.network import BlockedAddress, SafeBackend, parse_allowed
 from ovas_core.tools import PLACEHOLDER, WebhookTool
 
@@ -27,7 +29,9 @@ class MaskedRequest(BaseModel):
 
 class ToolResult(BaseModel):
     ok: bool
-    status: int | str  # HTTP status, or "timeout" / "blocked" / "error"
+    # HTTP status, or "timeout" / "blocked" / "error" / "invalid"; for a tool using a connection
+    # also "not_connected" / "needs_reconnect" (integrations FR-3)
+    status: int | str
     latency_ms: int
     headers: dict[str, str] = {}
     body: Any = None
@@ -128,8 +132,15 @@ async def execute(
     *,
     variables: dict[str, Any] | None = None,
     secrets: dict[str, str] | None = None,
+    connection: ConnectionAuth | None = None,
 ) -> ToolResult:
-    secrets = secrets or {}
+    """Send the tool's request.
+
+    A tool with `auth.connection` needs `connection` (integrations FR-4): its own rendered URL
+    must be https to one of the provider's API hosts, checked before any token is fetched; then
+    the provider's authorization replaces any the tool set. The token is masked in the result.
+    """
+    secrets = dict(secrets or {})
     url, headers, body, masked = build_request(tool, arguments, variables or {}, secrets)
     start = time.perf_counter()
 
@@ -143,6 +154,37 @@ async def execute(
         return result(
             ok=False, status="blocked", error="Tool URLs must start with http:// or https://."
         )
+    if tool.body_format == "gmail_raw" and body is not None:  # plan DD-5
+        try:
+            body = gmail_raw(body.decode()).encode()
+        except InvalidMessage as e:
+            return result(ok=False, status="invalid", error=str(e))
+    if tool.auth is not None:
+        if connection is None or connection.provider.id != tool.auth.connection:
+            raise ValueError("A tool using a connection needs that provider's ConnectionAuth")
+        provider = connection.provider
+        if not provider.allows_url(url):  # the host lock, on the tool's own URL
+            hosts = ", ".join(provider.api_hosts) or "none configured"
+            return result(
+                ok=False,
+                status="blocked",
+                error=f"A tool using the {provider.title} connection can only call "
+                f"{provider.title}'s API over https ({hosts}).",
+            )
+        try:
+            token = await connection.token()
+        except ConnectionUnavailable as e:
+            return result(ok=False, status=e.status, error=str(e))
+        auth = provider.auth_headers(token)
+        replaced = {k.lower() for k in auth}
+        headers = {k: v for k, v in headers.items() if k.lower() not in replaced} | auth
+        label = f"connection:{provider.id}"
+        secrets[label] = token  # masked like a secret from here on
+        shown = {k: v for k, v in masked.headers.items() if k.lower() not in replaced}
+        masked = masked.model_copy(
+            update={"headers": shown | {k: _mask(v, {label: token}) for k, v in auth.items()}}
+        )
+        url = provider.route(url)  # unchanged outside tests (OVAS_*_API_BASE_URL)
     hosts, nets = parse_allowed(get_settings().tool_allowed_hosts)
     timeout = tool.timeout_ms / 1000
     extensions = {

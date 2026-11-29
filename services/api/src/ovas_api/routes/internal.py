@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from ovas_api import jobs
 from ovas_api.auth import Db
 from ovas_api.config import get_settings
+from ovas_api.connections.tokens import connection_auth
 from ovas_api.knowledge.service import Hit, search
 from ovas_api.memory.service import recall, wants_memory
 from ovas_api.models import Session, SessionEvent
@@ -184,5 +185,8 @@ async def call_tool(session_id: uuid.UUID, tool_id: str, body: ToolCallIn, db: D
             request=blank,
         )
     variables = body.variables if body.variables is not None else (s.variables or {})
-    result = await execute(tool, body.arguments, variables=variables, secrets=values)
+    connection = connection_auth(db, s.workspace_id, tool.auth.connection) if tool.auth else None
+    result = await execute(
+        tool, body.arguments, variables=variables, secrets=values, connection=connection
+    )
     return ToolCallOut(**result.model_dump())
