@@ -3,6 +3,7 @@
 import json
 import re
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -10,6 +11,8 @@ import httpcore
 from pydantic import BaseModel
 
 from ovas_api.config import get_settings
+from ovas_api.connections.tokens import ConnectionAuth, ConnectionUnavailable
+from ovas_api.tools.gmail import InvalidMessage, gmail_raw
 from ovas_api.tools.network import BlockedAddress, SafeBackend, parse_allowed
 from ovas_core.tools import PLACEHOLDER, WebhookTool
 
@@ -27,7 +30,9 @@ class MaskedRequest(BaseModel):
 
 class ToolResult(BaseModel):
     ok: bool
-    status: int | str  # HTTP status, or "timeout" / "blocked" / "error"
+    # HTTP status, or "timeout" / "blocked" / "error" / "invalid"; for a tool using a connection
+    # also "not_connected" / "needs_reconnect" (integrations FR-3)
+    status: int | str
     latency_ms: int
     headers: dict[str, str] = {}
     body: Any = None
@@ -122,14 +127,60 @@ def _decode(raw: bytes, content_type: str) -> Any:
     return text
 
 
+GMAIL_HEADERS = ("From", "Subject", "Date")
+
+
+async def _gmail_messages(
+    raw: bytes,
+    list_url: str,
+    get: Callable[[str], Awaitable[tuple[int, bytes, dict[str, str], bool]]],
+) -> bytes:
+    """Turn Gmail's list answer (ids only) into what an agent can read out (integrations FR-5):
+    one metadata request per match, on the same host and connection as the list call."""
+    try:
+        ids = [m["id"] for m in json.loads(raw).get("messages", []) if isinstance(m.get("id"), str)]
+    except (ValueError, AttributeError, TypeError, KeyError):
+        return raw
+    parts = urlsplit(list_url)
+    base = f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}"
+    query = "format=metadata&" + "&".join(f"metadataHeaders={h}" for h in GMAIL_HEADERS)
+    messages = []
+    for mid in ids[:10]:
+        status, body, _, _ = await get(f"{base}/{quote(mid, safe='')}?{query}")
+        if status != 200:
+            continue
+        try:
+            msg = json.loads(body)
+            found = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
+        except (ValueError, AttributeError, TypeError, KeyError):
+            continue
+        messages.append(
+            {
+                "id": mid,
+                "from": found.get("From", ""),
+                "subject": found.get("Subject", ""),
+                "date": found.get("Date", ""),
+                "snippet": msg.get("snippet", ""),
+            }
+        )
+    return json.dumps({"messages": messages, "count": len(messages)}).encode()
+
+
 async def execute(
     tool: WebhookTool,
     arguments: dict[str, Any],
     *,
     variables: dict[str, Any] | None = None,
     secrets: dict[str, str] | None = None,
+    connection: ConnectionAuth | None = None,
 ) -> ToolResult:
-    secrets = secrets or {}
+    """Send the tool's request.
+
+    A tool with `auth.connection` needs `connection` (integrations FR-4): its own rendered URL
+    must be https to one of the provider's API hosts, checked before any token is fetched; then
+    the provider's authorization replaces any the tool set. The token is masked in the result.
+    """
+    secrets = dict(secrets or {})
     url, headers, body, masked = build_request(tool, arguments, variables or {}, secrets)
     start = time.perf_counter()
 
@@ -143,17 +194,59 @@ async def execute(
         return result(
             ok=False, status="blocked", error="Tool URLs must start with http:// or https://."
         )
+    if tool.body_format == "gmail_raw" and body is not None:  # plan DD-5
+        try:
+            body = gmail_raw(body.decode()).encode()
+        except InvalidMessage as e:
+            return result(ok=False, status="invalid", error=str(e))
+    token: str | None = None
+    if tool.auth is not None:
+        if connection is None or connection.provider.id != tool.auth.connection:
+            raise ValueError("A tool using a connection needs that provider's ConnectionAuth")
+        provider = connection.provider
+        if not provider.allows_url(url):  # the host lock, on the tool's own URL
+            hosts = ", ".join(provider.api_hosts) or "none configured"
+            return result(
+                ok=False,
+                status="blocked",
+                error=f"A tool using the {provider.title} connection can only call "
+                f"{provider.title}'s API over https ({hosts}).",
+            )
+        try:
+            token = await connection.token()
+        except ConnectionUnavailable as e:
+            return result(ok=False, status=e.status, error=str(e))
+        auth = provider.auth_headers(token)
+        replaced = {k.lower() for k in auth}
+        headers = {k: v for k, v in headers.items() if k.lower() not in replaced} | auth
+        label = f"connection:{provider.id}"
+        secrets[label] = token  # masked like a secret from here on
+        shown = {k: v for k, v in masked.headers.items() if k.lower() not in replaced}
+        masked = masked.model_copy(
+            update={"headers": shown | {k: _mask(v, {label: token}) for k, v in auth.items()}}
+        )
+        url = provider.route(url)  # unchanged outside tests (OVAS_*_API_BASE_URL)
     hosts, nets = parse_allowed(get_settings().tool_allowed_hosts)
     timeout = tool.timeout_ms / 1000
     extensions = {
         "timeout": {"connect": timeout, "read": timeout, "write": timeout, "pool": timeout}
     }
-    try:
+
+    async def send(
+        headers: dict[str, str],
+        target: str = url,
+        method: str = tool.method,
+        content: bytes | None = body,
+    ) -> tuple[int, bytes, dict[str, str], bool]:
         pool = httpcore.AsyncConnectionPool(network_backend=SafeBackend(hosts, nets))
         async with (
             pool,
             pool.stream(
-                tool.method, url, headers=list(headers.items()), content=body, extensions=extensions
+                method,
+                target,
+                headers=list(headers.items()),
+                content=content,
+                extensions=extensions,
             ) as response,
         ):
             chunks: list[bytes] = []
@@ -164,26 +257,44 @@ async def execute(
                 if size > MAX_BODY:
                     truncated = True
                     break
-            raw = b"".join(chunks)[:MAX_BODY]
-            resp_headers = {
+            kept = {
                 k.decode().lower(): v.decode(errors="replace")
                 for k, v in response.headers
                 if k.decode().lower() in KEPT_HEADERS
             }
+            return response.status, b"".join(chunks)[:MAX_BODY], kept, truncated
+
+    try:
+        status, raw, resp_headers, truncated = await send(headers)
+        if status == 401 and token is not None and connection is not None and connection.rejected:
+            # A token refused before it expired (revoked, FR-3): refresh once and retry. If the
+            # refresh is refused, the connection is marked needs_reconnect.
+            try:
+                token = await connection.rejected(token)
+            except ConnectionUnavailable as e:
+                return result(ok=False, status=e.status, error=str(e))
+            auth = connection.provider.auth_headers(token)
+            headers = headers | auth
+            secrets[f"connection:{connection.provider.id}"] = token
+            status, raw, resp_headers, truncated = await send(headers)
+        if tool.response_format == "gmail_messages" and status == 200:
+            raw = await _gmail_messages(raw, url, lambda target: send(headers, target, "GET", None))
     except BlockedAddress as e:
         return result(ok=False, status="blocked", error=str(e))
     except httpcore.TimeoutException:
         return result(ok=False, status="timeout", error=f"No answer within {timeout:g} s.")
     except (httpcore.NetworkError, httpcore.ProtocolError, httpcore.UnsupportedProtocol) as e:
         return result(ok=False, status="error", error=f"{type(e).__name__}: {e}")
+    if tool.response_format == "gmail_messages" and status == 200:
+        resp_headers["content-type"] = "application/json"
     decoded = _decode(raw, resp_headers.get("content-type", ""))
     if isinstance(decoded, str):
         decoded = _mask(decoded, secrets)
     elif secrets:
         decoded = json.loads(_mask(json.dumps(decoded), secrets))
     return result(
-        ok=200 <= response.status < 300,
-        status=response.status,
+        ok=200 <= status < 300,
+        status=status,
         headers=resp_headers,
         body=decoded,
         truncated=truncated,

@@ -1,0 +1,64 @@
+{
+  "id": "gmail_search_messages",
+  "title": "Search messages",
+  "service": "Gmail",
+  "summary": "Find the newest emails that match a search, e.g. from the caller.",
+  "docs_url": "https://developers.google.com/gmail/api/reference/rest/v1/users.messages/list",
+  "secrets": [],
+  "scopes": [
+    "https://www.googleapis.com/auth/gmail.readonly"
+  ],
+  "checklist": [
+    "Connect Google in Settings → Connections (your own OAuth app, with the Gmail API and Google Calendar API enabled in its Google Cloud project).",
+    "Try it with a Gmail search such as from:ana@example.com or subject:appointment newer_than:7d.",
+    "If your Google OAuth app is in testing mode, Google ends the sign-in after 7 days: press Reconnect in Settings → Connections when the tool says Google needs reconnecting."
+  ],
+  "definition": {
+    "name": "gmail_search_messages",
+    "description": "Search the connected mailbox with a Gmail query (e.g. from:ana@example.com). Returns the newest matches with sender, subject, date and a short snippet.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Gmail search, e.g. from:ana@example.com newer_than:30d"
+        },
+        "max_results": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "How many of the newest matches, 1 to 10"
+        }
+      },
+      "required": [
+        "query",
+        "max_results"
+      ]
+    },
+    "method": "GET",
+    "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages?q={{query}}&maxResults={{max_results}}",
+    "headers": {},
+    "auth": {
+      "connection": "google"
+    },
+    "wait_message": "Let me look through the inbox.",
+    "failure_message": "I can't search the inbox right now.",
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": {
+        "messages": [
+          {
+            "id": "18c0mockmsg",
+            "from": "Ana Ruiz <ana@example.com>",
+            "subject": "Appointment next week",
+            "date": "Mon, 30 Nov 2026 09:00:00 +0000",
+            "snippet": "Hi, could we move Tuesday's appointment to Thursday?"
+          }
+        ],
+        "count": 1
+      }
+    },
+    "response_format": "gmail_messages"
+  }
+}

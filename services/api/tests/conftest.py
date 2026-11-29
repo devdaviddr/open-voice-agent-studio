@@ -1,15 +1,17 @@
 import os
 import subprocess
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import httpx
 import pytest
 from sqlalchemy import text
 
+from ovas_api.config import get_settings
 from ovas_api.db import get_engine
 from ovas_api.main import app
 
+from .fake_provider import FakeProviderServer, serve_fake_provider
 from .test_tools import server  # noqa: F401  (a local HTTP server for tool tests)
 
 API_DIR = Path(__file__).resolve().parents[1]
@@ -69,6 +71,30 @@ def make_client_fixture():
 @pytest.fixture(name="signup")
 def signup_fixture():
     return signup
+
+
+@pytest.fixture
+def fake_provider(monkeypatch) -> Iterator[FakeProviderServer]:
+    """The fake Google/Notion (tests/fake_provider.py) with every provider setting pointed at it.
+
+    OAuth endpoints go straight to the fake. API hosts stay the real ones (`*.googleapis.com`,
+    `api.notion.com`), so tools and templates keep their real URLs and the host lock is tested as
+    in production; `OVAS_*_API_BASE_URL` then routes connected calls to the fake. Also sets
+    OVAS_SECRET_KEY and lets tools call 127.0.0.1.
+    """
+    with serve_fake_provider() as fake:
+        s = get_settings()
+        base = fake.base_url
+        monkeypatch.setattr(s, "secret_key", "test-secret-key")
+        monkeypatch.setattr(s, "tool_allowed_hosts", [*s.tool_allowed_hosts, fake.host])
+        monkeypatch.setattr(s, "google_authorize_url", f"{base}/o/oauth2/v2/auth")
+        monkeypatch.setattr(s, "google_token_url", f"{base}/token")
+        monkeypatch.setattr(s, "google_userinfo_url", f"{base}/v1/userinfo")
+        monkeypatch.setattr(s, "google_api_base_url", base)
+        monkeypatch.setattr(s, "notion_authorize_url", f"{base}/v1/oauth/authorize")
+        monkeypatch.setattr(s, "notion_token_url", f"{base}/v1/oauth/token")
+        monkeypatch.setattr(s, "notion_api_base_url", base)
+        yield fake
 
 
 @pytest.fixture

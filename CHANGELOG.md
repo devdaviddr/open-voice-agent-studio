@@ -4,6 +4,27 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - 0.6.0
+
+Integrations: Google (Gmail, Calendar) and Notion connections (`spec/integrations`, ADR-0022).
+
+### Added
+- Settings → Connections: each workspace's own OAuth app per provider (client secret write-only
+  and encrypted) with the redirect URI to register; Connect, Reconnect and Disconnect; the
+  connected account, granted scopes and status.
+- OAuth authorization-code sign-in with PKCE for Google and a signed, single-use state bound to
+  the user and workspace; tokens stored encrypted, refreshed before a call, and shown as "needs
+  reconnecting" when the provider refuses them.
+- Tools can sign in with a connection (`auth: {connection}`, chosen in the tool editor): the API
+  adds the authorization (and `Notion-Version`) and only calls that provider's API hosts.
+- Gallery templates: Gmail send (confirm first) and search; Google Calendar find free times,
+  create an event (confirm first) and list upcoming events; Notion add a page to a database,
+  query a database and append text. Cards show the connection a template needs.
+- Builder assistant: `add_tool_from_template`, attaching tools and wiring Tool call nodes; it knows
+  which providers are connected, and proposals that need an unconnected one offer Connect.
+- End-to-end tests against a fake OAuth provider served by the stub LLM; no real Google or Notion
+  in CI.
+
 ## [0.5.0] - 2026-11-29
 
 The builder assistant (`spec/builder-assistant`, ADR-0021).

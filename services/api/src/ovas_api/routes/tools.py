@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Float, Integer, cast, func, select
 
 from ovas_api.auth import CurrentUser, Db
+from ovas_api.connections.tokens import connection_auth
 from ovas_api.models import Secret, SessionEvent, Tool
 from ovas_api.tools import secrets as secret_store
 from ovas_api.tools.executor import ToolResult, execute
@@ -243,4 +244,9 @@ async def try_tool(tool_id: uuid.UUID, body: TryIn, principal: CurrentUser, db: 
     missing = sorted(needed - values.keys())
     if missing:
         raise HTTPException(422, f"Set these secrets first: {', '.join(missing)}.")
-    return await execute(tool, body.arguments, variables=body.variables, secrets=values)
+    connection = (
+        connection_auth(db, principal.workspace_id, tool.auth.connection) if tool.auth else None
+    )
+    return await execute(
+        tool, body.arguments, variables=body.variables, secrets=values, connection=connection
+    )

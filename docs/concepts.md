@@ -79,6 +79,12 @@ you edit the draft by hand meanwhile, the proposal is marked out of date and can
 assistant uses your workspace LLM and sees the draft and the names of your documents and tools,
 never secret values or past conversations.
 
+The assistant can also add a tool from the gallery ("log each call in Notion"), attach it and wire
+a Tool call node with its arguments and result mapping. It knows which connections are set up: a
+proposal whose tools use a provider that is not connected says so and offers **Connect** to the
+workspace owner (members are asked to get the owner to connect it). The sign-in itself always
+happens in your browser; the assistant never sees tokens or client secrets.
+
 ## Tools and secrets
 
 A **tool** is one call to a web service: "find free slots", "send an SMS". You define it once in
@@ -103,6 +109,27 @@ tools let the agent end the call, search documents, recall memories, move to ano
 Publishing keeps a copy of the tools a version uses, so editing a tool never changes a live
 agent. Tools can only reach public addresses unless the operator allows a host in
 `OVAS_TOOL_ALLOWED_HOSTS`.
+
+## Connections
+
+Gmail, Google Calendar and Notion sign in with OAuth instead of API keys. A **connection** is the
+workspace's sign-in to one provider (`google` or `notion`, one each per workspace), set up by the
+owner in **Settings → Connections**:
+
+1. Create an OAuth app in the provider's console (each workspace uses its own; there is no shared
+   app). Register the **redirect URI** Settings shows.
+2. Save the app's client ID and secret. The secret is write-only and encrypted.
+3. Press **Connect**, approve in the provider's page, and Settings shows "Connected as …" with the
+   granted scopes. **Reconnect** signs in again; **Disconnect** forgets the tokens.
+
+A tool uses a connection when its editor's **Sign in with** is set (the Gmail, Calendar and Notion
+gallery templates set it already, and their cards show whether it is connected). At call time the
+API adds the provider's authorization (and Notion's `Notion-Version`), refreshing the access token
+when it is about to expire. A connected tool may only call that provider's API hosts
+(`*.googleapis.com`, `api.notion.com`), so a token cannot be sent elsewhere. If the provider stops
+accepting the sign-in (for Google apps in testing mode, after 7 days), the connection shows
+**needs reconnecting** and its tools fail with that message until the owner reconnects. Tokens
+never reach the browser, the runtime, the LLM, logs or session events (ADR-0022).
 
 ## Voice in the console
 

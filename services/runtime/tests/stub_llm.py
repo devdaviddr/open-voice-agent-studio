@@ -11,23 +11,39 @@ Behaviour, deterministic:
 - Summaries and Extract fields get fixed, empty-ish answers.
 - Builder assistant (structured turns with "ops"): "collect … email" adds caller.email to the first
   Extract node; "add a step called X" adds and wires a step; on a new agent it asks two
-  questions, then sends a plan, then builds it once the plan is confirmed.
+  questions, then sends a plan, then builds it once the plan is confirmed. "log each call in
+  Notion" (or "record ... in Notion") adds the listed Notion "add a page" template with
+  add_tool_from_template and a Tool call node wired in before the first end (integrations AC-8).
 - Tools: when the caller mentions "slot" and a workspace tool is offered, it calls the first one,
   filling required arguments from the message (an email address, a weekday, else "test"); once
   the tool result is back, it answers "From the tool: …" with the start of the result.
 Streaming requests get Server-Sent Events in OpenAI's chunk format.
+
+Fake Google and Notion (integrations NFR-3, AC-7): every path the stub does not answer itself goes
+to the fake OAuth + API provider in `services/api/tests/fake_provider.py`, mounted at the root. So
+the same server signs in (`/o/oauth2/v2/auth`, `/token`, `/v1/oauth/authorize`,
+`/v1/oauth/token`), answers Gmail, Calendar and Notion calls (`/gmail/v1/…`, `/calendar/v3/…`,
+`/v1/pages`, …) and has the fake's test controls (`/_control`, `/_requests`, `/_reset`). Point
+OVAS_GOOGLE_* / OVAS_NOTION_* at it (docker-compose.e2e.yml does). The fake is loaded from the
+repo checkout (or from FAKE_PROVIDER_PATH); without it the stub is only an LLM.
 """
 
+import importlib.util
 import json
+import logging
+import os
 import re
+import sys
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 app = FastAPI(title="stub LLM")
+log = logging.getLogger("stub_llm")
 
 MODEL = "stub"
 REMEMBERED = "What you remember about this caller:"
@@ -123,6 +139,66 @@ def _step(node_id: str, label: str, prompt: str) -> dict[str, Any]:
     }
 
 
+TEMPLATES = "Gallery templates (add with add_tool_from_template): "
+
+
+def _templates(system: str) -> list[dict[str, Any]]:
+    line = next((x for x in system.splitlines() if x.startswith(TEMPLATES)), None)
+    return json.loads(line.removeprefix(TEMPLATES)) if line else []
+
+
+def _arg(param: str, variables: set[str]) -> str:
+    """A CEL expression for a template parameter: a caller variable if one fits, else text."""
+    if any(w in param for w in ("name", "title")) and "caller.name" in variables:
+        return "caller.name"
+    if "email" in param and "caller.email" in variables:
+        return "caller.email"
+    return "'Phone call logged by the voice agent'"
+
+
+def log_in_notion(system: str, draft: dict[str, Any]) -> dict[str, Any]:
+    """Add the Notion page template and a Tool call node before the first end (AC-8)."""
+    notion = [t for t in _templates(system) if t.get("service", "").lower() == "notion"]
+    template = next(
+        (t for t in notion if re.search(r"add|page|create", t["id"])), notion[0] if notion else None
+    )
+    end = _first(draft, "end")
+    into_end = next((e for e in draft["edges"] if end and e["target"] == end["id"]), None)
+    if template is None or end is None or into_end is None:
+        return {"message": "I can't find a Notion template to use."}
+    variables = {v["name"] for v in draft.get("variables", [])}
+    node = {
+        "id": "ast-log-call",
+        "type": "tool_call",
+        "position": {"x": 0, "y": 0},
+        "data": {
+            "label": "Log the call in Notion",
+            "tool": {"kind": "workspace", "tool_id": f"draft:{template['tool_name']}"},
+            "args": {p: _arg(p, variables) for p in template.get("required", [])},
+            "result_map": {"call.notion_page": "$.id"},
+        },
+    }
+    return {
+        "message": f"I'll log each call in Notion ({template['title']}) before it ends.",
+        "ops": [
+            {"op": "add_tool_from_template", "template": template["id"]},
+            {"op": "upsert_variable", "variable": {"name": "call.notion_page", "type": "string"}},
+            {"op": "add_node", "node": node},
+            {"op": "disconnect", "id": into_end["id"]},
+            {
+                "op": "connect",
+                "edge": {
+                    "source": into_end["source"],
+                    "target": "ast-log-call",
+                    "order": into_end.get("order"),
+                    "condition": into_end.get("condition"),
+                },
+            },
+            {"op": "connect", "edge": {"source": "ast-log-call", "target": end["id"]}},
+        ],
+    }
+
+
 def assistant_reply(messages: list[dict[str, Any]]) -> dict[str, Any]:
     system, said = _last(messages, "system"), _last(messages, "user")
     draft = _draft(messages)
@@ -166,6 +242,8 @@ def assistant_reply(messages: list[dict[str, Any]]) -> dict[str, Any]:
         steps = [n for n in draft["nodes"] if n["type"] != "note"]
         walk = ", then ".join(f"[[{n['id']}]]" for n in steps)
         return {"message": f"This agent goes {walk}."}
+    if re.search(r"\b(log|record|save)\b", said, re.I) and re.search(r"\bnotion\b", said, re.I):
+        return log_in_notion(system, draft)
     extract = _first(draft, "extract")
     if re.search(r"\bemail\b", said, re.I) and extract:
         outputs = [*extract["data"].get("outputs", []), "caller.email"]
@@ -312,3 +390,24 @@ async def completions(request: Request) -> JSONResponse | StreamingResponse:
             "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
         }
     )
+
+
+def _fake_provider_app() -> Any | None:
+    """The fake provider's FastAPI app, loaded by file path so the stub needs no API package."""
+    default = Path(__file__).resolve().parents[2] / "api" / "tests" / "fake_provider.py"
+    path = Path(os.environ.get("FAKE_PROVIDER_PATH") or default)
+    if not path.is_file():
+        log.warning("fake provider not found at %s: no fake Google or Notion endpoints", path)
+        return None
+    spec = importlib.util.spec_from_file_location("ovas_stub_fake_provider", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up while it loads
+    spec.loader.exec_module(module)
+    return module.app
+
+
+# Last, so the stub's own routes (/health, /v1/models, /v1/chat/completions, /echo) win.
+if (fake_app := _fake_provider_app()) is not None:
+    app.mount("/", fake_app)

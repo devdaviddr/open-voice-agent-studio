@@ -531,6 +531,110 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/connections': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Connections
+     * @description Apps and connections of the workspace; never a client secret or a token (FR-1, FR-2).
+     */
+    get: operations['list_connections_v1_connections_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/connections/apps/{provider}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Save App
+     * @description The workspace's own OAuth client for a provider (FR-1). The secret is write-only.
+     */
+    put: operations['save_app_v1_connections_apps__provider__put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/connections/callback': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Oauth Callback
+     * @description Where the provider sends the browser back (FR-2). The state must be genuine, unexpired,
+     *     unused and belong to the signed-in user and workspace; it is used up either way. On success
+     *     the tokens are stored encrypted and the browser goes to /settings?connected=<provider>.
+     */
+    get: operations['oauth_callback_v1_connections_callback_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/connections/{provider}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Disconnect
+     * @description Forget the connection and its tokens (FR-2). Tools using it then fail with "not
+     *     connected" until the owner connects again.
+     */
+    delete: operations['disconnect_v1_connections__provider__delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/connections/{provider}/start': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start Connection
+     * @description Begin the authorization-code flow (FR-2): PKCE where supported and a signed, single-use
+     *     state bound to this user, workspace and provider, valid for 10 minutes.
+     */
+    post: operations['start_connection_v1_connections__provider__start_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/knowledge': {
     parameters: {
       query?: never
@@ -1241,9 +1345,45 @@ export interface components {
       /** Label */
       label: string
     }
+    /** ConnectionOut */
+    ConnectionOut: {
+      /** Account */
+      account: string
+      /**
+       * Connected At
+       * Format: date-time
+       */
+      connected_at: string
+      /** Last Used At */
+      last_used_at: string | null
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: 'google' | 'notion'
+      /** Scopes */
+      scopes: string[]
+      /** Status */
+      status: string
+    }
+    /** ConnectionsOut */
+    ConnectionsOut: {
+      /** Apps */
+      apps: components['schemas']['OAuthAppOut'][]
+      /** Connections */
+      connections: components['schemas']['ConnectionOut'][]
+      /** Providers */
+      providers: components['schemas']['ProviderOut'][]
+      /** Redirect Uri */
+      redirect_uri: string
+    }
     /**
      * Context
      * @description What the assistant may see (FR-6, FR-11): no secret values, no session transcripts.
+     *
+     *     `connections` and `templates` go into the prompt (integrations FR-9); `template_tools` holds
+     *     the templates' tool definitions (placeholders only, never secret values) for apply_ops and is
+     *     never shown to the LLM.
      */
     Context: {
       /**
@@ -1253,6 +1393,8 @@ export interface components {
       agent_id: string
       /** Agent Name */
       agent_name: string
+      /** Connections */
+      connections: components['schemas']['ProviderStatus'][]
       /** Documents */
       documents: {
         [key: string]: unknown
@@ -1272,6 +1414,12 @@ export interface components {
       revision: number
       /** State */
       state: string
+      /** Template Tools */
+      template_tools: {
+        [key: string]: components['schemas']['WebhookTool']
+      }
+      /** Templates */
+      templates: components['schemas']['TemplateInfo'][]
       /**
        * Thread Id
        * Format: uuid
@@ -1931,6 +2079,8 @@ export interface components {
       issues?: {
         [key: string]: unknown
       }[]
+      /** Needs Connections */
+      needs_connections?: string[]
       /** Ops */
       ops: {
         [key: string]: unknown
@@ -1971,6 +2121,31 @@ export interface components {
        */
       type: 'note'
     }
+    /** OAuthAppIn */
+    OAuthAppIn: {
+      /** Client Id */
+      client_id: string
+      /** Client Secret */
+      client_secret?: string | null
+    }
+    /** OAuthAppOut */
+    OAuthAppOut: {
+      /** Client Id */
+      client_id: string
+      client_secret: components['schemas']['SecretFlag']
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: 'google' | 'notion'
+      /** Redirect Uri */
+      redirect_uri: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+    }
     /** Position */
     Position: {
       /** X */
@@ -2005,6 +2180,11 @@ export interface components {
       issues: {
         [key: string]: unknown
       }[]
+      /**
+       * Needs Connections
+       * @default []
+       */
+      needs_connections: ('google' | 'notion')[]
       /** Ops */
       ops: {
         [key: string]: unknown
@@ -2014,6 +2194,33 @@ export interface components {
       status: string
       /** Summary */
       summary: string[]
+    }
+    /** ProviderOut */
+    ProviderOut: {
+      /** Docs Url */
+      docs_url: string
+      /**
+       * Id
+       * @enum {string}
+       */
+      id: 'google' | 'notion'
+      /** Scopes */
+      scopes: string[]
+      /** Title */
+      title: string
+    }
+    /** ProviderStatus */
+    ProviderStatus: {
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: 'google' | 'notion'
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'connected' | 'needs_reconnect' | 'not_connected'
     }
     /** Publish */
     Publish: {
@@ -2142,6 +2349,11 @@ export interface components {
       name: string
       /** Value */
       value: string
+    }
+    /** SecretFlag */
+    SecretFlag: {
+      /** Set */
+      set: boolean
     }
     /** SecretOut */
     SecretOut: {
@@ -2399,6 +2611,11 @@ export interface components {
        */
       type: 'start'
     }
+    /** StartOut */
+    StartOut: {
+      /** Authorize Url */
+      authorize_url: string
+    }
     /** StreamOut */
     StreamOut: {
       /** Stream Url */
@@ -2430,6 +2647,28 @@ export interface components {
        */
       provider: string
     }
+    /**
+     * TemplateInfo
+     * @description A gallery template as the assistant sees it (integrations FR-9): no request details.
+     */
+    TemplateInfo: {
+      /** Connection */
+      connection: ('google' | 'notion') | null
+      /** Id */
+      id: string
+      /** Parameters */
+      parameters: {
+        [key: string]: unknown
+      }
+      /** Service */
+      service: string
+      /** Summary */
+      summary: string
+      /** Title */
+      title: string
+      /** Tool Name */
+      tool_name: string
+    }
     /** TemplateSecret */
     TemplateSecret: {
       /** How */
@@ -2449,6 +2688,21 @@ export interface components {
       open_proposal: components['schemas']['ProposalOut'] | null
       /** State */
       state: string
+    }
+    /**
+     * ToolAuth
+     * @description Use the workspace's connection to a provider for this tool's requests.
+     *
+     *     At call time the API adds the provider's `Authorization: Bearer <token>` (refreshing it when
+     *     needed) plus its required headers (Notion-Version), and refuses any URL whose host is not one
+     *     of that provider's API hosts. The token never appears in the definition, results or events.
+     */
+    ToolAuth: {
+      /**
+       * Connection
+       * @enum {string}
+       */
+      connection: 'google' | 'notion'
     }
     /** ToolCallData */
     'ToolCallData-Input': {
@@ -2634,6 +2888,11 @@ export interface components {
       docs_url: string | null
       /** Id */
       id: string
+      /**
+       * Scopes
+       * @default []
+       */
+      scopes: string[]
       /** Secrets */
       secrets: components['schemas']['TemplateSecret'][]
       /** Service */
@@ -2832,8 +3091,15 @@ export interface components {
      * @description What a builder defines. Templates use {{param}}, {{secrets.NAME}} and {{variable}}.
      */
     WebhookTool: {
+      /** @description Authenticate through a workspace connection (OAuth) */
+      auth?: components['schemas']['ToolAuth'] | null
       /** Body */
       body?: string | null
+      /**
+       * Body Format
+       * @description Server-side body transform; None sends the body as rendered
+       */
+      body_format?: 'gmail_raw' | null
       /**
        * Confirm
        * @default false
@@ -2873,6 +3139,11 @@ export interface components {
       parameters?: {
         [key: string]: unknown
       }
+      /**
+       * Response Format
+       * @description Server-side response transform; None returns the answer as is
+       */
+      response_format?: 'gmail_messages' | null
       /**
        * Timeout Ms
        * @default 8000
@@ -2946,6 +3217,8 @@ export type BuiltinToolRefOutput = components['schemas']['BuiltinToolRef-Output'
 export type CelConditionInput = components['schemas']['CelCondition-Input']
 export type CelConditionOutput = components['schemas']['CelCondition-Output']
 export type Change = components['schemas']['Change']
+export type ConnectionOut = components['schemas']['ConnectionOut']
+export type ConnectionsOut = components['schemas']['ConnectionsOut']
 export type Context = components['schemas']['Context']
 export type Created = components['schemas']['Created']
 export type Diff = components['schemas']['Diff']
@@ -3002,9 +3275,13 @@ export type NewProposal = components['schemas']['NewProposal']
 export type NoteData = components['schemas']['NoteData']
 export type NoteNodeInput = components['schemas']['NoteNode-Input']
 export type NoteNodeOutput = components['schemas']['NoteNode-Output']
+export type OAuthAppIn = components['schemas']['OAuthAppIn']
+export type OAuthAppOut = components['schemas']['OAuthAppOut']
 export type Position = components['schemas']['Position']
 export type PronunciationEntry = components['schemas']['PronunciationEntry']
 export type ProposalOut = components['schemas']['ProposalOut']
+export type ProviderOut = components['schemas']['ProviderOut']
+export type ProviderStatus = components['schemas']['ProviderStatus']
 export type Publish = components['schemas']['Publish']
 export type PublishRejected = components['schemas']['PublishRejected']
 export type RecordingSettingsInput = components['schemas']['RecordingSettings-Input']
@@ -3016,6 +3293,7 @@ export type RouterNodeOutput = components['schemas']['RouterNode-Output']
 export type RuntimeSession = components['schemas']['RuntimeSession']
 export type SampleResponse = components['schemas']['SampleResponse']
 export type SecretCreate = components['schemas']['SecretCreate']
+export type SecretFlag = components['schemas']['SecretFlag']
 export type SecretOut = components['schemas']['SecretOut']
 export type SecretState = components['schemas']['SecretState']
 export type SecretValue = components['schemas']['SecretValue']
@@ -3034,11 +3312,14 @@ export type StartDataInput = components['schemas']['StartData-Input']
 export type StartDataOutput = components['schemas']['StartData-Output']
 export type StartNodeInput = components['schemas']['StartNode-Input']
 export type StartNodeOutput = components['schemas']['StartNode-Output']
+export type StartOut = components['schemas']['StartOut']
 export type StreamOut = components['schemas']['StreamOut']
 export type SttSettingsInput = components['schemas']['SttSettings-Input']
 export type SttSettingsOutput = components['schemas']['SttSettings-Output']
+export type TemplateInfo = components['schemas']['TemplateInfo']
 export type TemplateSecret = components['schemas']['TemplateSecret']
 export type ThreadOut = components['schemas']['ThreadOut']
+export type ToolAuth = components['schemas']['ToolAuth']
 export type ToolCallDataInput = components['schemas']['ToolCallData-Input']
 export type ToolCallDataOutput = components['schemas']['ToolCallData-Output']
 export type ToolCallIn = components['schemas']['ToolCallIn']
@@ -4295,6 +4576,173 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['Me']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_connections_v1_connections_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConnectionsOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  save_app_v1_connections_apps__provider__put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        provider: 'google' | 'notion'
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OAuthAppIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OAuthAppOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  oauth_callback_v1_connections_callback_get: {
+    parameters: {
+      query?: {
+        state?: string
+        code?: string | null
+        error?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': unknown
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  disconnect_v1_connections__provider__delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        provider: 'google' | 'notion'
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  start_connection_v1_connections__provider__start_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        provider: 'google' | 'notion'
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['StartOut']
         }
       }
       /** @description Validation Error */

@@ -13,6 +13,13 @@ import {
   type ToolResult,
   type WebhookTool,
 } from '@/api/tools'
+import {
+  PROVIDER_API_HOSTS,
+  PROVIDER_TITLES,
+  connectionStatus,
+  connectionsQuery,
+  type ConnectionProvider,
+} from '@/api/connections'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -31,10 +38,12 @@ import {
   type ParamRow,
   type ParamType,
 } from '@/lib/tool-params'
+import { scopeLabel } from '@/lib/connections'
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
 const TYPES: ParamType[] = ['string', 'number', 'integer', 'boolean', 'enum']
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/
+const NO_CONNECTION = 'none'
 
 function Field({
   label,
@@ -113,6 +122,7 @@ function ToolForm({ tool }: { tool: ToolOut }) {
           <ArrowLeft className="size-4" />
         </Button>
         <h1 className="font-mono text-lg font-semibold">{def.name}</h1>
+        <ConnectionBadge provider={def.auth?.connection} />
         {tool.missing_secrets.length > 0 && (
           <Badge variant="destructive">
             needs secret {tool.missing_secrets.join(', ')} ·{' '}
@@ -128,7 +138,13 @@ function ToolForm({ tool }: { tool: ToolOut }) {
       </header>
       <div className="grid gap-6 px-8 py-6 lg:grid-cols-[minmax(0,1fr)_420px]">
         <div className="flex flex-col gap-6">
-          {tool.template && <SetupCard templateId={tool.template} missing={tool.missing_secrets} />}
+          {tool.template && (
+            <SetupCard
+              templateId={tool.template}
+              missing={tool.missing_secrets}
+              connection={def.auth?.connection}
+            />
+          )}
           <Card>
             <CardHeader>
               <CardTitle>What it does</CardTitle>
@@ -284,6 +300,10 @@ function ToolForm({ tool }: { tool: ToolOut }) {
                   onChange={(e) => set({ url: e.target.value })}
                 />
               </div>
+              <ConnectionPicker
+                value={def.auth?.connection ?? null}
+                onChange={(connection) => set({ auth: connection ? { connection } : null })}
+              />
               {undeclared.length > 0 && (
                 <p className="text-xs text-amber-700 dark:text-amber-400">
                   Not a parameter: {undeclared.map((u) => `{{${u}}}`).join(', ')}. Add it as a parameter, or
@@ -420,10 +440,20 @@ function ToolForm({ tool }: { tool: ToolOut }) {
 }
 
 /** Setup steps for a tool started from the gallery (spec/tools FR-4). */
-function SetupCard({ templateId, missing }: { templateId: string; missing: string[] }) {
+function SetupCard({
+  templateId,
+  missing,
+  connection,
+}: {
+  templateId: string
+  missing: string[]
+  connection?: ConnectionProvider
+}) {
   const { data: templates = [] } = useQuery(toolTemplatesQuery)
+  const { data: connections } = useQuery(connectionsQuery)
   const t = templates.find((x) => x.id === templateId)
   if (!t) return null
+  const status = connection ? connectionStatus(connections, connection) : null
   return (
     <Card>
       <CardHeader>
@@ -458,6 +488,17 @@ function SetupCard({ templateId, missing }: { templateId: string; missing: strin
             ))}
           </ul>
         )}
+        {connection && status && (
+          <p className="flex flex-wrap items-baseline gap-2 text-xs">
+            <Badge variant={status === 'connected' ? 'secondary' : 'destructive'}>
+              {status === 'connected' ? 'connected' : status === 'needs_reconnect' ? 'reconnect' : 'missing'}
+            </Badge>
+            <span>{PROVIDER_TITLES[connection]} connection</span>
+            {t.scopes.length > 0 && (
+              <span className="text-muted-foreground">needs {t.scopes.map(scopeLabel).join(', ')}</span>
+            )}
+          </p>
+        )}
         {missing.length > 0 && (
           <Link to="/settings" className="self-start text-xs underline underline-offset-2">
             Add secrets in Settings
@@ -465,6 +506,80 @@ function SetupCard({ templateId, missing }: { templateId: string; missing: strin
         )}
       </CardContent>
     </Card>
+  )
+}
+
+/** A connection the tool signs in with is not usable yet (integrations FR-3, FR-7). */
+function ConnectionBadge({ provider }: { provider?: ConnectionProvider }) {
+  const { data } = useQuery({ ...connectionsQuery, enabled: !!provider })
+  if (!provider || !data) return null
+  const status = connectionStatus(data, provider)
+  if (status === 'connected') return null
+  return (
+    <Badge variant="destructive">
+      {PROVIDER_TITLES[provider]} {status === 'needs_reconnect' ? 'needs reconnecting' : 'not connected'} ·{' '}
+      <Link to="/settings" hash="connections" className="underline">
+        connect
+      </Link>
+    </Badge>
+  )
+}
+
+/** Choose the workspace connection the tool signs in with (integrations FR-4, FR-7). */
+function ConnectionPicker({
+  value,
+  onChange,
+}: {
+  value: ConnectionProvider | null
+  onChange: (provider: ConnectionProvider | null) => void
+}) {
+  const { data } = useQuery(connectionsQuery)
+  const providers = data?.providers ?? []
+  const label = (p: ConnectionProvider) => {
+    const status = connectionStatus(data, p)
+    const account = data?.connections.find((c) => c.provider === p)?.account
+    if (status === 'connected') return `${PROVIDER_TITLES[p]}${account ? ` (${account})` : ''}`
+    return `${PROVIDER_TITLES[p]} (${status === 'needs_reconnect' ? 'needs reconnecting' : 'not connected'})`
+  }
+  return (
+    <Field
+      label="Sign in with"
+      htmlFor="tool-connection"
+      hint={
+        value ? (
+          <>
+            The {PROVIDER_TITLES[value]} connection adds the Authorization header at call time; the URL must
+            be on {PROVIDER_API_HOSTS[value]} over https.{' '}
+            <Link to="/settings" hash="connections" className="underline underline-offset-2">
+              Settings → Connections
+            </Link>
+          </>
+        ) : (
+          'No connection: use secrets in headers if the service needs a key.'
+        )
+      }
+    >
+      <Select
+        value={value ?? NO_CONNECTION}
+        onValueChange={(v) => onChange(!v || v === NO_CONNECTION ? null : (v as ConnectionProvider))}
+      >
+        <SelectTrigger id="tool-connection" aria-label="Sign in with" className="w-full">
+          <SelectValue>
+            {(v: string | null) =>
+              !v || v === NO_CONNECTION ? 'No connection' : label(v as ConnectionProvider)
+            }
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NO_CONNECTION}>No connection</SelectItem>
+          {providers.map((p) => (
+            <SelectItem key={p.id} value={p.id}>
+              {label(p.id)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
   )
 }
 

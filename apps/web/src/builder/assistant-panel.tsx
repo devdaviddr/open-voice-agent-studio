@@ -31,6 +31,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Textarea } from '@/components/ui/textarea'
+import type { ToolAuth } from '@/gen/api'
+import { ProposalConnections } from './proposal-connections'
 import { stepLinks } from './step-links'
 import { useBuilder, type Proposal } from './store'
 import { usePushToTalk } from './use-push-to-talk'
@@ -55,6 +57,9 @@ const toProposal = (p: ProposalOut | (Record<string, unknown> & { id: string }))
   })),
   draftedTools: ((p.drafted_tools as (string | { name: string })[]) ?? []).map((t) =>
     typeof t === 'string' ? t : t.name,
+  ),
+  needsConnections: ((p.needs_connections as string[] | undefined) ?? []).filter(
+    (x): x is ToolAuth['connection'] => x === 'google' || x === 'notion',
   ),
 })
 
@@ -425,6 +430,7 @@ function ProposalCard({
           <li key={line}>{line}</li>
         ))}
       </ul>
+      {proposal.needsConnections.length > 0 && <ProposalConnections needs={proposal.needsConnections} />}
       {proposal.issues.length > 0 && (
         <div className="mb-2 flex flex-col gap-1 text-amber-700 dark:text-amber-400">
           {proposal.issues.map((issue) => (

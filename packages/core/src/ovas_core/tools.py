@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 TOOL_NAME = r"^[a-z][a-z0-9_]{0,63}$"
 SECRET_NAME = r"^[A-Z][A-Z0-9_]{0,63}$"
@@ -27,6 +27,33 @@ class SampleResponse(BaseModel):
     body: Any = None
 
 
+# OAuth providers a tool can authenticate through (spec/integrations FR-4, ADR-0022).
+ConnectionProvider = Literal["google", "notion"]
+CONNECTION_PROVIDERS: tuple[ConnectionProvider, ...] = ("google", "notion")
+
+
+class ToolAuth(BaseModel):
+    """Use the workspace's connection to a provider for this tool's requests.
+
+    At call time the API adds the provider's `Authorization: Bearer <token>` (refreshing it when
+    needed) plus its required headers (Notion-Version), and refuses any URL whose host is not one
+    of that provider's API hosts. The token never appears in the definition, results or events.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    connection: ConnectionProvider
+
+
+# "gmail_raw" (plan DD-5): the rendered body is a JSON object {"to", "subject", "body"} (optional
+# "cc", "bcc", "reply_to"); the API turns it into {"raw": <RFC 822 message, base64url>} before
+# sending, because templates cannot base64url-encode.
+BodyFormat = Literal["gmail_raw"]
+
+# "gmail_messages" (integrations FR-5): Gmail's list answers only ids, so the API fetches each
+# match's From, Subject, Date and snippet and answers {"messages": [...], "count": n} instead.
+ResponseFormat = Literal["gmail_messages"]
+
+
 class WebhookTool(BaseModel):
     """What a builder defines. Templates use {{param}}, {{secrets.NAME}} and {{variable}}."""
 
@@ -46,6 +73,15 @@ class WebhookTool(BaseModel):
     failure_message: str | None = Field(default=None, max_length=300)
     confirm: bool = False
     mock: MockResponse | None = None
+    auth: ToolAuth | None = Field(
+        default=None, description="Authenticate through a workspace connection (OAuth)"
+    )
+    body_format: BodyFormat | None = Field(
+        default=None, description="Server-side body transform; None sends the body as rendered"
+    )
+    response_format: ResponseFormat | None = Field(
+        default=None, description="Server-side response transform; None returns the answer as is"
+    )
 
     @field_validator("name")
     @classmethod
@@ -64,6 +100,12 @@ class WebhookTool(BaseModel):
         except SchemaError as e:
             raise ValueError(f"parameters is not valid JSON Schema: {e.message}") from e
         return v
+
+    @model_validator(mode="after")
+    def _body_format_needs_body(self) -> "WebhookTool":
+        if self.body_format == "gmail_raw" and not self.body:
+            raise ValueError('body_format "gmail_raw" needs a JSON body with to, subject and body')
+        return self
 
 
 def argument_errors(tool: WebhookTool, arguments: dict[str, Any]) -> list[str]:

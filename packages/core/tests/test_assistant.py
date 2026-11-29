@@ -8,9 +8,11 @@ from ovas_core.assistant import (
     _box,
     _overlaps,
     apply_ops,
+    draft_refs,
 )
 from ovas_core.spec import blank_spec
 from ovas_core.templates import receptionist
+from ovas_core.tools import WebhookTool
 from ovas_core.validate import validate
 
 
@@ -266,3 +268,119 @@ def test_operations_reject_unknown_shapes():
         ops({"op": "teleport", "id": "x"})
     with pytest.raises(ValueError):
         ops({"op": "update_node", "id": "x", "data": {}, "extra": 1})
+
+
+# --- integrations: tools from gallery templates (spec/integrations FR-8) ----------------------
+
+NOTION_PAGE = WebhookTool.model_validate(
+    {
+        "name": "notion_add_page",
+        "description": "Log the call as a page in a Notion database.",
+        "parameters": {
+            "type": "object",
+            "properties": {"title": {"type": "string"}, "notes": {"type": "string"}},
+            "required": ["title"],
+        },
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "body": '{"properties": {"Name": {"title": [{"text": {"content": "{{title}}"}}]}}}',
+        "auth": {"connection": "notion"},
+    }
+)
+TEMPLATES = {"notion_add_page": NOTION_PAGE}
+
+
+def _log_node(tool_id: str) -> dict:
+    return {
+        "id": "ast-log",
+        "type": "tool_call",
+        "position": {"x": 0, "y": 0},
+        "data": {
+            "label": "Log the call",
+            "tool": {"kind": "workspace", "tool_id": tool_id},
+            "args": {"title": "caller.name"},
+            "result_map": {"call.page": "$.id"},
+        },
+    }
+
+
+def test_a_template_becomes_a_drafted_tool_wired_into_a_tool_call_node():  # integrations AC-8
+    before = receptionist()
+    result = apply_ops(
+        before,
+        ops(
+            {"op": "add_tool_from_template", "template": "notion_add_page"},
+            {"op": "upsert_variable", "variable": {"name": "call.page", "type": "string"}},
+            {"op": "add_node", "node": _log_node("draft:notion_add_page")},
+            {"op": "disconnect", "id": "e-confirmed"},
+            {
+                "op": "connect",
+                "edge": {
+                    "source": "confirm",
+                    "target": "ast-log",
+                    "condition": {"kind": "llm", "text": "confirmed the booking"},
+                },
+            },
+            {"op": "connect", "edge": {"source": "ast-log", "target": "booked"}},
+        ),
+        TEMPLATES,
+    )
+    assert result.errors == []
+    assert [t.model_dump() for t in result.drafted_tools] == [NOTION_PAGE.model_dump()]
+    assert result.drafted_tools[0].auth and result.drafted_tools[0].auth.connection == "notion"
+    assert result.summary[0] == "Added a new tool notion_add_page from the notion_add_page template"
+    assert result.spec.tools == before.tools  # not attached unless asked
+    node = nodes_by_id(result.spec)["ast-log"]
+    assert node["data"]["tool"] == {"kind": "workspace", "tool_id": "draft:notion_add_page"}
+    issues = validate(result.spec, None, ["draft:notion_add_page"])
+    assert [i for i in issues if i.severity == "error"] == []
+    refs = draft_refs(result.spec.model_dump(mode="json"))
+    assert {"kind": "workspace", "tool_id": "draft:notion_add_page"} in refs
+
+
+def test_template_tools_can_be_attached_renamed_and_used_in_step_lists():  # integrations AC-8
+    step_tools = {"tools": [{"kind": "workspace", "tool_id": "draft:log_call"}]}
+    result = apply_ops(
+        receptionist(),
+        ops(
+            {
+                "op": "add_tool_from_template",
+                "template": "notion_add_page",
+                "name": "log_call",
+                "attach": True,
+            },
+            {"op": "update_node", "id": "confirm", "data": step_tools},
+        ),
+        TEMPLATES,
+    )
+    assert result.errors == []
+    assert [t.name for t in result.drafted_tools] == ["log_call"]
+    assert result.drafted_tools[0].url == NOTION_PAGE.url
+    assert {"kind": "workspace", "tool_id": "draft:log_call"} in [
+        t.model_dump(mode="json") for t in result.spec.tools
+    ]
+    assert "attached" in result.summary[0]
+    refs = [r["tool_id"] for r in draft_refs(result.spec.model_dump(mode="json"))]
+    assert refs.count("draft:log_call") == 2  # agent tools and the step's list
+
+
+def test_bad_template_operations_are_skipped_with_a_reason():  # integrations FR-8
+    result = apply_ops(
+        receptionist(),
+        ops(
+            {"op": "add_tool_from_template", "template": "gmail_send_email"},
+            {"op": "add_tool_from_template", "template": "notion_add_page", "name": "Bad Name"},
+            {"op": "add_tool_from_template", "template": "notion_add_page"},
+            {"op": "add_tool_from_template", "template": "notion_add_page"},
+        ),
+        TEMPLATES,
+    )
+    assert len(result.errors) == 3
+    assert "there is no template 'gmail_send_email'" in result.errors[0]
+    assert "invalid tool name" in result.errors[1]
+    assert "already drafted" in result.errors[2]
+    assert [t.name for t in result.drafted_tools] == ["notion_add_page"]
+    no_gallery = apply_ops(
+        receptionist(), ops({"op": "add_tool_from_template", "template": "notion_add_page"})
+    )
+    assert no_gallery.drafted_tools == [] and "no template" in no_gallery.errors[0]
