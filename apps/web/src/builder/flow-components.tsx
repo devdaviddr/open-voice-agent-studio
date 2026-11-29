@@ -1,0 +1,336 @@
+import { createContext, memo, useContext } from 'react'
+import {
+  BaseEdge,
+  EdgeLabelRenderer,
+  getSmoothStepPath,
+  Handle,
+  Position,
+  type EdgeProps,
+  type NodeProps,
+} from '@xyflow/react'
+import {
+  Braces,
+  CircleAlert,
+  CircleStop,
+  GitBranch,
+  MessageSquareText,
+  Play,
+  Sparkles,
+  StickyNote,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { cn } from 'cn'
+import { toolsQuery } from '@/api/tools'
+import type { FlowEdge, FlowNode, NodeKind } from './convert'
+import { useShallow } from 'zustand/react/shallow'
+import { useBuilder } from './store'
+import type { Phase } from './activity'
+
+const PHASE_LABEL: Record<Phase, string> = {
+  waiting: 'your turn',
+  listening: 'listening',
+  thinking: 'thinking',
+  speaking: 'speaking',
+  tool: 'looking up',
+}
+
+const PHASE_TEXT: Record<Phase, string> = {
+  waiting: 'text-emerald-600 dark:text-emerald-400',
+  listening: 'text-rose-600 dark:text-rose-400',
+  thinking: 'text-violet-600 dark:text-violet-400',
+  speaking: 'text-sky-600 dark:text-sky-400',
+  tool: 'text-amber-600 dark:text-amber-400',
+}
+
+/** What the active node is doing, in its header (MVP FR-24). */
+function PhaseBadge({ phase, tool }: { phase: Phase; tool?: string | null }) {
+  const text = phase === 'tool' && tool ? `calling ${tool}` : PHASE_LABEL[phase]
+  return (
+    <span
+      className={cn('ml-auto flex items-center gap-1 text-[10px] font-medium', PHASE_TEXT[phase])}
+      role="status"
+      aria-label={`Active in test: ${text}`}
+    >
+      {phase === 'speaking' ? (
+        <span className="ovas-bars" aria-hidden>
+          <span />
+          <span />
+          <span />
+        </span>
+      ) : phase === 'thinking' || phase === 'tool' ? (
+        <span className="ovas-dots tracking-tighter" aria-hidden>
+          <span>●</span>
+          <span>●</span>
+          <span>●</span>
+        </span>
+      ) : (
+        <span
+          className={cn(
+            'size-2 rounded-full',
+            phase === 'listening' ? 'animate-pulse bg-rose-500' : 'bg-emerald-500',
+          )}
+          aria-hidden
+        />
+      )}
+      {text}
+    </span>
+  )
+}
+
+/** True inside read-only canvases (version view): hide the live draft's problems. */
+export const ReadOnlyCanvas = createContext(false)
+
+export const KINDS: Record<NodeKind, { name: string; icon: LucideIcon; tint: string; hint: string }> = {
+  start: {
+    name: 'Start',
+    icon: Play,
+    tint: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+    hint: 'First message and initial variables',
+  },
+  agent_step: {
+    name: 'Agent step',
+    icon: MessageSquareText,
+    tint: 'bg-sky-500/15 text-sky-700 dark:text-sky-400',
+    hint: 'A conversation step with its own prompt',
+  },
+  extract: {
+    name: 'Extract',
+    icon: Braces,
+    tint: 'bg-violet-500/15 text-violet-700 dark:text-violet-400',
+    hint: 'Collect variables from the conversation',
+  },
+  router: {
+    name: 'Router',
+    icon: GitBranch,
+    tint: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
+    hint: 'Branch on conditions without speaking',
+  },
+  end: {
+    name: 'End',
+    icon: CircleStop,
+    tint: 'bg-rose-500/15 text-rose-700 dark:text-rose-400',
+    hint: 'Say goodbye and tag the outcome',
+  },
+  tool_call: {
+    name: 'Tool call',
+    icon: Wrench,
+    tint: 'bg-orange-500/15 text-orange-700 dark:text-orange-400',
+    hint: 'Call one of your tools at this point',
+  },
+  note: {
+    name: 'Note',
+    icon: StickyNote,
+    tint: 'bg-yellow-500/20 text-yellow-800 dark:text-yellow-300',
+    hint: 'A comment on the canvas',
+  },
+}
+
+function Chips({ items, mono }: { items?: string[] | null; mono?: boolean }) {
+  if (!items?.length) return null
+  return (
+    <div className="flex flex-wrap gap-1">
+      {items.map((t) => (
+        <span
+          key={t}
+          className={cn(
+            'bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-[10px]',
+            mono && 'font-mono',
+          )}
+        >
+          {t}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function summary(node: FlowNode): { title: string; body?: string; chips?: string[] } {
+  switch (node.type) {
+    case 'start':
+      return { title: 'Start', body: node.data.first_message ?? 'Uses the agent’s first message' }
+    case 'agent_step':
+      return { title: node.data.label, body: node.data.prompt || 'No step prompt yet' }
+    case 'extract':
+      return { title: node.data.label, body: node.data.instructions || undefined, chips: node.data.outputs }
+    case 'router':
+      return { title: node.data.label }
+    case 'tool_call':
+      return {
+        title: node.data.label,
+        chips: Object.keys(node.data.result_map).map((v) => `→ ${v}`),
+      }
+    case 'end':
+      return {
+        title: node.data.label,
+        body: node.data.message ?? undefined,
+        chips: [`outcome: ${node.data.outcome}`],
+      }
+    default:
+      return { title: '' }
+  }
+}
+
+export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode>) {
+  const { id, type, selected } = props
+  const node = props as unknown as FlowNode
+  const readOnly = useContext(ReadOnlyCanvas)
+  const issues = useBuilder(useShallow((s) => (readOnly ? [] : s.issues.filter((i) => i.node_id === id))))
+  const phase = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.phase : null))
+  const tool = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.tool : null))
+  const visited = useBuilder((s) => !readOnly && s.activity.visitedNodes.includes(id))
+  const k = KINDS[type as NodeKind]
+  const Icon = k.icon
+  if (type === 'note') {
+    return (
+      <div
+        className={cn(
+          'w-56 rounded-lg border border-yellow-500/30 bg-yellow-100/80 p-3 text-xs leading-relaxed whitespace-pre-wrap text-yellow-950 shadow-sm dark:bg-yellow-500/10 dark:text-yellow-100',
+          selected && 'ring-2 ring-yellow-500/60',
+        )}
+      >
+        {(node.data as { text: string }).text}
+      </div>
+    )
+  }
+  const s = summary({ ...node, type } as FlowNode)
+  return (
+    <div
+      className={cn(
+        'bg-card text-card-foreground w-60 rounded-xl border shadow-sm',
+        selected && 'ring-ring ring-2',
+        issues.length > 0 && 'border-destructive/60',
+        visited && !phase && 'border-emerald-500/50',
+        phase && `ovas-phase ovas-phase-${phase}`,
+      )}
+    >
+      {type !== 'start' && (
+        <Handle type="target" position={Position.Left} className="!bg-muted-foreground !size-2.5 !border-0" />
+      )}
+      <div className="flex items-center gap-2 px-3 pt-3">
+        <span className={cn('grid size-6 place-items-center rounded-md', k.tint)}>
+          <Icon className="size-3.5" />
+        </span>
+        <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">
+          {k.name}
+        </span>
+        {phase && <PhaseBadge phase={phase} tool={tool} />}
+      </div>
+      <div className="space-y-1.5 px-3 pt-1.5 pb-3">
+        <div className="text-sm font-medium">{s.title}</div>
+        {s.body && <div className="text-muted-foreground line-clamp-2 text-xs">{s.body}</div>}
+        {type === 'tool_call' && (
+          <ToolCallBody toolId={(node.data as { tool: { tool_id?: string } }).tool.tool_id} />
+        )}
+        <Chips items={s.chips} mono />
+      </div>
+      {issues.length > 0 && (
+        <div className="border-destructive/30 bg-destructive/10 text-destructive flex items-start gap-1.5 rounded-b-xl border-t px-3 py-1.5 text-[11px]">
+          <CircleAlert className="mt-px size-3 shrink-0" />
+          <span>
+            {issues[0].message}
+            {issues.length > 1 ? ` (+${issues.length - 1})` : ''}
+          </span>
+        </div>
+      )}
+      {type !== 'end' && (
+        <Handle
+          type="source"
+          position={Position.Right}
+          className="!bg-muted-foreground !size-2.5 !border-0"
+        />
+      )}
+    </div>
+  )
+})
+
+/** "calls find_slots" on a Tool call node, from the workspace tools. */
+function ToolCallBody({ toolId }: { toolId?: string }) {
+  const { data: tools = [] } = useQuery(toolsQuery)
+  const name = tools.find((t) => t.id === toolId)?.definition.name
+  return (
+    <div className="text-muted-foreground font-mono text-xs">
+      {name ? `calls ${name}` : toolId ? 'tool deleted' : 'no tool chosen'}
+    </div>
+  )
+}
+
+export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEdge>) {
+  const [path, x, y] = getSmoothStepPath({ ...props, borderRadius: 14 })
+  const c = props.data?.condition
+  const readOnly = useContext(ReadOnlyCanvas)
+  const hasIssue = useBuilder((s) => !readOnly && s.issues.some((i) => i.edge_id === props.id))
+  const firing = useBuilder((s) =>
+    !readOnly && s.activity.firing?.edgeId === props.id ? s.activity.firing.seq : 0,
+  )
+  const visited = useBuilder((s) => !readOnly && s.activity.visitedEdges.includes(props.id))
+  const trail = (firing || visited) && !hasIssue && !props.selected
+  return (
+    <>
+      <BaseEdge
+        id={props.id}
+        path={path}
+        markerEnd={props.markerEnd}
+        className={firing ? 'ovas-edge-firing' : undefined}
+        style={{
+          stroke: hasIssue
+            ? 'var(--destructive)'
+            : props.selected
+              ? 'var(--ring)'
+              : trail
+                ? 'var(--color-emerald-500)'
+                : 'var(--muted-foreground)',
+          strokeOpacity: props.selected || hasIssue || firing ? 1 : visited ? 0.8 : 0.5,
+          strokeWidth: firing ? 2.5 : props.selected || visited ? 2 : 1.25,
+        }}
+      />
+      {firing > 0 && <EdgePulse key={firing} path={path} />}
+      {c && (
+        <EdgeLabelRenderer>
+          <div
+            className={cn(
+              'nodrag nopan bg-background pointer-events-auto absolute flex max-w-52 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] shadow-xs',
+              props.selected && 'border-ring',
+              hasIssue && 'border-destructive text-destructive',
+            )}
+            style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+            onClick={() => !readOnly && useBuilder.getState().select({ edges: [props.id] })}
+          >
+            {props.data?.order ? (
+              <span className="text-muted-foreground tabular-nums">{props.data.order}</span>
+            ) : null}
+            {c.kind === 'llm' && (
+              <>
+                <Sparkles className="size-3 shrink-0 text-violet-500" />
+                <span className="truncate">{c.text}</span>
+              </>
+            )}
+            {c.kind === 'cel' && (
+              <span className="truncate font-mono text-sky-700 dark:text-sky-300">{c.expr || '…'}</span>
+            )}
+            {c.kind === 'else' && <span className="text-muted-foreground italic">else</span>}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  )
+})
+
+/** A dot that travels along a firing edge once; skipped with reduced motion (MVP FR-24). */
+function EdgePulse({ path }: { path: string }) {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    return null
+  return (
+    <circle
+      r={4}
+      fill="var(--color-emerald-500)"
+      style={{ filter: 'drop-shadow(0 0 4px var(--color-emerald-500))' }}
+    >
+      <animateMotion dur="0.9s" repeatCount="1" fill="freeze" path={path} />
+    </circle>
+  )
+}
+
+export const nodeTypes = Object.fromEntries(Object.keys(KINDS).map((k) => [k, FlowNodeView]))
+export const edgeTypes = { condition: ConditionEdge }

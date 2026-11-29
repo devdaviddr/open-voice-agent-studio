@@ -1,0 +1,75 @@
+{
+  "id": "calendar_find_free_times",
+  "title": "Find free times",
+  "service": "Google Calendar",
+  "summary": "See when the calendar is busy, to offer the caller free times.",
+  "docs_url": "https://developers.google.com/calendar/api/v3/reference/freebusy/query",
+  "secrets": [],
+  "scopes": [
+    "https://www.googleapis.com/auth/calendar.freebusy"
+  ],
+  "checklist": [
+    "Connect Google in Settings → Connections (your own OAuth app, with the Gmail API and Google Calendar API enabled in its Google Cloud project).",
+    "It checks the connected account's primary calendar; change \"primary\" in the body to a calendar ID to check another.",
+    "Try it with a time range in ISO 8601, e.g. 2026-12-01T09:00:00+11:00 to 2026-12-01T17:00:00+11:00.",
+    "If your Google OAuth app is in testing mode, Google ends the sign-in after 7 days: press Reconnect in Settings → Connections when the tool says Google needs reconnecting."
+  ],
+  "definition": {
+    "name": "calendar_find_free_times",
+    "description": "Get the busy periods in the calendar between two times. Times not listed as busy are free; use before offering times to the caller.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "time_min": {
+          "type": "string",
+          "description": "Start of the range, ISO 8601 with offset, e.g. 2026-12-01T09:00:00+11:00"
+        },
+        "time_max": {
+          "type": "string",
+          "description": "End of the range, ISO 8601 with offset"
+        },
+        "time_zone": {
+          "type": "string",
+          "description": "Time zone for the answer, e.g. Australia/Melbourne"
+        }
+      },
+      "required": [
+        "time_min",
+        "time_max",
+        "time_zone"
+      ]
+    },
+    "method": "POST",
+    "url": "https://www.googleapis.com/calendar/v3/freeBusy",
+    "headers": {},
+    "body": "{\"timeMin\": \"{{time_min}}\", \"timeMax\": \"{{time_max}}\", \"timeZone\": \"{{time_zone}}\", \"items\": [{\"id\": \"primary\"}]}",
+    "auth": {
+      "connection": "google"
+    },
+    "wait_message": "Let me check the calendar.",
+    "failure_message": "I can't reach the calendar right now. Can I take your number and call you back?",
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": {
+        "kind": "calendar#freeBusy",
+        "timeMin": "2026-12-01T09:00:00+11:00",
+        "timeMax": "2026-12-01T17:00:00+11:00",
+        "calendars": {
+          "primary": {
+            "busy": [
+              {
+                "start": "2026-12-01T10:00:00+11:00",
+                "end": "2026-12-01T11:30:00+11:00"
+              },
+              {
+                "start": "2026-12-01T14:00:00+11:00",
+                "end": "2026-12-01T15:00:00+11:00"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

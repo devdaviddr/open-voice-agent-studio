@@ -1,0 +1,45 @@
+{
+  "id": "obsidian_delete_note",
+  "title": "Delete a note",
+  "service": "Obsidian",
+  "summary": "Delete a note by its path, after the caller confirms.",
+  "docs_url": "https://coddingtonbear.github.io/obsidian-local-rest-api/",
+  "secrets": [],
+  "scopes": [],
+  "checklist": [
+    "Connect Obsidian in Settings → Connections: install and enable the community Local REST API plugin in an Obsidian app that stays running, then save its address and API key and press Test.",
+    "Keep Confirm first on: the agent names the note and waits for a yes before deleting.",
+    "Deleted notes go wherever Obsidian's Files and links setting sends them (system trash, .trash or permanently)."
+  ],
+  "definition": {
+    "name": "obsidian_delete_note",
+    "description": "Delete a note from the team's Obsidian vault by its path.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "note_path": {
+          "type": "string",
+          "description": "The note's path in the vault, with / between folders, e.g. 'Clients/Ana Lee.md'"
+        }
+      },
+      "required": [
+        "note_path"
+      ]
+    },
+    "method": "DELETE",
+    "url": "{{connection.base_url}}/vault/{{note_path}}",
+    "headers": {},
+    "auth": {
+      "connection": "obsidian"
+    },
+    "confirm": true,
+    "failure_message": "I couldn't delete that note just now.",
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": {
+        "ok": true
+      }
+    }
+  }
+}

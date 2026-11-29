@@ -1,0 +1,44 @@
+{
+  "id": "obsidian_read_note",
+  "title": "Read a note",
+  "service": "Obsidian",
+  "summary": "Read a note's Markdown by its path, e.g. an FAQ or a client's notes.",
+  "docs_url": "https://coddingtonbear.github.io/obsidian-local-rest-api/",
+  "secrets": [],
+  "scopes": [],
+  "checklist": [
+    "Connect Obsidian in Settings → Connections: install and enable the community Local REST API plugin in an Obsidian app that stays running, then save its address and API key and press Test.",
+    "Long notes are cut to the tool response limit; keep notes the agent reads short.",
+    "Try it with the path of a note in your vault."
+  ],
+  "definition": {
+    "name": "obsidian_read_note",
+    "description": "Read a note from the team's Obsidian vault by its path and get its Markdown.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "note_path": {
+          "type": "string",
+          "description": "The note's path in the vault, with / between folders, e.g. 'Clients/Ana Lee.md'"
+        }
+      },
+      "required": [
+        "note_path"
+      ]
+    },
+    "method": "GET",
+    "url": "{{connection.base_url}}/vault/{{note_path}}",
+    "headers": {
+      "Accept": "text/markdown"
+    },
+    "auth": {
+      "connection": "obsidian"
+    },
+    "failure_message": "I couldn't open that note just now.",
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": "# Opening hours\n\nWe are open Monday to Friday, 8 am to 6 pm.\n"
+    }
+  }
+}

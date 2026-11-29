@@ -1,0 +1,54 @@
+# End-to-end stack: `make e2e`. Adds the scripted stub LLM and starts only what the browser test
+# needs (no TTS or STT models to download). Host ports are configurable so it can run beside a
+# development stack: E2E_WEB_PORT (default 5173) and E2E_STUB_PORT (default 8200).
+#
+# The stub also plays fake Google and Notion (integrations AC-7): it mounts the fake OAuth + API
+# provider from services/api/tests/fake_provider.py. The API talks to it as http://stub-llm:8200;
+# only the sign-in page (authorize URL) is opened by the browser, so that one URL uses the stub's
+# host port. Connected tools keep their real https://*.googleapis.com / api.notion.com URLs, pass
+# the host lock on them, and are then routed to the stub by OVAS_*_API_BASE_URL.
+#
+# The same fake also answers like Obsidian's Local REST API plugin (integrations AC-13): the owner
+# saves http://stub-llm:8200 as the Obsidian address (plain http is allowed because stub-llm is in
+# OVAS_TOOL_ALLOWED_HOSTS) with the key fake-obsidian-api-key. No extra settings are needed.
+services:
+  stub-llm:
+    build: { context: ., dockerfile: services/runtime/Dockerfile }
+    command: ["uv", "run", "--no-sync", "uvicorn", "--app-dir", "services/runtime/tests", "stub_llm:app", "--host", "0.0.0.0", "--port", "8200"]
+    ports: ["127.0.0.1:${E2E_STUB_PORT:-8200}:8200"]
+    environment:
+      FAKE_PROVIDER_PATH: /app/fake/fake_provider.py
+    volumes:
+      - ./services/api/tests/fake_provider.py:/app/fake/fake_provider.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8200/health')"]
+      interval: 2s
+      retries: 30
+
+  api:
+    ports: !reset []
+    environment:
+      OVAS_DEFAULT_LLM_URL: http://stub-llm:8200/v1
+      OVAS_DEFAULT_LLM_MODEL: stub
+      OVAS_ALLOWED_ORIGINS: '["http://localhost:${E2E_WEB_PORT:-5173}"]'
+      OVAS_TOOL_ALLOWED_HOSTS: '["stub-llm"]'   # the stub doubles as the service tools call
+      OVAS_SECRET_KEY: e2e-secret-key
+      # Fake Google and Notion, served by the stub (see the note at the top).
+      OVAS_GOOGLE_AUTHORIZE_URL: http://localhost:${E2E_STUB_PORT:-8200}/o/oauth2/v2/auth
+      OVAS_GOOGLE_TOKEN_URL: http://stub-llm:8200/token
+      OVAS_GOOGLE_USERINFO_URL: http://stub-llm:8200/v1/userinfo
+      OVAS_GOOGLE_API_BASE_URL: http://stub-llm:8200
+      OVAS_NOTION_AUTHORIZE_URL: http://localhost:${E2E_STUB_PORT:-8200}/v1/oauth/authorize
+      OVAS_NOTION_TOKEN_URL: http://stub-llm:8200/v1/oauth/token
+      OVAS_NOTION_API_BASE_URL: http://stub-llm:8200
+    depends_on:
+      stub-llm: { condition: service_healthy }
+
+  runtime:
+    ports: !reset []
+    environment:
+      OVAS_DEFAULT_LLM_URL: http://stub-llm:8200/v1
+      OVAS_DEFAULT_LLM_MODEL: stub
+
+  web:
+    ports: !override ["${E2E_WEB_PORT:-5173}:5173"]

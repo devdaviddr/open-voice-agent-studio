@@ -1,0 +1,32 @@
+{
+  "about": "NFR-2 briefs for the builder assistant: each is a new-agent description. scripts/assistant_eval.py answers the interview with 'You decide', confirms the plan, and checks the build. Edits measure NFR-1 on the receptionist template.",
+  "briefs": [
+    "A receptionist for my physio clinic that books appointments and answers questions about prices.",
+    "Take pizza orders for delivery: size, toppings, address, and phone number.",
+    "An after-hours line for a plumbing company that takes the problem, address and urgency, and books emergency call-outs.",
+    "Answer questions about our gym's opening hours and classes, and book free trial sessions.",
+    "A dental clinic line that handles cancellations and reschedules.",
+    "Screen job applicants for a warehouse role: availability, forklift licence, and expected pay.",
+    "A hotel front desk that takes room bookings and answers questions about parking and breakfast.",
+    "Collect feedback after a customer's car service: rating, comments, and whether they want a call back.",
+    "A school office line that records student absences: student name, class, reason and parent contact.",
+    "Help customers track an online order by order number and arrange returns.",
+    "Book table reservations for a restaurant, including party size, time and dietary needs.",
+    "A vet clinic triage line: urgent cases get advice to come in now, others get an appointment.",
+    "Qualify real estate leads: buying or renting, budget, suburb, and best time to call.",
+    "An IT helpdesk that resets passwords and logs other problems as tickets.",
+    "Take messages for a law firm: caller name, matter, phone number and how urgent it is.",
+    "A council line for reporting potholes and graffiti with the location and a description.",
+    "Book a hair salon: service, stylist preference, date and time.",
+    "An insurance claims first-notice line: policy number, what happened, when, and whether anyone was hurt.",
+    "Remind patients about vaccination appointments and let them confirm or reschedule.",
+    "A bike shop line that books repairs and tells people when their bike will be ready."
+  ],
+  "edits": [
+    "Also ask the caller for their email address before booking.",
+    "Add a step for billing questions: if the caller asks about a bill, go there, then end the call.",
+    "Make the first message friendlier and mention the clinic opens at 8am.",
+    "Remove the emergency advice step and send emergencies to confirm booking instead.",
+    "Add a variable for the caller's date of birth and collect it with the other details."
+  ]
+}

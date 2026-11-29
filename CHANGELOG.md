@@ -1,0 +1,132 @@
+# Changelog
+
+All notable changes to this project. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [0.6.0] - 2026-11-29
+
+Integrations: Google (Gmail, Calendar), Notion and Obsidian connections (`spec/integrations`,
+ADR-0022).
+
+### Added
+- Settings → Connections: each workspace's own OAuth app per provider (client secret write-only
+  and encrypted) with the redirect URI to register; Connect, Reconnect and Disconnect; the
+  connected account, granted scopes and status.
+- OAuth authorization-code sign-in with PKCE for Google and a signed, single-use state bound to
+  the user and workspace; tokens stored encrypted, refreshed before a call, and shown as "needs
+  reconnecting" when the provider refuses them.
+- Tools can sign in with a connection (`auth: {connection}`, chosen in the tool editor): the API
+  adds the authorization (and `Notion-Version`) and only calls that provider's API hosts.
+- Gallery templates: Gmail send (confirm first) and search; Google Calendar find free times,
+  create an event (confirm first) and list upcoming events; Notion add a page to a database,
+  query a database and append text. Cards show the connection a template needs.
+- Builder assistant: `add_tool_from_template`, attaching tools and wiring Tool call nodes; it knows
+  which providers are connected, and proposals that need an unconnected one offer Connect.
+- End-to-end tests against a fake OAuth provider served by the stub LLM; no real Google or Notion
+  in CI.
+- Obsidian (integrations 1.1): Settings → Connections → Obsidian takes the address of an Obsidian
+  app running the community **Local REST API** plugin and the plugin's API key (write-only,
+  encrypted), with **Test** and Disconnect. https, or plain http only for a host listed in
+  `OVAS_TOOL_ALLOWED_HOSTS`. To set it up: in Obsidian install and enable *Local REST API*
+  (Settings → Community plugins), copy the API key from its settings page, make its server
+  reachable from the API (bind it to a reachable address or put it behind a TLS reverse proxy),
+  then save the address and key in the studio and press Test.
+- Tools using the Obsidian connection get `Authorization: Bearer <key>`, may only call the saved
+  address's scheme, host and port (`{{connection.base_url}}` in the URL), and may reach that one
+  host on a private network; other tools are unaffected. Note paths (`note_path`) stay
+  vault-relative, keep their slashes, get `.md` and may not contain `..`.
+- Obsidian gallery templates: append to today's daily note, create a note (never overwrites),
+  search notes, read a note, update a note (append, under a heading or replace; confirm first)
+  and delete a note (confirm first). Tools gain `body_format: "text"` (send Markdown as is),
+  `body_format: "obsidian_update"` and `create_only`.
+- The builder assistant knows whether Obsidian is connected; "append each call to my daily note"
+  proposes the daily-note template and offers Connect when Obsidian is not connected.
+
+## [0.5.0] - 2026-11-29
+
+The builder assistant (`spec/builder-assistant`, ADR-0021).
+
+### Added
+- Assistant panel in the builder: chat with streaming turns, quick replies, plans and
+  push-to-talk.
+- New agent → Describe it: the assistant interviews you (with "You decide"), shows a plan and
+  builds it after you confirm.
+- Changes as proposals: ghost nodes and edges on the canvas and a plain change list; Accept applies
+  them as one undoable edit, Reject discards them; proposals made before a hand edit are marked
+  out of date and can be redone.
+- Explain: a walkthrough of the flow whose step names select the nodes.
+- Graph operations in `ovas-core` with validation, self-repair (up to three attempts) and a layout
+  that never moves existing nodes.
+- An evaluation script and 20 briefs for measuring the assistant on a real model.
+
+## [0.4.0] - 2026-11-29
+
+Tools (`spec/tools`), the first part of milestone M3.
+
+### Added
+- Secrets: write-only, encrypted API keys used in tools as `{{secrets.NAME}}`.
+- Tool library and editor: parameters built in a form, request templates for URL, headers and a
+  JSON or form body, waiting and failure lines, timeouts, confirm first, mock responses.
+- Try it: run a tool for real with secrets masked in everything shown; keep a response as the
+  sample.
+- Integration gallery: Cal.com (find slots, book), HubSpot, Twilio SMS, Slack, Zendesk, Shopify,
+  Airtable and a blank webhook, each with a setup checklist.
+- Agents call attached tools in conversation (narrowable per step), with argument checks, a
+  30-call limit per session, and every call shown in the console and on the canvas.
+- Tool call node: call a tool at a fixed point in the flow, map the response into variables and
+  route on `tool.ok`.
+- Confirm first enforced by the engine; built-in tools `go_to_node` and `set_variable`.
+- Published versions and running sessions keep their own copy of tool definitions; the version
+  diff lists tool changes.
+- Tool usage over the last seven days on the Tools page.
+
+### Security
+- Tools can only reach public addresses (checked after DNS resolution, inside the connection),
+  unless allowed in `OVAS_TOOL_ALLOWED_HOSTS`; redirects are not followed; responses are capped at
+  1 MB.
+
+## [0.3.0] - 2026-11-28
+
+The MVP (`spec/mvp`).
+
+### Added
+- Accounts and workspaces: email and password sign-up, sign-in and sign-out; the first user owns
+  the workspace; open sign-up setting; rate-limited sign-in and origin checks.
+- Agent builder on a React Flow canvas: Start, Agent step, Extract, Router, End and Note nodes;
+  conditions as plain language, CEL expressions or `else`; typed variables; validation on the
+  canvas; autosave with conflict detection; undo, redo, copy and paste; a receptionist template.
+- Versions: publish immutable versions, a live pointer, restore and diff.
+- Workflow engine and runtime: streaming replies over a WebSocket, edge evaluation (expressions,
+  then one LLM judgement, then `else`), variable extraction with type checks, history budget with
+  summaries.
+- Test console: run the draft or any version, test caller IDs, live events, read-aloud with
+  Kokoro, push-to-talk with Whisper, and canvas animation of what the agent is doing.
+- Sessions: every console conversation stored with its transcript, events and version.
+- Knowledge base: upload Markdown, text and PDF; local chunking and embeddings
+  (bge-small-en-v1.5, pgvector); attach to agents, narrow per step, `search_knowledge` tool and
+  automatic top passages.
+- Long-term memory: facts extracted after each session per agent and caller, recalled in the next
+  session and by the `recall_memory` tool; list and delete in the studio.
+- Workspace LLM setting for any OpenAI-compatible endpoint, with the key stored encrypted.
+- Quality gates: CI with lint, types, codegen drift, tests, an 80% API coverage floor, image builds
+  and Playwright end-to-end tests against a scripted stub LLM.
+- Documentation: getting started, concepts, architecture, accepted ADRs 0001–0020.
+
+### Changed
+- The Rust audio service and the original skeleton were replaced by the monorepo layout
+  (ADR-0005, ADR-0008).
+
+## [0.2.0] - 2026-11-27
+
+Foundation (`spec/m0-foundation`): monorepo, Postgres with pgvector and migrations, the
+`AgentSpec` schema with generated TypeScript types, Kokoro text-to-speech, contributor setup.
+
+## [0.1.0] - 2026-11-27
+
+Initial skeleton: React frontend, Python agent service, Rust audio service, Docker Compose.
+
+[0.6.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.6.0
+[0.5.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.5.0
+[0.4.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.4.0
+[0.3.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.3.0

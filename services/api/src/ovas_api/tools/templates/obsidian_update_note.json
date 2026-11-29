@@ -1,0 +1,67 @@
+{
+  "id": "obsidian_update_note",
+  "title": "Update a note",
+  "service": "Obsidian",
+  "summary": "Add to the end of a note or under a heading, or replace the whole note.",
+  "docs_url": "https://coddingtonbear.github.io/obsidian-local-rest-api/",
+  "secrets": [],
+  "scopes": [],
+  "checklist": [
+    "Connect Obsidian in Settings → Connections: install and enable the community Local REST API plugin in an Obsidian app that stays running, then save its address and API key and press Test.",
+    "Keep Confirm first on: the agent reads the change back before it edits the note.",
+    "mode 'under_heading' needs the exact heading text; 'replace' overwrites the whole note.",
+    "Try it on a test note first."
+  ],
+  "definition": {
+    "name": "obsidian_update_note",
+    "description": "Change an existing note in the team's Obsidian vault: append text to the end, append it under a heading, or replace the whole note.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "note_path": {
+          "type": "string",
+          "description": "The note's path in the vault, with / between folders, e.g. 'Clients/Ana Lee.md'"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "append",
+            "under_heading",
+            "replace"
+          ],
+          "description": "append: add to the end; under_heading: add at the end of the heading's section; replace: replace the whole note"
+        },
+        "content": {
+          "type": "string",
+          "description": "The Markdown to write"
+        },
+        "heading": {
+          "type": "string",
+          "description": "For under_heading: the heading's text, e.g. 'Calls'"
+        }
+      },
+      "required": [
+        "note_path",
+        "mode",
+        "content"
+      ]
+    },
+    "method": "PATCH",
+    "url": "{{connection.base_url}}/vault/{{note_path}}",
+    "headers": {},
+    "body": "{\"mode\": \"{{mode}}\", \"heading\": \"{{heading}}\", \"content\": \"{{content}}\"}",
+    "body_format": "obsidian_update",
+    "auth": {
+      "connection": "obsidian"
+    },
+    "confirm": true,
+    "failure_message": "I couldn't update that note just now.",
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": {
+        "ok": true
+      }
+    }
+  }
+}

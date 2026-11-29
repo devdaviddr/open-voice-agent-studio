@@ -1,0 +1,54 @@
+{
+  "id": "obsidian_create_note",
+  "title": "Create a note",
+  "service": "Obsidian",
+  "summary": "Write a new Markdown note at a path; never overwrites an existing note.",
+  "docs_url": "https://coddingtonbear.github.io/obsidian-local-rest-api/",
+  "secrets": [],
+  "scopes": [],
+  "checklist": [
+    "Connect Obsidian in Settings → Connections: install and enable the community Local REST API plugin in an Obsidian app that stays running, then save its address and API key and press Test.",
+    "Folders in the path are created as needed. If a note already exists at the path, the tool refuses and changes nothing.",
+    "Try it with a test path such as 'Inbox/Test note.md', then delete the note."
+  ],
+  "definition": {
+    "name": "obsidian_create_note",
+    "description": "Create a new note in the team's Obsidian vault. Fails if a note already exists at that path.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "note_path": {
+          "type": "string",
+          "description": "The note's path in the vault, with / between folders, e.g. 'Clients/Ana Lee.md'"
+        },
+        "content": {
+          "type": "string",
+          "description": "The note's Markdown"
+        }
+      },
+      "required": [
+        "note_path",
+        "content"
+      ]
+    },
+    "method": "PUT",
+    "url": "{{connection.base_url}}/vault/{{note_path}}",
+    "headers": {
+      "Content-Type": "text/markdown"
+    },
+    "body": "{{content}}",
+    "body_format": "text",
+    "create_only": true,
+    "auth": {
+      "connection": "obsidian"
+    },
+    "failure_message": "I couldn't create that note just now.",
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": {
+        "ok": true
+      }
+    }
+  }
+}

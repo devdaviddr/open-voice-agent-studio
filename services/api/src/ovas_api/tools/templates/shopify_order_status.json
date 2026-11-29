@@ -1,0 +1,31 @@
+{
+  "id": "shopify_order_status",
+  "title": "Check an order",
+  "service": "Shopify",
+  "summary": "Tell callers where their order is, from its order number.",
+  "docs_url": "https://shopify.dev/docs/api/admin-rest",
+  "secrets": [
+    {"name": "SHOPIFY_STORE", "how": "Your store's handle: the part before .myshopify.com"},
+    {"name": "SHOPIFY_ACCESS_TOKEN", "how": "Shopify admin → Settings → Apps → Develop apps → create an app with read_orders → Admin API access token"}
+  ],
+  "checklist": [
+    "Create a custom app with the read_orders scope and install it.",
+    "Add SHOPIFY_STORE and SHOPIFY_ACCESS_TOKEN in Settings.",
+    "If Shopify has retired the API version in the URL (2026-04), change it to a current one."
+  ],
+  "definition": {
+    "name": "shopify_order_status",
+    "description": "Look up an order by its number (like 1001) to tell the caller its status and tracking.",
+    "parameters": {
+      "type": "object",
+      "properties": {"order_number": {"type": "string", "description": "The order number, digits only"}},
+      "required": ["order_number"]
+    },
+    "method": "GET",
+    "url": "https://{{secrets.SHOPIFY_STORE}}.myshopify.com/admin/api/2026-04/orders.json?name=%23{{order_number}}&status=any&fields=name,financial_status,fulfillment_status,fulfillments",
+    "headers": {"X-Shopify-Access-Token": "{{secrets.SHOPIFY_ACCESS_TOKEN}}"},
+    "wait_message": "Let me find that order.",
+    "failure_message": "I can't check orders right now. Can I take your email and follow up?",
+    "mock": {"enabled": false, "status": 200, "body": {"orders": [{"name": "#1001", "financial_status": "paid", "fulfillment_status": "fulfilled", "fulfillments": [{"tracking_number": "MOCK123", "tracking_company": "Australia Post"}]}]}}
+  }
+}

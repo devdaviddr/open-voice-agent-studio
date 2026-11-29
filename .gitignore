@@ -8,12 +8,14 @@ dist/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
-
-# Rust
-target/
+.coverage
+htmlcov/
 
 # Env and OS
 .env
 .env.*
 !.env.example
 .DS_Store
+
+# Kokoro model files (fetched by providers/tts-kokoro/scripts/fetch-models.sh)
+providers/tts-kokoro/models/

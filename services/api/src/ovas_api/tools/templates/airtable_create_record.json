@@ -1,0 +1,35 @@
+{
+  "id": "airtable_create_record",
+  "title": "Add a record",
+  "service": "Airtable",
+  "summary": "Save a message, lead or request as a row in a table.",
+  "docs_url": "https://airtable.com/developers/web/api/create-records",
+  "secrets": [
+    {"name": "AIRTABLE_TOKEN", "how": "airtable.com/create/tokens → a token with data.records:write on the base"},
+    {"name": "AIRTABLE_BASE_ID", "how": "The base ID from its API page or URL, starting with app"}
+  ],
+  "checklist": [
+    "Create a personal access token with data.records:write for the base.",
+    "Add AIRTABLE_TOKEN and AIRTABLE_BASE_ID in Settings.",
+    "Change the table name and the field names in the body to match your table's columns."
+  ],
+  "definition": {
+    "name": "airtable_create_record",
+    "description": "Save the caller's message or request so the team can follow up.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "description": "Caller's name"},
+        "phone": {"type": "string", "description": "Caller's phone number"},
+        "notes": {"type": "string", "description": "What they need, in a sentence or two"}
+      },
+      "required": ["name", "notes"]
+    },
+    "method": "POST",
+    "url": "https://api.airtable.com/v0/{{secrets.AIRTABLE_BASE_ID}}/Messages",
+    "headers": {"Authorization": "Bearer {{secrets.AIRTABLE_TOKEN}}"},
+    "body": "{\"records\": [{\"fields\": {\"Name\": \"{{name}}\", \"Phone\": \"{{phone}}\", \"Notes\": \"{{notes}}\"}}], \"typecast\": true}",
+    "failure_message": "I couldn't save that just now, but I'll pass it on.",
+    "mock": {"enabled": false, "status": 200, "body": {"records": [{"id": "recMock", "fields": {"Name": "Ana", "Notes": "Call back"}}]}}
+  }
+}

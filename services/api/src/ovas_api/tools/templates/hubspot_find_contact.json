@@ -1,0 +1,28 @@
+{
+  "id": "hubspot_find_contact",
+  "title": "Find a contact",
+  "service": "HubSpot",
+  "summary": "Look up a caller in your CRM by email address.",
+  "docs_url": "https://developers.hubspot.com/docs/api/crm/search",
+  "secrets": [{"name": "HUBSPOT_TOKEN", "how": "HubSpot → Settings → Integrations → Private apps → Create, with the crm.objects.contacts.read scope; copy the access token"}],
+  "checklist": [
+    "Create a private app with the crm.objects.contacts.read scope.",
+    "Add its access token as the secret HUBSPOT_TOKEN in Settings.",
+    "Try it with an email address you know is in HubSpot."
+  ],
+  "definition": {
+    "name": "hubspot_find_contact",
+    "description": "Find the caller's record in the CRM by email, to greet them by name or see their details.",
+    "parameters": {
+      "type": "object",
+      "properties": {"email": {"type": "string", "description": "Caller's email address"}},
+      "required": ["email"]
+    },
+    "method": "POST",
+    "url": "https://api.hubapi.com/crm/v3/objects/contacts/search",
+    "headers": {"Authorization": "Bearer {{secrets.HUBSPOT_TOKEN}}"},
+    "body": "{\"filterGroups\": [{\"filters\": [{\"propertyName\": \"email\", \"operator\": \"EQ\", \"value\": \"{{email}}\"}]}], \"properties\": [\"firstname\", \"lastname\", \"email\", \"phone\"], \"limit\": 1}",
+    "failure_message": "I can't look up your details right now, but I can still help.",
+    "mock": {"enabled": false, "status": 200, "body": {"total": 1, "results": [{"id": "101", "properties": {"firstname": "Ana", "lastname": "Lee", "email": "ana@example.com", "phone": "+61400000000"}}]}}
+  }
+}

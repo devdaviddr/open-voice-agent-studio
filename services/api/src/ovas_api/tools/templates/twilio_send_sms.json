@@ -1,0 +1,36 @@
+{
+  "id": "twilio_send_sms",
+  "title": "Send an SMS",
+  "service": "Twilio",
+  "summary": "Text the caller a confirmation or a link.",
+  "docs_url": "https://www.twilio.com/docs/messaging/api/message-resource#create-a-message-resource",
+  "secrets": [
+    {"name": "TWILIO_ACCOUNT_SID", "how": "Twilio Console → Account info → Account SID"},
+    {"name": "TWILIO_BASIC_AUTH", "how": "Base64 of \"ACCOUNT_SID:AUTH_TOKEN\", e.g. printf 'AC…:token' | base64"},
+    {"name": "TWILIO_FROM_NUMBER", "how": "A Twilio phone number in E.164 form, e.g. +61400000000"}
+  ],
+  "checklist": [
+    "Add the three secrets in Settings (TWILIO_BASIC_AUTH is base64 of SID:auth token).",
+    "Use E.164 numbers, e.g. +61400000000.",
+    "Turn the mock on while testing, so test calls don't send real texts."
+  ],
+  "definition": {
+    "name": "twilio_send_sms",
+    "description": "Send the caller a text message, e.g. a booking confirmation. Only after they agree to receive one.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "to": {"type": "string", "description": "Caller's mobile number in E.164 form"},
+        "message": {"type": "string", "description": "The text to send, under 300 characters"}
+      },
+      "required": ["to", "message"]
+    },
+    "method": "POST",
+    "url": "https://api.twilio.com/2010-04-01/Accounts/{{secrets.TWILIO_ACCOUNT_SID}}/Messages.json",
+    "headers": {"Authorization": "Basic {{secrets.TWILIO_BASIC_AUTH}}", "Content-Type": "application/x-www-form-urlencoded"},
+    "body": "To={{to}}&From={{secrets.TWILIO_FROM_NUMBER}}&Body={{message}}",
+    "failure_message": "I couldn't send the text, but your details are saved.",
+    "confirm": true,
+    "mock": {"enabled": false, "status": 201, "body": {"sid": "SMmock", "status": "queued", "to": "+61400000000"}}
+  }
+}

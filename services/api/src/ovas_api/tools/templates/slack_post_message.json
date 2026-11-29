@@ -1,0 +1,28 @@
+{
+  "id": "slack_post_message",
+  "title": "Post to a channel",
+  "service": "Slack",
+  "summary": "Tell your team about a call: a message, a booking, an urgent request.",
+  "docs_url": "https://api.slack.com/messaging/webhooks",
+  "secrets": [{"name": "SLACK_WEBHOOK_PATH", "how": "Create an incoming webhook for the channel; copy the part after https://hooks.slack.com/services/"}],
+  "checklist": [
+    "Create a Slack app with an incoming webhook for the channel.",
+    "Add the path after https://hooks.slack.com/services/ as the secret SLACK_WEBHOOK_PATH.",
+    "Try it: the message appears in the channel."
+  ],
+  "definition": {
+    "name": "slack_post_message",
+    "description": "Post a short message to the team's Slack channel, e.g. a message for a staff member.",
+    "parameters": {
+      "type": "object",
+      "properties": {"message": {"type": "string", "description": "What to tell the team"}},
+      "required": ["message"]
+    },
+    "method": "POST",
+    "url": "https://hooks.slack.com/services/{{secrets.SLACK_WEBHOOK_PATH}}",
+    "headers": {},
+    "body": "{\"text\": \"{{message}}\"}",
+    "failure_message": "I couldn't pass that on just now. I'll make a note of it.",
+    "mock": {"enabled": false, "status": 200, "body": "ok"}
+  }
+}

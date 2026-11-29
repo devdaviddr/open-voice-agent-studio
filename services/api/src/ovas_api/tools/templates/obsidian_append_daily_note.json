@@ -1,0 +1,48 @@
+{
+  "id": "obsidian_append_daily_note",
+  "title": "Append to today's daily note",
+  "service": "Obsidian",
+  "summary": "Add a line to today's daily note, such as a summary of each call.",
+  "docs_url": "https://coddingtonbear.github.io/obsidian-local-rest-api/",
+  "secrets": [],
+  "scopes": [],
+  "checklist": [
+    "Connect Obsidian in Settings → Connections: install and enable the community Local REST API plugin in an Obsidian app that stays running, then save its address and API key and press Test.",
+    "Turn on the Daily notes core plugin in Obsidian (Settings → Core plugins); the note is created from its template if today's does not exist yet.",
+    "Try it: the text appears at the end of today's daily note."
+  ],
+  "definition": {
+    "name": "obsidian_append_daily_note",
+    "description": "Add text to the end of today's daily note in the team's Obsidian vault, e.g. a one-line summary of this call.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The Markdown to add, a line or a short paragraph"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "method": "POST",
+    "url": "{{connection.base_url}}/periodic/daily/",
+    "headers": {
+      "Content-Type": "text/markdown"
+    },
+    "body": "\n{{text}}\n",
+    "body_format": "text",
+    "auth": {
+      "connection": "obsidian"
+    },
+    "failure_message": "I couldn't add that to the notes just now, but I'll pass it on.",
+    "mock": {
+      "enabled": false,
+      "status": 200,
+      "body": {
+        "ok": true
+      }
+    }
+  }
+}
