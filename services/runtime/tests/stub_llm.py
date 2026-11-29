@@ -162,6 +162,10 @@ def assistant_reply(messages: list[dict[str, Any]]) -> dict[str, Any]:
                 {"op": "connect", "edge": {"source": "ast-book", "target": end["id"]}},
             ],
         }
+    if re.search(r"\bexplain\b", said, re.I):
+        steps = [n for n in draft["nodes"] if n["type"] != "note"]
+        walk = ", then ".join(f"[[{n['id']}]]" for n in steps)
+        return {"message": f"This agent goes {walk}."}
     extract = _first(draft, "extract")
     if re.search(r"\bemail\b", said, re.I) and extract:
         outputs = [*extract["data"].get("outputs", []), "caller.email"]

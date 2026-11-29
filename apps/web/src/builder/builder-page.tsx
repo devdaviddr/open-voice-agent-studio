@@ -44,6 +44,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { flowToSpec, type FlowEdge, type FlowNode, type NodeKind } from './convert'
 import { edgeTypes, KINDS, nodeTypes } from './flow-components'
 import { Inspector } from './inspector'
+import { assistantIntent } from '@/api/assistant'
 import { AssistantPanel } from './assistant-panel'
 import { TestConsole } from './console'
 import { withGhosts } from './proposal-ghosts'
@@ -66,7 +67,10 @@ function Builder({ agentId }: { agentId: string }) {
   const { data: agent } = useSuspenseQuery(agentQuery(agentId))
   const { data: draft } = useSuspenseQuery(draftQuery(agentId))
   const loadedFor = useBuilder((s) => s.agentId)
-  const [panel, setPanel] = useState<'inspector' | 'test' | 'assistant'>('inspector')
+  // Opened from "New agent → Describe it": start in the assistant (builder-assistant FR-1).
+  const [panel, setPanel] = useState<'inspector' | 'test' | 'assistant'>(() =>
+    assistantIntent.peek(agentId) ? 'assistant' : 'inspector',
+  )
   const testing = panel === 'test'
 
   useEffect(() => {

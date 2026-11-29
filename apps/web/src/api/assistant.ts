@@ -48,3 +48,22 @@ export const rejectProposal = (agentId: string, proposalId: string) =>
 
 export const clearThread = (agentId: string) =>
   unwrap(api.DELETE('/v1/agents/{agent_id}/assistant', { params: { path: { agent_id: agentId } } }))
+
+/**
+ * A description typed in "New agent → Describe it", waiting for the builder to open the assistant
+ * and send it (in memory only; a reload simply opens the builder as usual).
+ */
+export const assistantIntent = (() => {
+  let pending: { agentId: string; text: string } | null = null
+  return {
+    set: (agentId: string, text: string) => {
+      pending = { agentId, text }
+    },
+    peek: (agentId: string) => (pending?.agentId === agentId ? pending.text : null),
+    take: (agentId: string) => {
+      const text = pending?.agentId === agentId ? pending.text : null
+      if (text !== null) pending = null
+      return text
+    },
+  }
+})()
