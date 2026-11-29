@@ -62,6 +62,18 @@ The workflow:
 - Variables are typed (string, number, boolean, date, email, enum, object) with dotted names such
   as caller.email, used in prompts as {{caller.email}}.
 
+Node "data" fields, by type (use only these):
+- start: first_message
+- agent_step: label, prompt (a step does not collect variables; add an extract node for that)
+- extract: label, instructions, outputs (a list of declared variable names)
+- router: label
+- tool_call: label, tool {"kind":"workspace","tool_id":"…"}, args {param: expression},
+  result_map {variable: "$.json.path"}
+- end: label, message, outcome
+- note: text
+A variable is {"name":"pizza.size","type":"enum","enum":["small","medium","large"],
+"description":"…"}; "enum" (the list of allowed values) is required for type enum.
+
 Operations (a JSON list in "ops"):
 - {"op":"add_node","node":{"id":"ast-billing","type":"agent_step","position":{"x":0,"y":0},
    "data":{"label":"Billing","prompt":"Help with bills."}}}  (new ids start with ast-; the
@@ -93,8 +105,16 @@ Rules:
 INTERVIEW = """This agent is new. Before building, interview the user: ask ONE question per reply
 (at most eight in total) about its purpose, who calls, what to collect, where the conversation
 branches, how calls end, tone, and documents or tools. Always include "You decide" in
-quick_replies. When you know enough, reply with a "plan" (steps, variables, uses) and ask the user
-to confirm it. Do not send "ops" until the user has confirmed a plan."""
+quick_replies. Never ask a question you have already asked; each reply moves to a new topic.
+When you know enough, reply with a "plan" (steps, variables, uses) and ask the user to confirm it.
+Do not send "ops" until the user has confirmed a plan."""
+
+MAX_QUESTIONS = 8
+YOU_DECIDE = (
+    "You decide. Choose a sensible answer to your last question yourself, say in one short "
+    "sentence what you chose, then ask about a different topic, or give the plan if you know "
+    "enough."
+)
 
 BUILD = """The user has confirmed the plan. Build it now with "ops", starting from the current
 draft (reuse its start, end and step nodes where they fit)."""
@@ -140,6 +160,14 @@ def system_prompt(ctx: dict[str, Any]) -> str:
     parts = [RULES]
     if ctx["state"] == "interviewing":
         parts.append(INTERVIEW)
+        asked = _asked(ctx)
+        if asked >= MAX_QUESTIONS:
+            parts.append(
+                f'You have asked {asked} questions, the limit. Reply now with the "plan" and ask '
+                "the user to confirm it; ask nothing else."
+            )
+        else:
+            parts.append(f"You have asked {asked} of at most {MAX_QUESTIONS} questions so far.")
     elif ctx["state"] == "planned":
         parts.append(BUILD)
     parts.append(
@@ -171,21 +199,39 @@ def _history(ctx: dict[str, Any], limit: int = 20) -> list[dict[str, str]]:
     return out
 
 
+def _asked(ctx: dict[str, Any]) -> int:
+    return sum(1 for m in ctx["messages"] if m.get("role") == "assistant")
+
+
+def _normalise(raw_ops: list[Any]) -> list[Any]:
+    """Fix the commonest harmless slips before validation: "values" for an enum's "enum"."""
+    for op in raw_ops:
+        var = op.get("variable") if isinstance(op, dict) else None
+        if isinstance(var, dict) and "values" in var and "enum" not in var:
+            var["enum"] = var.pop("values")
+    return raw_ops
+
+
 def _key(issue: Issue) -> tuple[str, str | None, str | None]:
     return issue.code, issue.node_id, issue.edge_id
 
 
 async def run_turn(llm: JsonLlm, ctx: dict[str, Any], user_text: str) -> TurnResult:
+    said = user_text
+    if ctx["state"] == "interviewing" and user_text.strip().rstrip(".!").lower() == "you decide":
+        said = YOU_DECIDE  # a bare "You decide" reads as no answer to small models
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt(ctx)},
         *_history(ctx),
-        {"role": "user", "content": user_text},
+        {"role": "user", "content": said},
     ]
     base = AgentSpec.model_validate(ctx["draft"])
     known_k, known_t = ctx["knowledge_ids"], ctx["tool_ids"]
     before = {_key(i) for i in validate(base, known_k, known_t)}
 
-    reply = await llm.json(messages, model=None, schema=TURN_SCHEMA)
+    at_limit = ctx["state"] == "interviewing" and _asked(ctx) >= MAX_QUESTIONS
+    schema = {**TURN_SCHEMA, "required": ["message", "plan"]} if at_limit else TURN_SCHEMA
+    reply = await llm.json(messages, model=None, schema=schema)
     result = TurnResult(
         message=str(reply.get("message") or ""),
         quick_replies=[str(q) for q in (reply.get("quick_replies") or [])][:4],
@@ -206,7 +252,7 @@ async def run_turn(llm: JsonLlm, ctx: dict[str, Any], user_text: str) -> TurnRes
     for attempt in range(MAX_REPAIRS + 1):
         problems: list[str] = []
         try:
-            ops = OPS.validate_python(raw_ops)
+            ops = OPS.validate_python(_normalise(raw_ops))
         except ValidationError as e:
             ops = []
             problems = [

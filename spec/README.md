@@ -15,7 +15,7 @@ The highest version is current; older ones are frozen history.
 | `mvp/` | The first usable release (0.3.0): implemented |
 | `m0-foundation/` | Repo foundations (layout, checks, Claude setup) |
 | `tools/` | Webhook tools, secrets, gallery, Tool call node (first slice of M3): implemented, 0.4.0 |
-| `builder-assistant/` | Build and edit agents by chatting (FR-36) |
+| `builder-assistant/` | Build and edit agents by chatting (FR-36): implemented, 0.5.0 |
 | `integrations/` | Google (Gmail, Calendar) and Notion connections (FR-37) |
 
 ## Workflow

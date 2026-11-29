@@ -49,6 +49,16 @@ snapshot), and the runtime calls `/internal/sessions/{id}/tools/{tool}/call` aga
 The engine owns the conversational rules: argument checks, waiting and failure lines, confirm
 first and the Tool call node.
 
+## Builder assistant
+
+The assistant's conversation runs in the runtime (`/v1/assistant/{thread}/stream`); threads and
+proposals are stored by the API (ADR-0021). Each turn asks the workspace LLM for structured output
+(a message, quick replies, an optional plan and graph operations). `ovas_core.assistant` applies
+the operations to a copy of the draft and lays out new nodes without moving others; validation
+problems the change introduced go back to the model for up to three repairs. The studio draws the
+result as ghosts; accepting checks the draft's revision on the server, creates any drafted tools,
+and the studio applies the returned spec as one undoable edit.
+
 ## Background jobs
 
 The API runs an in-process worker over a `jobs` table: knowledge indexing and memory extraction.

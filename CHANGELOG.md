@@ -4,6 +4,23 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-11-29
+
+The builder assistant (`spec/builder-assistant`, ADR-0021).
+
+### Added
+- Assistant panel in the builder: chat with streaming turns, quick replies, plans and
+  push-to-talk.
+- New agent → Describe it: the assistant interviews you (with "You decide"), shows a plan and
+  builds it after you confirm.
+- Changes as proposals: ghost nodes and edges on the canvas and a plain change list; Accept applies
+  them as one undoable edit, Reject discards them; proposals made before a hand edit are marked
+  out of date and can be redone.
+- Explain: a walkthrough of the flow whose step names select the nodes.
+- Graph operations in `ovas-core` with validation, self-repair (up to three attempts) and a layout
+  that never moves existing nodes.
+- An evaluation script and 20 briefs for measuring the assistant on a real model.
+
 ## [0.4.0] - 2026-11-29
 
 Tools (`spec/tools`), the first part of milestone M3.
@@ -70,5 +87,6 @@ Foundation (`spec/m0-foundation`): monorepo, Postgres with pgvector and migratio
 
 Initial skeleton: React frontend, Python agent service, Rust audio service, Docker Compose.
 
+[0.5.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.5.0
 [0.4.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.4.0
 [0.3.0]: https://github.com/devdaviddr/open-voice-agent-studio/releases/tag/v0.3.0

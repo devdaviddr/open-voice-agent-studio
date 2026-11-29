@@ -1,0 +1,285 @@
+{
+  "model": "qwen3.8-flash-next-iq3_s",
+  "nfr2_valid_without_user": "20/20",
+  "valid_first_try": 16,
+  "valid_after_repair": 4,
+  "nfr1_build_seconds_median": 16.6,
+  "nfr1_build_seconds_max": 49.2,
+  "nfr1_edit_seconds_median": 5.2,
+  "edits_valid": 5,
+  "builds": [
+    {
+      "brief": "A receptionist for my physio clinic that books appointments and answers questions about prices.",
+      "result": "valid_first_try",
+      "questions": 5,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 3,
+      "build_seconds": 15.7,
+      "total_seconds": 50.1
+    },
+    {
+      "brief": "Take pizza orders for delivery: size, toppings, address, and phone number.",
+      "result": "valid_first_try",
+      "questions": 2,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 1,
+      "build_seconds": 8.3,
+      "total_seconds": 24.4
+    },
+    {
+      "brief": "An after-hours line for a plumbing company that takes the problem, address and urgency, and books emergency call-outs.",
+      "result": "valid_first_try",
+      "questions": 1,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 1,
+      "build_seconds": 16.2,
+      "total_seconds": 28.1
+    },
+    {
+      "brief": "Answer questions about our gym's opening hours and classes, and book free trial sessions.",
+      "result": "valid_first_try",
+      "questions": 6,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 2,
+      "build_seconds": 12.3,
+      "total_seconds": 57.4
+    },
+    {
+      "brief": "A dental clinic line that handles cancellations and reschedules.",
+      "result": "valid_first_try",
+      "questions": 2,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 2,
+      "build_seconds": 15.4,
+      "total_seconds": 32.9
+    },
+    {
+      "brief": "Screen job applicants for a warehouse role: availability, forklift licence, and expected pay.",
+      "result": "valid_first_try",
+      "questions": 4,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 2,
+      "build_seconds": 17.4,
+      "total_seconds": 49.6
+    },
+    {
+      "brief": "A hotel front desk that takes room bookings and answers questions about parking and breakfast.",
+      "result": "valid_after_repair",
+      "questions": 5,
+      "attempts": 2,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 2,
+      "build_seconds": 28.9,
+      "total_seconds": 72.0
+    },
+    {
+      "brief": "Collect feedback after a customer's car service: rating, comments, and whether they want a call back.",
+      "result": "valid_first_try",
+      "questions": 4,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 1,
+      "build_seconds": 10.6,
+      "total_seconds": 44.7
+    },
+    {
+      "brief": "A school office line that records student absences: student name, class, reason and parent contact.",
+      "result": "valid_first_try",
+      "questions": 4,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 1,
+      "build_seconds": 14.7,
+      "total_seconds": 45.3
+    },
+    {
+      "brief": "Help customers track an online order by order number and arrange returns.",
+      "result": "valid_after_repair",
+      "questions": 3,
+      "attempts": 2,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 3,
+      "build_seconds": 27.9,
+      "total_seconds": 52.3
+    },
+    {
+      "brief": "Book table reservations for a restaurant, including party size, time and dietary needs.",
+      "result": "valid_after_repair",
+      "questions": 5,
+      "attempts": 4,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 3,
+      "build_seconds": 49.2,
+      "total_seconds": 92.7
+    },
+    {
+      "brief": "A vet clinic triage line: urgent cases get advice to come in now, others get an appointment.",
+      "result": "valid_first_try",
+      "questions": 4,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 3,
+      "build_seconds": 20.2,
+      "total_seconds": 52.7
+    },
+    {
+      "brief": "Qualify real estate leads: buying or renting, budget, suburb, and best time to call.",
+      "result": "valid_first_try",
+      "questions": 3,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 1,
+      "build_seconds": 14.4,
+      "total_seconds": 39.7
+    },
+    {
+      "brief": "An IT helpdesk that resets passwords and logs other problems as tickets.",
+      "result": "valid_first_try",
+      "questions": 6,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 2,
+      "build_seconds": 17.0,
+      "total_seconds": 62.7
+    },
+    {
+      "brief": "Take messages for a law firm: caller name, matter, phone number and how urgent it is.",
+      "result": "valid_first_try",
+      "questions": 4,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 2,
+      "build_seconds": 13.0,
+      "total_seconds": 43.9
+    },
+    {
+      "brief": "A council line for reporting potholes and graffiti with the location and a description.",
+      "result": "valid_after_repair",
+      "questions": 5,
+      "attempts": 2,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 1,
+      "build_seconds": 23.4,
+      "total_seconds": 57.5
+    },
+    {
+      "brief": "Book a hair salon: service, stylist preference, date and time.",
+      "result": "valid_first_try",
+      "questions": 8,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 1,
+      "build_seconds": 15.2,
+      "total_seconds": 82.8
+    },
+    {
+      "brief": "An insurance claims first-notice line: policy number, what happened, when, and whether anyone was hurt.",
+      "result": "valid_first_try",
+      "questions": 5,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 2,
+      "build_seconds": 18.8,
+      "total_seconds": 60.7
+    },
+    {
+      "brief": "Remind patients about vaccination appointments and let them confirm or reschedule.",
+      "result": "valid_first_try",
+      "questions": 5,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 5,
+      "build_seconds": 26.9,
+      "total_seconds": 68.9
+    },
+    {
+      "brief": "A bike shop line that books repairs and tells people when their bike will be ready.",
+      "result": "valid_first_try",
+      "questions": 6,
+      "attempts": 1,
+      "issues": [],
+      "op_errors": 0,
+      "agent_steps": 3,
+      "build_seconds": 20.9,
+      "total_seconds": 71.3
+    }
+  ],
+  "edits": [
+    {
+      "edit": "Also ask the caller for their email address before booking.",
+      "result": "valid_first_try",
+      "attempts": 1,
+      "seconds": 5.2,
+      "summary": [
+        "Added variable caller.email",
+        "Changed Extract 'Collect details' (outputs)"
+      ]
+    },
+    {
+      "edit": "Add a step for billing questions: if the caller asks about a bill, go there, then end the call.",
+      "result": "valid_first_try",
+      "attempts": 1,
+      "seconds": 6.1,
+      "summary": [
+        "Added Agent step 'Billing'",
+        "Added End 'Billing End'",
+        "Connected 'Triage' to 'Billing'",
+        "Connected 'Billing' to 'Billing End'"
+      ]
+    },
+    {
+      "edit": "Make the first message friendlier and mention the clinic opens at 8am.",
+      "result": "valid_first_try",
+      "attempts": 1,
+      "seconds": 2.0,
+      "summary": [
+        "Changed settings (first_message)"
+      ]
+    },
+    {
+      "edit": "Remove the emergency advice step and send emergencies to confirm booking instead.",
+      "result": "valid_after_repair",
+      "attempts": 3,
+      "seconds": 5.9,
+      "summary": [
+        "Removed Agent step 'Emergency advice'",
+        "Changed the edge from 'Emergency?'"
+      ]
+    },
+    {
+      "edit": "Add a variable for the caller's date of birth and collect it with the other details.",
+      "result": "valid_first_try",
+      "attempts": 1,
+      "seconds": 2.8,
+      "summary": [
+        "Added variable caller.date_of_birth",
+        "Changed Extract 'Collect details' (outputs)"
+      ]
+    }
+  ]
+}

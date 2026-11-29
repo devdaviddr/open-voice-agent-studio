@@ -243,3 +243,60 @@ def test_stream_rejects_session_tokens():
 def test_steps_are_written_as_links_and_explain_proposes_nothing():  # builder-assistant AC-8
     text = system_prompt(ctx())
     assert "[[triage]]" in text and "propose no changes" in text
+
+
+async def test_you_decide_is_spelled_out_and_the_interview_is_bounded():  # builder-assistant FR-2
+    from ovas_runtime.assistant import MAX_QUESTIONS
+
+    llm = Scripted({"message": "Who calls?", "quick_replies": ["You decide"]})
+    asked = [{"role": "assistant", "text": f"Question {i}"} for i in range(3)]
+    await run_turn(llm, ctx(blank_spec(), state="interviewing", messages=asked), "You decide")
+    system, said = llm.requests[0][0]["content"], llm.requests[0][-1]["content"]
+    assert "Choose a sensible answer" in said
+    assert (
+        "asked 3 of at most 8" in system and "Never ask a question you have already asked" in system
+    )
+
+    at_limit = [{"role": "assistant", "text": f"Q{i}"} for i in range(MAX_QUESTIONS)]
+    llm2 = Scripted({"message": "Here is the plan.", "plan": {"steps": ["Greet"]}})
+    await run_turn(llm2, ctx(blank_spec(), state="interviewing", messages=at_limit), "You decide")
+    assert "the limit. Reply now with the" in llm2.requests[0][0]["content"]
+
+    editing = Scripted({"message": "ok"})
+    await run_turn(editing, ctx(), "You decide")  # only rewritten during an interview
+    assert editing.requests[0][-1]["content"] == "You decide"
+
+
+async def test_common_slips_are_normalised_and_fields_are_documented():
+    ops = [
+        {
+            "op": "upsert_variable",
+            "variable": {"name": "pizza.size", "type": "enum", "values": ["s", "m"]},
+        }
+    ]
+    result = await run_turn(Scripted({"message": "ok", "ops": ops}), ctx(), "add a size")
+    assert result.attempts == 1 and result.proposal
+    size = next(v for v in result.proposal["spec"]["variables"] if v["name"] == "pizza.size")
+    assert size["enum"] == ["s", "m"]
+    text = system_prompt(ctx())
+    assert "agent_step: label, prompt" in text and '"enum" (the list of allowed values)' in text
+
+
+async def test_the_plan_is_required_at_the_question_limit():
+    from ovas_runtime.assistant import MAX_QUESTIONS
+
+    seen = []
+
+    class Recording(Scripted):
+        async def json(self, messages, *, model, schema):
+            seen.append(schema["required"])
+            return await super().json(messages, model=model, schema=schema)
+
+    at_limit = [{"role": "assistant", "text": f"Q{i}"} for i in range(MAX_QUESTIONS)]
+    await run_turn(
+        Recording({"message": "Plan.", "plan": {"steps": ["Greet"]}}),
+        ctx(blank_spec(), state="interviewing", messages=at_limit),
+        "You decide",
+    )
+    await run_turn(Recording({"message": "Q?"}), ctx(blank_spec(), state="interviewing"), "hi")
+    assert seen == [["message", "plan"], ["message"]]
