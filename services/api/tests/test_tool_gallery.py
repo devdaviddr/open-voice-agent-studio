@@ -15,9 +15,9 @@ def test_every_template_is_a_complete_tool():  # tools AC-4
         assert t.checklist and t.summary and t.service
         if t.id != "blank_webhook":
             assert t.definition.description, t.id
-            assert t.definition.url.startswith("https://") and len(t.definition.url) > len(
-                "https://"
-            ), t.id
+            # Obsidian tools call the workspace's saved address (integrations FR-11).
+            base = "{{connection.base_url}}/" if t.service == "Obsidian" else "https://"
+            assert t.definition.url.startswith(base) and len(t.definition.url) > len(base), t.id
             assert t.definition.parameters["properties"], t.id
             assert t.definition.mock is not None and t.docs_url, t.id
     assert found["calcom_book_slot"].definition.confirm

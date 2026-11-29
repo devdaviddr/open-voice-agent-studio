@@ -1,17 +1,38 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import type { ConnectionOut, ConnectionsOut, OAuthAppOut, ProviderOut, ToolAuth } from '@/gen/api'
+import type {
+  ConnectionOut,
+  ConnectionsOut,
+  OAuthAppOut,
+  ObsidianOut,
+  ObsidianTestOut,
+  ProviderOut,
+  ToolAuth,
+} from '@/gen/api'
 import { api, unwrap } from './client'
 
-export type { ConnectionOut, ConnectionsOut, OAuthAppOut, ProviderOut }
+export type { ConnectionOut, ConnectionsOut, OAuthAppOut, ObsidianOut, ObsidianTestOut, ProviderOut }
 export type ConnectionProvider = ToolAuth['connection']
 
 /** Display names, for places that only have a provider id (tool editor, proposals). */
-export const PROVIDER_TITLES: Record<ConnectionProvider, string> = { google: 'Google', notion: 'Notion' }
+export const PROVIDER_TITLES: Record<ConnectionProvider, string> = {
+  google: 'Google',
+  notion: 'Notion',
+  obsidian: 'Obsidian',
+}
 
-/** The API hosts a connected tool may call (FR-4, the host lock; defaults of the API settings). */
+/** A provider id the API sent, if it is one the studio knows (proposals, events). */
+export function isConnectionProvider(x: unknown): x is ConnectionProvider {
+  return typeof x === 'string' && Object.hasOwn(PROVIDER_TITLES, x)
+}
+
+/**
+ * The API hosts a connected tool may call (FR-4, the host lock; defaults of the API settings).
+ * Obsidian's is the address its owner saved (FR-11), so there is no fixed host to show.
+ */
 export const PROVIDER_API_HOSTS: Record<ConnectionProvider, string> = {
   google: '*.googleapis.com',
   notion: 'api.notion.com',
+  obsidian: 'the address saved in Settings → Connections',
 }
 
 export const connectionsQuery = queryOptions({
@@ -67,6 +88,25 @@ export function useDisconnect() {
   return useMutation({
     mutationFn: (provider: ConnectionProvider) =>
       unwrap(api.DELETE('/v1/connections/{provider}', { params: { path: { provider } } })),
+    onSettled: done,
+  })
+}
+
+/** Save Obsidian's address and API key (integrations FR-10). Omit the key to keep it. */
+export function useSaveObsidian() {
+  const done = useInvalidate()
+  return useMutation({
+    mutationFn: ({ base_url, api_key }: { base_url: string; api_key?: string }) =>
+      unwrap(api.PUT('/v1/connections/obsidian', { body: api_key ? { base_url, api_key } : { base_url } })),
+    onSettled: done,
+  })
+}
+
+/** Call the plugin's status endpoint with the saved key (FR-10). */
+export function useTestObsidian() {
+  const done = useInvalidate()
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/v1/connections/obsidian/test')),
     onSettled: done,
   })
 }

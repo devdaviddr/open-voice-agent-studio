@@ -129,7 +129,51 @@ async def test_log_each_call_in_notion_adds_the_template_and_a_wired_node(llm): 
     assert receptionist().graph.nodes[0].id in nodes  # nothing else removed
 
 
-async def test_stub_serves_the_fake_google_sign_in_and_calendar():  # integrations AC-7
+async def test_append_each_call_to_my_daily_note_adds_the_obsidian_template(
+    llm,
+):  # integrations AC-13
+    from ovas_core.templates import receptionist
+    from ovas_runtime.assistant import run_turn
+
+    from .test_assistant import obsidian_ctx
+
+    result = await run_turn(llm, obsidian_ctx(), "Append each call to my daily note")
+    p = result.proposal
+    assert p and p["issues"] == [] and result.attempts == 1
+    assert p["ops"][0] == {
+        "op": "add_tool_from_template",
+        "template": "obsidian_append_daily_note",
+        "name": None,
+        "attach": False,
+    }
+    nodes = {n["id"]: n for n in p["spec"]["graph"]["nodes"]}
+    node = nodes["ast-daily-note"]
+    assert node["data"]["tool"] == {
+        "kind": "workspace",
+        "tool_id": "draft:obsidian_append_daily_note",
+    }
+    assert node["data"]["args"] == {"text": "'Phone call logged by the voice agent'"}
+    edges = {(e["source"], e["target"]) for e in p["spec"]["graph"]["edges"]}
+    assert ("confirm", "ast-daily-note") in edges and ("ast-daily-note", "booked") in edges
+    assert p["needs_connections"] == ["obsidian"]
+    assert "Obsidian is not connected yet" in result.message
+    assert receptionist().graph.nodes[0].id in nodes
+
+
+async def test_stub_plays_the_obsidian_local_rest_api():  # integrations AC-13, NFR-5
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=stub_llm.app), base_url="http://stub"
+    ) as http:
+        await http.post("/_reset")
+        key = {"Authorization": "Bearer fake-obsidian-api-key"}
+        assert (await http.get("/")).json()["authenticated"] is False
+        assert (await http.get("/", headers=key)).json()["authenticated"] is True
+        assert (await http.post("/periodic/daily/", content="hi")).status_code == 401
+        res = await http.post("/periodic/daily/", headers=key, content="\nCall from Ana\n")
+        assert res.status_code == 204
+        found = await http.post("/search/simple/?query=ana&contextLength=20", headers=key)
+        assert found.json()[0]["filename"] == "Daily/2026-11-29.md"
+        await http.post("/_reset")
     """The e2e stack's stub-llm doubles as fake Google: authorize, token, then a Calendar call."""
     import base64
     import hashlib

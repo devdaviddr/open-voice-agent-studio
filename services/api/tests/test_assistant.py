@@ -329,6 +329,7 @@ async def test_context_lists_connections_and_templates_without_secrets(
     assert body["connections"] == [
         {"provider": "google", "status": "connected"},
         {"provider": "notion", "status": "not_connected"},
+        {"provider": "obsidian", "status": "not_connected"},  # integrations AC-13
     ]
     gallery = templates()
     assert [x["id"] for x in body["templates"]] == list(gallery)

@@ -13,6 +13,14 @@ Never calls a real service. One FastAPI app answers, on the same paths as the re
 - Calendar: `POST /calendar/v3/freeBusy`, `GET|POST /calendar/v3/calendars/{id}/events`.
 - Notion API: `POST /v1/pages`, `POST /v1/databases/{id}/query`,
   `PATCH /v1/blocks/{id}/children`. These answer 400 without a `Notion-Version` header.
+- Obsidian's Local REST API plugin (integrations NFR-5): `GET /` (status; says whether the bearer
+  key is `authenticated`, answers without one too), `GET|PUT|POST|PATCH|DELETE /vault/{path}`
+  (read, create/replace, append, append under a heading with `Operation: append`,
+  `Target-Type: heading`, `Target: <url-encoded heading>`, delete), `POST /periodic/daily/`
+  (append to `state.daily_note`) and `POST /search/simple/?query=…&contextLength=…`. The vault
+  is `state.notes` (path -> Markdown). Everything but `GET /` answers 401 unless
+  `Authorization: Bearer <state.obsidian_api_key>`. Requests are recorded in `state.requests`
+  too, with `raw_path` as sent (percent-encoded).
 
 API endpoints answer 401 unless `Authorization: Bearer <a live access token it issued>`. Every
 request to them is recorded in `state.requests` (method, path, query, headers, body) so tests can
@@ -45,6 +53,7 @@ process.
 import base64
 import hashlib
 import json
+import re
 import secrets
 import socket
 import threading
@@ -53,7 +62,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -61,6 +70,8 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 EMAIL = "ana@clinic.example"
 NOTION_WORKSPACE = "Clinic HQ"
+OBSIDIAN_KEY = "fake-obsidian-api-key"
+DAILY_NOTE = "Daily/2026-11-29.md"
 
 
 @dataclass
@@ -70,6 +81,7 @@ class RecordedRequest:
     query: dict[str, str]
     headers: dict[str, str]  # lower-case names
     body: str
+    raw_path: str = ""  # as sent, still percent-encoded (Obsidian note paths, plan DD-7)
 
     def json(self) -> Any:
         return json.loads(self.body) if self.body else None
@@ -100,6 +112,11 @@ class FakeState:
     refresh_tokens: dict[str, str] = field(default_factory=dict)  # token -> provider
     requests: list[RecordedRequest] = field(default_factory=list)  # API calls only
     token_requests: list[RecordedRequest] = field(default_factory=list)  # token endpoint calls
+    # Obsidian Local REST API plugin: the key it accepts, the vault (path -> Markdown) and the
+    # path of today's daily note.
+    obsidian_api_key: str = OBSIDIAN_KEY
+    notes: dict[str, str] = field(default_factory=dict)
+    daily_note: str = DAILY_NOTE
 
     def expire_access_tokens(self) -> None:
         """Make every issued access token stale, as if its expiry had passed."""
@@ -121,7 +138,17 @@ class FakeState:
         return self.access_tokens.get(token, 0.0) > time.time()
 
 
-KNOBS = {"email", "access_token_ttl", "fail_refresh", "deny", "client_id", "client_secret"}
+KNOBS = {
+    "email",
+    "access_token_ttl",
+    "fail_refresh",
+    "deny",
+    "client_id",
+    "client_secret",
+    "obsidian_api_key",
+    "notes",
+    "daily_note",
+}
 
 
 def _id_token(email: str, client_id: str) -> str:
@@ -152,6 +179,7 @@ def create_app(state: FakeState) -> FastAPI:
             query=dict(request.query_params),
             headers={k.lower(): v for k, v in request.headers.items()},
             body=(await request.body()).decode(errors="replace"),
+            raw_path=bytes(request.scope.get("raw_path") or b"").decode(errors="replace"),
         )
         into.append(rec)
         return rec
@@ -415,6 +443,115 @@ def create_app(state: FakeState) -> FastAPI:
             return rec
         children = (rec.json() or {}).get("children", [])
         return JSONResponse({"object": "list", "results": children, "block_id": block_id})
+
+    # ---- Obsidian Local REST API plugin (integrations NFR-5) ----
+
+    def obsidian_error(status: int, message: str) -> JSONResponse:
+        return JSONResponse({"errorCode": status * 100 + 1, "message": message}, status)
+
+    async def vault_call(request: Request) -> RecordedRequest | Response:
+        rec = await record(request, state.requests)
+        if rec.headers.get("authorization", "") != f"Bearer {state.obsidian_api_key}":
+            return obsidian_error(401, "Authorization required. Find your API key in Settings.")
+        return rec
+
+    @app.get("/")
+    async def obsidian_status(request: Request) -> Response:
+        rec = await record(request, state.requests)
+        authenticated = rec.headers.get("authorization", "") == f"Bearer {state.obsidian_api_key}"
+        return JSONResponse(
+            {
+                "status": "OK",
+                "service": "Obsidian Local REST API",
+                "authenticated": authenticated,
+                "versions": {"obsidian": "1.7.7", "self": "3.2.0"},
+            }
+        )
+
+    @app.api_route("/vault/{note_path:path}", methods=["GET", "PUT", "POST", "PATCH", "DELETE"])
+    async def vault(note_path: str, request: Request) -> Response:
+        rec = await vault_call(request)
+        if isinstance(rec, Response):
+            return rec
+        exists = note_path in state.notes
+        if request.method == "GET":
+            if not exists:
+                return obsidian_error(404, "File does not exist")
+            return Response(state.notes[note_path], media_type="text/markdown")
+        if request.method == "PUT":
+            state.notes[note_path] = rec.body
+            return Response(status_code=204)
+        if request.method == "POST":
+            state.notes[note_path] = state.notes.get(note_path, "") + rec.body
+            return Response(status_code=204)
+        if request.method == "DELETE":
+            if not exists:
+                return obsidian_error(404, "File does not exist")
+            del state.notes[note_path]
+            return Response(status_code=204)
+        # PATCH: only what the update template sends (append under a heading).
+        if not exists:
+            return obsidian_error(404, "File does not exist")
+        operation = rec.headers.get("operation")
+        target_type = rec.headers.get("target-type")
+        target = unquote(rec.headers.get("target", "")).split("::")[-1].strip()
+        if operation != "append" or target_type != "heading" or not target:
+            return obsidian_error(400, "Operation, Target-Type and Target headers are required")
+        lines = state.notes[note_path].split("\n")
+        start = next(
+            (
+                i
+                for i, line in enumerate(lines)
+                if re.match(r"^#{1,6}\s", line) and line.lstrip("#").strip() == target
+            ),
+            None,
+        )
+        if start is None:
+            return obsidian_error(400, f"The heading {target!r} was not found")
+        level = len(lines[start]) - len(lines[start].lstrip("#"))
+        end = next(
+            (
+                i
+                for i in range(start + 1, len(lines))
+                if (m := re.match(r"^(#{1,6})\s", lines[i])) and len(m.group(1)) <= level
+            ),
+            len(lines),
+        )
+        added = rec.body.rstrip("\n").split("\n")
+        state.notes[note_path] = "\n".join([*lines[:end], *added, *lines[end:]])
+        return Response(state.notes[note_path], media_type="text/markdown")
+
+    @app.post("/periodic/daily/")
+    async def daily_note(request: Request) -> Response:
+        rec = await vault_call(request)
+        if isinstance(rec, Response):
+            return rec
+        state.notes[state.daily_note] = state.notes.get(state.daily_note, "") + rec.body
+        return Response(status_code=204)
+
+    @app.post("/search/simple/")
+    async def search(request: Request) -> Response:
+        rec = await vault_call(request)
+        if isinstance(rec, Response):
+            return rec
+        query = rec.query.get("query", "").lower()
+        width = int(rec.query.get("contextLength", "100"))
+        found = []
+        for name, text in sorted(state.notes.items()):
+            at = text.lower().find(query) if query else -1
+            if at < 0:
+                continue
+            context = text[max(0, at - width) : at + len(query) + width]
+            found.append(
+                {
+                    "filename": name,
+                    "score": -0.5,
+                    "matches": [
+                        {"match": {"start": at, "end": at + len(query)}, "context": context}
+                    ],
+                }
+            )
+        return JSONResponse(found)
 
     return app
 

@@ -30,8 +30,8 @@ from .fake_provider import FakeProviderServer, _id_token
 SETTINGS = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
 
 
-def test_registry_has_google_and_notion():  # integrations AC-4
-    assert set(providers(SETTINGS)) == {"google", "notion"}
+def test_registry_has_google_notion_and_obsidian():  # integrations AC-4
+    assert set(providers(SETTINGS)) == {"google", "notion", "obsidian"}
     with pytest.raises(UnknownProvider):
         get_provider("dropbox", SETTINGS)
 

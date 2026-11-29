@@ -177,7 +177,7 @@ async def test_oauth_app_secret_is_write_only(
     listed = await owner.get("/v1/connections")
     body = listed.json()
     assert body["redirect_uri"] == app["redirect_uri"]
-    assert [p["id"] for p in body["providers"]] == ["google", "notion"]
+    assert [p["id"] for p in body["providers"]] == ["google", "notion", "obsidian"]
     assert [a["provider"] for a in body["apps"]] == ["google"] and body["connections"] == []
     assert GOOGLE_CLIENT_SECRET not in listed.text
 

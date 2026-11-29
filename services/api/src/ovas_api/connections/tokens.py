@@ -177,8 +177,22 @@ async def access_token(
     return token
 
 
-def connection_auth(db: AsyncSession, workspace_id: uuid.UUID, provider_id: str) -> ConnectionAuth:
-    """The executor's view of a workspace connection; the token is fetched lazily."""
+async def saved_base_url(db: AsyncSession, workspace_id: uuid.UUID, provider_id: str) -> str | None:
+    """A key connection's base URL (kept in `account`); None when it is not connected. Reads no
+    key: the host lock runs on this before any key is decrypted (integrations AC-11)."""
+    account = await db.scalar(
+        select(Connection.account).where(
+            Connection.workspace_id == workspace_id, Connection.provider == provider_id
+        )
+    )
+    return account or None
+
+
+async def connection_auth(
+    db: AsyncSession, workspace_id: uuid.UUID, provider_id: str
+) -> ConnectionAuth:
+    """The executor's view of a workspace connection; the token is fetched lazily. For a key
+    connection (Obsidian) the provider carries the saved base URL, its only allowed host."""
 
     async def token() -> str:
         return await access_token(db, workspace_id, provider_id)
@@ -186,4 +200,9 @@ def connection_auth(db: AsyncSession, workspace_id: uuid.UUID, provider_id: str)
     async def rejected(old: str) -> str:
         return await access_token(db, workspace_id, provider_id, rejected=old)
 
-    return ConnectionAuth(provider=get_provider(provider_id), token=token, rejected=rejected)
+    provider = get_provider(provider_id)
+    if provider.kind == "key":
+        base_url = await saved_base_url(db, workspace_id, provider_id)
+        # No refresh for a key: a 401 is the plugin's answer, shown as is.
+        return ConnectionAuth(provider=get_provider(provider_id, base_url=base_url), token=token)
+    return ConnectionAuth(provider=provider, token=token, rejected=rejected)

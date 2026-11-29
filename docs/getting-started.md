@@ -92,6 +92,22 @@ example, **Google Calendar: Find free times** from the gallery; its editor shows
 Google** and **Run** calls your calendar. The Notion templates also ask for the database or page ID
 as a secret, and the pages must be shared with your integration in Notion.
 
+For **Obsidian**, set up the vault side first:
+
+1. In an Obsidian app that stays running, open **Settings → Community plugins**, browse for
+   **Local REST API** (by coddingtonbear), install and enable it.
+2. Open the plugin's settings page and copy its **API key**. The plugin serves https on port 27124
+   with its own certificate, and can also serve plain http on 27123.
+3. Make that server reachable from the OVAS API. The plugin's own certificate is self-signed, which
+   the API does not trust, so the simplest is a reverse proxy with a proper TLS certificate in
+   front of it (for example `https://obsidian-api.example.lan`). Plain http works
+   only if the operator adds the host to `OVAS_TOOL_ALLOWED_HOSTS`.
+4. In the studio, **Settings → Connections → Obsidian**: enter the address and the key, press
+   **Save Obsidian**, then **Test Obsidian**. It should say "Connected (vault reachable)".
+
+Then add, for example, **Obsidian: Search notes** and **Obsidian: Read a note** from the gallery so
+an agent can answer from your notes, or ask the assistant to "append each call to my daily note".
+
 ## 9. Publish
 
 **Publish** freezes the draft as version 1 and makes it live. Keep editing the draft; **Versions**

@@ -245,7 +245,9 @@ async def try_tool(tool_id: uuid.UUID, body: TryIn, principal: CurrentUser, db: 
     if missing:
         raise HTTPException(422, f"Set these secrets first: {', '.join(missing)}.")
     connection = (
-        connection_auth(db, principal.workspace_id, tool.auth.connection) if tool.auth else None
+        await connection_auth(db, principal.workspace_id, tool.auth.connection)
+        if tool.auth
+        else None
     )
     return await execute(
         tool, body.arguments, variables=body.variables, secrets=values, connection=connection

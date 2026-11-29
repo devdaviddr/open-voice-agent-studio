@@ -33,6 +33,7 @@ export function blankTool(taken: string[]): WebhookTool {
     failure_message: null,
     confirm: false,
     mock: null,
+    create_only: false,
   }
 }
 

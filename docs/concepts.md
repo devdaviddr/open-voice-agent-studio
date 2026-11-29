@@ -113,7 +113,8 @@ agent. Tools can only reach public addresses unless the operator allows a host i
 ## Connections
 
 Gmail, Google Calendar and Notion sign in with OAuth instead of API keys. A **connection** is the
-workspace's sign-in to one provider (`google` or `notion`, one each per workspace), set up by the
+workspace's sign-in to one provider (`google`, `notion` or `obsidian`, one each per workspace;
+Obsidian uses a key, see below), set up by the
 owner in **Settings → Connections**:
 
 1. Create an OAuth app in the provider's console (each workspace uses its own; there is no shared
@@ -130,6 +131,27 @@ when it is about to expire. A connected tool may only call that provider's API h
 accepting the sign-in (for Google apps in testing mode, after 7 days), the connection shows
 **needs reconnecting** and its tools fail with that message until the owner reconnects. Tokens
 never reach the browser, the runtime, the LLM, logs or session events (ADR-0022).
+
+### Obsidian
+
+Obsidian has no cloud API: a vault is reached through the community **Local REST API** plugin
+running inside an Obsidian app (for example an always-on Obsidian that syncs with your other
+devices). The Obsidian connection is a key, not an OAuth sign-in: the owner saves the plugin's
+**address** and **API key** in Settings → Connections → Obsidian and presses **Test**, which calls
+the plugin's status endpoint and says whether the vault is reachable and the key accepted. The key
+is write-only and encrypted like a token; **Disconnect** forgets it. The address must be https, or
+plain http only for a host the operator lists in `OVAS_TOOL_ALLOWED_HOSTS`. Changing the address
+needs the key again, so a saved key is only ever sent where it was saved for.
+
+Obsidian tools write their URL as `{{connection.base_url}}/…` and get `Authorization: Bearer
+<key>` at call time. They may only call the saved address's scheme, host and port, and because a
+vault usually sits on a private network, that one host is let past the private-address block for
+them (no other tool can reach it). A `note_path` parameter is the note's vault-relative path: it
+keeps its `/` between folders, gets `.md` when missing, and is refused if it is absolute or
+contains `..`. The gallery has six Obsidian templates: append to today's daily note (needs the
+Daily notes core plugin), create a note (refuses to overwrite: the API checks first), search notes,
+read a note, update a note (append, append under a heading, or replace; confirm first) and delete
+a note (confirm first).
 
 ## Voice in the console
 

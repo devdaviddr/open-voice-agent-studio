@@ -14,6 +14,8 @@ Behaviour, deterministic:
   questions, then sends a plan, then builds it once the plan is confirmed. "log each call in
   Notion" (or "record ... in Notion") adds the listed Notion "add a page" template with
   add_tool_from_template and a Tool call node wired in before the first end (integrations AC-8).
+  "… daily note" (e.g. "append each call to my daily note") does the same with the listed
+  Obsidian daily-note template (integrations AC-13).
 - Tools: when the caller mentions "slot" and a workspace tool is offered, it calls the first one,
   filling required arguments from the message (an email address, a weekday, else "test"); once
   the tool result is back, it answers "From the tool: …" with the start of the result.
@@ -23,7 +25,8 @@ Fake Google and Notion (integrations NFR-3, AC-7): every path the stub does not 
 to the fake OAuth + API provider in `services/api/tests/fake_provider.py`, mounted at the root. So
 the same server signs in (`/o/oauth2/v2/auth`, `/token`, `/v1/oauth/authorize`,
 `/v1/oauth/token`), answers Gmail, Calendar and Notion calls (`/gmail/v1/…`, `/calendar/v3/…`,
-`/v1/pages`, …) and has the fake's test controls (`/_control`, `/_requests`, `/_reset`). Point
+`/v1/pages`, …), plays Obsidian's Local REST API plugin (`/`, `/vault/…`, `/periodic/daily/`,
+`/search/simple/`) and has the fake's test controls (`/_control`, `/_requests`, `/_reset`). Point
 OVAS_GOOGLE_* / OVAS_NOTION_* at it (docker-compose.e2e.yml does). The fake is loaded from the
 repo checkout (or from FAKE_PROVIDER_PATH); without it the stub is only an LLM.
 """
@@ -199,6 +202,52 @@ def log_in_notion(system: str, draft: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def append_to_daily_note(system: str, draft: dict[str, Any]) -> dict[str, Any]:
+    """Add the Obsidian daily-note template and a Tool call node before the first end
+    (integrations AC-13). The note answers 204, so nothing is mapped back."""
+    template = next(
+        (
+            t
+            for t in _templates(system)
+            if t.get("service", "").lower() == "obsidian" and "daily" in t["id"]
+        ),
+        None,
+    )
+    end = _first(draft, "end")
+    into_end = next((e for e in draft["edges"] if end and e["target"] == end["id"]), None)
+    if template is None or end is None or into_end is None:
+        return {"message": "I can't find an Obsidian daily note template to use."}
+    variables = {v["name"] for v in draft.get("variables", [])}
+    node = {
+        "id": "ast-daily-note",
+        "type": "tool_call",
+        "position": {"x": 0, "y": 0},
+        "data": {
+            "label": "Append the call to today's daily note",
+            "tool": {"kind": "workspace", "tool_id": f"draft:{template['tool_name']}"},
+            "args": {p: _arg(p, variables) for p in template.get("required", [])},
+        },
+    }
+    return {
+        "message": f"I'll append each call to today's daily note ({template['title']}).",
+        "ops": [
+            {"op": "add_tool_from_template", "template": template["id"]},
+            {"op": "add_node", "node": node},
+            {"op": "disconnect", "id": into_end["id"]},
+            {
+                "op": "connect",
+                "edge": {
+                    "source": into_end["source"],
+                    "target": "ast-daily-note",
+                    "order": into_end.get("order"),
+                    "condition": into_end.get("condition"),
+                },
+            },
+            {"op": "connect", "edge": {"source": "ast-daily-note", "target": end["id"]}},
+        ],
+    }
+
+
 def assistant_reply(messages: list[dict[str, Any]]) -> dict[str, Any]:
     system, said = _last(messages, "system"), _last(messages, "user")
     draft = _draft(messages)
@@ -244,6 +293,8 @@ def assistant_reply(messages: list[dict[str, Any]]) -> dict[str, Any]:
         return {"message": f"This agent goes {walk}."}
     if re.search(r"\b(log|record|save)\b", said, re.I) and re.search(r"\bnotion\b", said, re.I):
         return log_in_notion(system, draft)
+    if re.search(r"\bdaily note\b", said, re.I):
+        return append_to_daily_note(system, draft)
     extract = _first(draft, "extract")
     if re.search(r"\bemail\b", said, re.I) and extract:
         outputs = [*extract["data"].get("outputs", []), "caller.email"]

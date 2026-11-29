@@ -52,7 +52,7 @@ first and the Tool call node.
 ### Connections
 
 OAuth connections live in the API next to secrets (ADR-0022, `ovas_api.connections`). A provider
-registry describes Google and Notion: authorize and token URLs, PKCE, scopes, API hosts and extra
+registry describes Google and Notion (and Obsidian, below): authorize and token URLs, PKCE, scopes, API hosts and extra
 headers, all overridable by settings so tests and the e2e stack use a fake provider. The studio
 only follows redirects:
 
@@ -70,6 +70,14 @@ built server-side into an RFC 822 message (`body_format: "gmail_raw"`). The assi
 lists connection status and gallery templates (never tokens or client secrets); its
 `add_tool_from_template` operation drafts a template as a tool, and proposals carry
 `needs_connections`, worked out again on every read so they follow Settings.
+
+Obsidian is a key connection in the same table (`provider = "obsidian"`, the Local REST API key
+encrypted as the access token, the base URL as the account, no expiry): `PUT
+/v1/connections/obsidian` saves it, `POST /v1/connections/obsidian/test` calls the plugin's
+`GET /` through the executor. Its registry entry takes its only API host from the saved base URL
+at call time; the host lock compares scheme, host and port, and that host alone is allowed past
+the private-address block for Obsidian tools. Note paths are checked and encoded per segment, and
+`create_only` / `body_format: "text"` / `"obsidian_update"` shape the plugin requests.
 
 ## Builder assistant
 

@@ -185,7 +185,9 @@ async def call_tool(session_id: uuid.UUID, tool_id: str, body: ToolCallIn, db: D
             request=blank,
         )
     variables = body.variables if body.variables is not None else (s.variables or {})
-    connection = connection_auth(db, s.workspace_id, tool.auth.connection) if tool.auth else None
+    connection = (
+        await connection_auth(db, s.workspace_id, tool.auth.connection) if tool.auth else None
+    )
     result = await execute(
         tool, body.arguments, variables=variables, secrets=values, connection=connection
     )
