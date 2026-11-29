@@ -25,3 +25,4 @@ Accepted decisions are immutable. To change one, add a new ADR that supersedes i
 | [0019](0019-encrypted-write-only-secrets.md) | Encrypted, write-only secrets | Accepted |
 | [0020](0020-agents-as-code-full-rest-api-and-cli.md) | Agents as code: full REST API and CLI | Accepted |
 | [0021](0021-builder-assistant-proposes-validated-graph-operations.md) | Builder assistant proposes validated graph operations | Accepted |
+| [0022](0022-oauth-connections-per-workspace.md) | OAuth connections per workspace, held by the API | Accepted |
