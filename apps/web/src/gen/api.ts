@@ -2450,6 +2450,21 @@ export interface components {
       /** State */
       state: string
     }
+    /**
+     * ToolAuth
+     * @description Use the workspace's connection to a provider for this tool's requests.
+     *
+     *     At call time the API adds the provider's `Authorization: Bearer <token>` (refreshing it when
+     *     needed) plus its required headers (Notion-Version), and refuses any URL whose host is not one
+     *     of that provider's API hosts. The token never appears in the definition, results or events.
+     */
+    ToolAuth: {
+      /**
+       * Connection
+       * @enum {string}
+       */
+      connection: 'google' | 'notion'
+    }
     /** ToolCallData */
     'ToolCallData-Input': {
       /**
@@ -2832,8 +2847,15 @@ export interface components {
      * @description What a builder defines. Templates use {{param}}, {{secrets.NAME}} and {{variable}}.
      */
     WebhookTool: {
+      /** @description Authenticate through a workspace connection (OAuth) */
+      auth?: components['schemas']['ToolAuth'] | null
       /** Body */
       body?: string | null
+      /**
+       * Body Format
+       * @description Server-side body transform; None sends the body as rendered
+       */
+      body_format?: 'gmail_raw' | null
       /**
        * Confirm
        * @default false
@@ -3039,6 +3061,7 @@ export type SttSettingsInput = components['schemas']['SttSettings-Input']
 export type SttSettingsOutput = components['schemas']['SttSettings-Output']
 export type TemplateSecret = components['schemas']['TemplateSecret']
 export type ThreadOut = components['schemas']['ThreadOut']
+export type ToolAuth = components['schemas']['ToolAuth']
 export type ToolCallDataInput = components['schemas']['ToolCallData-Input']
 export type ToolCallDataOutput = components['schemas']['ToolCallData-Output']
 export type ToolCallIn = components['schemas']['ToolCallIn']

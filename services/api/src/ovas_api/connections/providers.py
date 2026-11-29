@@ -15,7 +15,7 @@ import json
 import secrets
 from dataclasses import dataclass, field
 from typing import Any, Literal
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from pydantic import BaseModel
@@ -79,6 +79,8 @@ class Provider:
     # Fallback for the account name when the token response has none: GET with the access token,
     # read "email". None when the provider has no such endpoint.
     userinfo_url: str | None = None
+    # Test/e2e only (OVAS_*_API_BASE_URL): where connected calls really go; see `route`.
+    api_base_url: str | None = None
 
     def authorize_redirect(
         self, *, client_id: str, redirect_uri: str, state: str, code_challenge: str | None
@@ -182,6 +184,24 @@ class Provider:
                 return True
         return False
 
+    def allows_url(self, url: str) -> bool:
+        """FR-4 for a whole URL: https (or http only when rerouted for tests) to an API host."""
+        parts = urlsplit(url)
+        return parts.scheme == "https" and self.allows_host(parts.hostname or "")
+
+    def route(self, url: str) -> str:
+        """The URL to actually call for a connected tool's (host-checked) `url`.
+
+        Unchanged in production. With an `api_base_url` override, scheme and host are replaced
+        and path and query kept, so a template's real Google/Notion URL reaches the fake provider.
+        Check `allows_url(url)` on the original URL first; never on the routed one.
+        """
+        if not self.api_base_url:
+            return url
+        parts = urlsplit(url)
+        base = self.api_base_url.rstrip("/")
+        return f"{base}{parts.path}" + (f"?{parts.query}" if parts.query else "")
+
     def auth_headers(self, access_token: str) -> dict[str, str]:
         """Headers the executor adds to a connected tool's request."""
         return {"Authorization": f"Bearer {access_token}", **self.extra_headers}
@@ -248,6 +268,7 @@ def get_provider(provider_id: str, settings: Settings | None = None) -> Provider
             extra_headers={},
             docs_url="https://developers.google.com/identity/protocols/oauth2/web-server",
             userinfo_url=s.google_userinfo_url,
+            api_base_url=s.google_api_base_url,
         )
     if provider_id == "notion":
         return Provider(
@@ -262,6 +283,7 @@ def get_provider(provider_id: str, settings: Settings | None = None) -> Provider
             api_hosts=tuple(s.notion_api_hosts),
             extra_headers={"Notion-Version": s.notion_version},
             docs_url="https://developers.notion.com/docs/authorization",
+            api_base_url=s.notion_api_base_url,
         )
     raise UnknownProvider(f"Unknown provider {provider_id!r}; use one of {CONNECTION_PROVIDERS}")
 

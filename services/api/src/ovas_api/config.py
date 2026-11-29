@@ -41,10 +41,15 @@ class Settings(BaseSettings):
     google_userinfo_url: str = "https://openidconnect.googleapis.com/v1/userinfo"
     # Hosts a Google-connected tool may call ("*." matches any subdomain).
     google_api_hosts: list[str] = ["*.googleapis.com"]
+    # Test/e2e only: send connected Google calls here instead (scheme://host[:port]; path and
+    # query are kept). The host lock still checks the tool's own URL against google_api_hosts.
+    google_api_base_url: str | None = None
     notion_authorize_url: str = "https://api.notion.com/v1/oauth/authorize"
     notion_token_url: str = "https://api.notion.com/v1/oauth/token"
     notion_api_hosts: list[str] = ["api.notion.com"]
     notion_version: str = "2022-06-28"
+    # Test/e2e only, like google_api_base_url.
+    notion_api_base_url: str | None = None
 
 
 @lru_cache

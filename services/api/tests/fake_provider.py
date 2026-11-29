@@ -19,19 +19,27 @@ request to them is recorded in `state.requests` (method, path, query, headers, b
 assert what the executor sent.
 
 In API tests, use the `fake_provider` fixture (conftest.py): it starts the app on a free port in a
-thread, points every `OVAS_GOOGLE_*` / `OVAS_NOTION_*` setting at it, allows 127.0.0.1 for tools
-and connected hosts, and yields a `FakeProviderServer`:
+thread, points the OAuth endpoint settings (`OVAS_GOOGLE_*_URL`, `OVAS_NOTION_*_URL`) at it, sets
+`OVAS_GOOGLE_API_BASE_URL` / `OVAS_NOTION_API_BASE_URL` to it (API hosts stay the real ones, so
+tools keep real `https://www.googleapis.com/...` URLs and `Provider.route()` sends them here),
+allows 127.0.0.1 for tools, and yields a `FakeProviderServer`:
 
     async def test_x(owner, fake_provider):
         fake_provider.state.fail_refresh = True
-        url = fake_provider.rebase("https://www.googleapis.com/calendar/v3/freeBusy")
-        ...
+        ...  # a tool with url "https://www.googleapis.com/calendar/v3/freeBusy"
+        assert fake_provider.state.requests[-1].path == "/calendar/v3/freeBusy"
         assert fake_provider.state.requests[-1].headers["authorization"].startswith("Bearer ")
 
+To connect without driving the OAuth routes, `fake_provider.state.issue("google")` returns a live
+(access, refresh) pair to store in a Connection row. `fake_provider.rebase(url)` gives the fake's
+own URL for a real one, for calling it directly.
+
 Outside pytest (e2e): `uv run uvicorn --app-dir services/api/tests fake_provider:app --port 8300`
-and set the OVAS_GOOGLE_* / OVAS_NOTION_* URLs and *_API_HOSTS to that host. `GET /health` is
-for health checks; `POST /_control` with a JSON body of FakeState fields (e.g.
-`{"fail_refresh": true}`) and `POST /_reset` change behaviour from outside the process.
+and set the OVAS_GOOGLE_* / OVAS_NOTION_* endpoint URLs and *_API_BASE_URL to that server (and
+127.0.0.1 in OVAS_TOOL_ALLOWED_HOSTS). `GET /health` is for health checks; `POST /_control` with a
+JSON body of FakeState knobs (e.g. `{"fail_refresh": true}`, or `{"expire_access_tokens": true}`,
+`{"revoke": true}`), `GET /_requests` (recorded API calls) and `POST /_reset` work from outside the
+process.
 """
 
 import base64
@@ -43,7 +51,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
@@ -235,6 +243,10 @@ def create_app(state: FakeState) -> FastAPI:
             elif key == "revoke" and value:
                 state.revoke()
         return {"ok": True}
+
+    @app.get("/_requests")
+    async def recorded() -> list[dict[str, Any]]:
+        return [asdict(r) for r in state.requests]
 
     @app.post("/_reset")
     async def reset() -> dict[str, bool]:

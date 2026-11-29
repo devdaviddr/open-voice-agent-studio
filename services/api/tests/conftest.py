@@ -77,7 +77,10 @@ def signup_fixture():
 def fake_provider(monkeypatch) -> Iterator[FakeProviderServer]:
     """The fake Google/Notion (tests/fake_provider.py) with every provider setting pointed at it.
 
-    Also sets OVAS_SECRET_KEY and lets tools and connected tools call 127.0.0.1.
+    OAuth endpoints go straight to the fake. API hosts stay the real ones (`*.googleapis.com`,
+    `api.notion.com`), so tools and templates keep their real URLs and the host lock is tested as
+    in production; `OVAS_*_API_BASE_URL` then routes connected calls to the fake. Also sets
+    OVAS_SECRET_KEY and lets tools call 127.0.0.1.
     """
     with serve_fake_provider() as fake:
         s = get_settings()
@@ -87,10 +90,10 @@ def fake_provider(monkeypatch) -> Iterator[FakeProviderServer]:
         monkeypatch.setattr(s, "google_authorize_url", f"{base}/o/oauth2/v2/auth")
         monkeypatch.setattr(s, "google_token_url", f"{base}/token")
         monkeypatch.setattr(s, "google_userinfo_url", f"{base}/v1/userinfo")
-        monkeypatch.setattr(s, "google_api_hosts", [fake.host])
+        monkeypatch.setattr(s, "google_api_base_url", base)
         monkeypatch.setattr(s, "notion_authorize_url", f"{base}/v1/oauth/authorize")
         monkeypatch.setattr(s, "notion_token_url", f"{base}/v1/oauth/token")
-        monkeypatch.setattr(s, "notion_api_hosts", [fake.host])
+        monkeypatch.setattr(s, "notion_api_base_url", base)
         yield fake
 
 
