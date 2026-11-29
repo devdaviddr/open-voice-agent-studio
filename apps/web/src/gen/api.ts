@@ -3140,6 +3140,11 @@ export interface components {
         [key: string]: unknown
       }
       /**
+       * Response Format
+       * @description Server-side response transform; None returns the answer as is
+       */
+      response_format?: 'gmail_messages' | null
+      /**
        * Timeout Ms
        * @default 8000
        */

@@ -248,8 +248,10 @@ def _back(**params: str) -> RedirectResponse:
     return RedirectResponse(f"{SETTINGS_PATH}?{urlencode(params)}", status_code=303)
 
 
-def _refused(message: str, provider: str | None = None) -> RedirectResponse:
-    params = {"connection_error": message}
+def _refused(code: str, provider: str | None = None) -> RedirectResponse:
+    """Send a fixed error code, never text: the studio maps codes to messages, so a crafted
+    link cannot put arbitrary words in the Settings page."""
+    params = {"connection_error": code}
     if provider:
         params["provider"] = provider
     return _back(**params)
@@ -307,13 +309,13 @@ async def oauth_callback(
     the tokens are stored encrypted and the browser goes to /settings?connected=<provider>."""
     payload = verify_state(state)
     if payload is None:
-        return _refused("This sign-in link is invalid or has expired. Connect again.")
+        return _refused("invalid")
     provider = str(payload.get("p", ""))
     row = await db.scalar(
         select(OAuthState).where(OAuthState.nonce == str(payload.get("n", ""))).with_for_update()
     )
     if row is None:
-        return _refused("This sign-in link was already used. Connect again.", provider)
+        return _refused("used", provider)
     await db.delete(row)  # single use, whatever happens next
     await db.commit()
     principal = await _signed_in(db, ovas_session)
@@ -325,23 +327,26 @@ async def oauth_callback(
         or principal.workspace_id != row.workspace_id
         or principal.user.id != row.user_id
     ):
-        return _refused("This sign-in was started by someone else. Connect again.", provider)
+        return _refused("foreign", provider)
+    if not principal.is_owner:
+        return _refused("not_owner", provider)
     if row.expires_at <= datetime.now(UTC):
-        return _refused("This sign-in link has expired. Connect again.", provider)
+        return _refused("expired", provider)
     p = get_provider(provider)
     if error or not code:
-        return _refused(f"{p.title} did not grant access ({error or 'no code'}).", provider)
+        return _refused("denied", provider)
     app = await _app(db, row.workspace_id, provider)
     if app is None or app.client_secret_encrypted is None:
-        return _refused(f"The {p.title} OAuth app is not configured.", provider)
+        return _refused("not_configured", provider)
     verifier = decrypt(row.verifier_encrypted) if row.verifier_encrypted else None
     try:
         tokens = await _exchange(p, app, code, verifier)
     except TokenResponseError as e:
-        return _refused(str(e), provider)
+        log.warning("%s sign-in failed: %s", p.title, e)
+        return _refused("refused", provider)
     except httpx.HTTPError as e:
         log.warning("%s code exchange failed: %s", p.title, type(e).__name__)
-        return _refused(f"Could not reach {p.title}. Try connecting again.", provider)
+        return _refused("unreachable", provider)
     now = datetime.now(UTC)
     conn = await _connection(db, row.workspace_id, provider)
     if conn is None:

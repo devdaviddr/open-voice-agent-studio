@@ -265,6 +265,19 @@ def needs_connections(
     return [p for p in CONNECTION_PROVIDERS if p in wanted and p not in connected]
 
 
+def connection_note(ctx: dict[str, Any], missing: list[str]) -> str:
+    """Say what still needs connecting, matching the studio's card: a provider whose status is
+    needs_reconnect needs reconnecting, not connecting."""
+    status = {c["provider"]: c["status"] for c in ctx.get("connections", [])}
+    parts = [
+        f"{PROVIDER_TITLES[p]} needs reconnecting"
+        if status.get(p) == "needs_reconnect"
+        else f"{PROVIDER_TITLES[p]} is not connected yet"
+        for p in missing
+    ]
+    return "; ".join(parts) + ". The workspace owner can fix this in Settings → Connections."
+
+
 def _history(ctx: dict[str, Any], limit: int = 20) -> list[dict[str, str]]:
     out = []
     for m in ctx["messages"][-limit:]:
@@ -379,13 +392,9 @@ async def run_turn(llm: JsonLlm, ctx: dict[str, Any], user_text: str) -> TurnRes
         "drafted_tools": [t.model_dump(mode="json") for t in applied.drafted_tools],
         "needs_connections": missing,
     }
-    if missing and "not connected" not in result.message.lower():
-        names = " and ".join(PROVIDER_TITLES[p] for p in missing)
-        verb, it = ("is", "it") if len(missing) == 1 else ("are", "them")
-        result.message += (
-            f"\n\n{names} {verb} not connected yet; the workspace owner can connect {it} in "
-            "Settings → Connections."
-        )
+    said = result.message.lower()
+    if missing and "not connected" not in said and "reconnect" not in said:
+        result.message += "\n\n" + connection_note(ctx, missing)
     if issues or applied.errors:
         result.message += "\n\n(Some problems remain in this proposal; they are listed with it.)"
     if ctx["state"] in ("interviewing", "planned"):

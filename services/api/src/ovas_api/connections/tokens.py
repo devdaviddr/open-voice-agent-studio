@@ -51,6 +51,9 @@ class ConnectionAuth:
 
     provider: Provider
     token: Callable[[], Awaitable[str]]
+    #: Called with a token the provider answered 401 to; returns a fresh one or raises
+    #: ConnectionUnavailable (and marks the connection needs_reconnect) when it cannot.
+    rejected: Callable[[str], Awaitable[str]] | None = None
 
 
 def not_connected(provider: Provider) -> ConnectionUnavailable:
@@ -118,8 +121,15 @@ async def _refresh(db: AsyncSession, conn: Connection, provider: Provider) -> st
     if tokens is None:
         # Only the status is logged: the body can echo request details.
         log.warning("%s token refresh refused (HTTP %s)", provider.title, res.status_code)
-        await _mark_needs_reconnect(db, conn)
-        raise needs_reconnect(provider)
+        if res.status_code in (400, 401):  # invalid_grant: revoked or expired for good
+            await _mark_needs_reconnect(db, conn)
+            raise needs_reconnect(provider)
+        await db.commit()  # a 429, a 5xx or an odd answer may pass: keep the connection
+        raise ConnectionUnavailable(
+            "error",
+            f"{provider.title} could not refresh the connection just now "
+            f"(HTTP {res.status_code}). Try again.",
+        )
     now = datetime.now(UTC)
     conn.access_token_encrypted = encrypt(tokens.access_token)
     if tokens.refresh_token:  # Notion rotates refresh tokens; Google keeps the old one
@@ -133,7 +143,9 @@ async def _refresh(db: AsyncSession, conn: Connection, provider: Provider) -> st
     return tokens.access_token
 
 
-async def access_token(db: AsyncSession, workspace_id: uuid.UUID, provider_id: str) -> str:
+async def access_token(
+    db: AsyncSession, workspace_id: uuid.UUID, provider_id: str, *, rejected: str | None = None
+) -> str:
     """A live access token for the workspace's connection, refreshed first when it is (about to
     be) expired. Raises ConnectionUnavailable. The row lock (FOR UPDATE) makes concurrent calls
     wait for one refresh instead of each spending the refresh token (plan DD-3)."""
@@ -150,9 +162,16 @@ async def access_token(db: AsyncSession, workspace_id: uuid.UUID, provider_id: s
         await db.commit()  # release the row lock (commit, not rollback: keeps loaded rows)
         raise needs_reconnect(provider)
     now = datetime.now(UTC)
+    token = decrypt(conn.access_token_encrypted)
+    if rejected is not None and token == rejected:
+        # The provider refused a token that had not expired (revoked, FR-3): refresh once; if
+        # that is refused too, the connection needs reconnecting.
+        if conn.refresh_token_encrypted is None:
+            await _mark_needs_reconnect(db, conn)
+            raise needs_reconnect(provider)
+        return await _refresh(db, conn, provider)
     if _stale(conn, now):
         return await _refresh(db, conn, provider)
-    token = decrypt(conn.access_token_encrypted)
     conn.last_used_at = now
     await db.commit()
     return token
@@ -164,4 +183,7 @@ def connection_auth(db: AsyncSession, workspace_id: uuid.UUID, provider_id: str)
     async def token() -> str:
         return await access_token(db, workspace_id, provider_id)
 
-    return ConnectionAuth(provider=get_provider(provider_id), token=token)
+    async def rejected(old: str) -> str:
+        return await access_token(db, workspace_id, provider_id, rejected=old)
+
+    return ConnectionAuth(provider=get_provider(provider_id), token=token, rejected=rejected)

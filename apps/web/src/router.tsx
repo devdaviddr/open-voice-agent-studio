@@ -12,7 +12,7 @@ import { knowledgeQuery } from '@/api/knowledge'
 import { toolQuery, toolsQuery } from '@/api/tools'
 import { llmQuery } from '@/api/llm'
 import { sessionQuery, sessionsQuery } from '@/api/sessions'
-import { connectionNotice } from '@/lib/connections'
+import { connectionErrorMessage, connectionNotice } from '@/lib/connections'
 import { AppShell } from '@/components/layout/app-shell'
 import { AuthPage } from './routes/auth-page'
 import { BuilderPage } from './builder/builder-page'
@@ -169,7 +169,13 @@ const settingsRoute = createRoute({
   component: function Settings() {
     const s = settingsRoute.useSearch()
     return (
-      <SettingsPage notice={{ connected: s.connected, error: s.connection_error, provider: s.provider }} />
+      <SettingsPage
+        notice={{
+          connected: s.connected,
+          error: s.connection_error && connectionErrorMessage(s.connection_error, s.provider),
+          provider: s.provider,
+        }}
+      />
     )
   },
 })

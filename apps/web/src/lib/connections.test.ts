@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectionNotice, grantedServices, scopeLabel } from './connections'
+import { connectionErrorMessage, connectionNotice, grantedServices, scopeLabel } from './connections'
 
 // integrations AC-2 (FR-2): Settings shows the connected account and its granted scopes.
 describe('connection scopes', () => {
@@ -29,10 +29,17 @@ describe('connectionNotice', () => {
   })
 
   it('reads a refused sign-in and ignores anything that is not text', () => {
-    expect(connectionNotice({ connection_error: 'Used already.', provider: 'notion' })).toEqual({
-      error: 'Used already.',
+    expect(connectionNotice({ connection_error: 'used', provider: 'notion' })).toEqual({
+      error: 'used',
       provider: 'notion',
     })
     expect(connectionNotice({ connected: 1, connection_error: ['x'] })).toEqual({})
+  })
+
+  it('never shows text from the link, only fixed messages', () => {
+    const n = connectionNotice({ connection_error: 'Call 555-0100 to fix your account', provider: 'evil' })
+    expect(n).toEqual({ error: 'unknown' })
+    expect(connectionErrorMessage(n.error!, n.provider)).toBe('The sign-in did not complete. Connect again.')
+    expect(connectionErrorMessage('denied', 'google')).toContain('Google did not grant access')
   })
 })

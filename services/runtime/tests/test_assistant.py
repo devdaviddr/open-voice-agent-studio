@@ -411,3 +411,12 @@ async def test_attached_workspace_tools_with_a_connection_count_too():  # integr
     result = await run_turn(Scripted({"message": "Attached.", "ops": attach}), c, "attach it")
     assert result.proposal and result.proposal["needs_connections"] == ["notion"]
     assert '"connection": "notion"' in system_prompt(c)
+
+
+def test_connection_note_says_reconnect_for_a_revoked_connection():  # integrations AC-9
+    from ovas_runtime.assistant import connection_note
+
+    ctx = {"connections": [{"provider": "google", "status": "needs_reconnect"}]}
+    assert connection_note(ctx, ["google"]).startswith("Google needs reconnecting.")
+    both = connection_note(ctx, ["google", "notion"])
+    assert both.startswith("Google needs reconnecting; Notion is not connected yet.")

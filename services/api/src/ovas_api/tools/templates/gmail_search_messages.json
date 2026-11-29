@@ -15,7 +15,7 @@
   ],
   "definition": {
     "name": "gmail_search_messages",
-    "description": "Search the connected mailbox with a Gmail query (e.g. from:ana@example.com) for the newest matching messages.",
+    "description": "Search the connected mailbox with a Gmail query (e.g. from:ana@example.com). Returns the newest matches with sender, subject, date and a short snippet.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -50,11 +50,15 @@
         "messages": [
           {
             "id": "18c0mockmsg",
-            "threadId": "18c0mockthr"
+            "from": "Ana Ruiz <ana@example.com>",
+            "subject": "Appointment next week",
+            "date": "Mon, 30 Nov 2026 09:00:00 +0000",
+            "snippet": "Hi, could we move Tuesday's appointment to Thursday?"
           }
         ],
-        "resultSizeEstimate": 1
+        "count": 1
       }
-    }
+    },
+    "response_format": "gmail_messages"
   }
 }

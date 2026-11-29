@@ -20,9 +20,10 @@ from sqlalchemy import select, update
 from ovas_api.connections.providers import pkce_challenge
 from ovas_api.crypto import decrypt
 from ovas_api.db import get_sessionmaker
-from ovas_api.models import Connection, OAuthState
+from ovas_api.models import Connection, Membership, OAuthState
 from ovas_api.routes.connections import sign_state
 from ovas_api.tools.gmail import InvalidMessage, gmail_raw
+from ovas_api.tools.templates import templates
 from ovas_core.engine import TextSession, ToolCall
 from ovas_core.spec import AgentSpec
 from ovas_core.testing import FakeLlm
@@ -258,7 +259,7 @@ async def test_reused_expired_forged_or_foreign_state_is_refused(
     assert await callback(owner, params) == {"connected": ["google"]}
     exchanges = len(fake_provider.state.token_requests)
     again = await callback(owner, params)
-    assert "connection_error" in again and "already used" in again["connection_error"][0]
+    assert "connection_error" in again and again["connection_error"] == ["used"]
     assert len(fake_provider.state.token_requests) == exchanges
     assert (await owner.delete("/v1/connections/google")).status_code == 204
 
@@ -266,7 +267,7 @@ async def test_reused_expired_forged_or_foreign_state_is_refused(
     params = await consent(owner)
     body, _, mac = params["state"].partition(".")
     forged = await callback(owner, {**params, "state": f"{body}x.{mac}"})
-    assert "invalid" in forged["connection_error"][0]
+    assert forged["connection_error"] == ["invalid"]
 
     # Expired: the stored sign-in is past its 10 minutes, or the signed one is.
     async with get_sessionmaker()() as db:
@@ -275,27 +276,24 @@ async def test_reused_expired_forged_or_foreign_state_is_refused(
         )
         await db.commit()
     expired = await callback(owner, params)
-    assert "expired" in expired["connection_error"][0]
+    assert expired["connection_error"] == ["expired"]
     old = sign_state({"n": "x", "w": "w", "u": "u", "p": "google", "exp": 1})
-    assert (
-        "invalid or has expired"
-        in (await callback(owner, {"code": "c", "state": old}))["connection_error"][0]
-    )
+    assert (await callback(owner, {"code": "c", "state": old}))["connection_error"] == ["invalid"]
 
     # Foreign: another user (same workspace), or nobody signed in, cannot use the owner's state.
     params = await consent(owner)
     async with make_client() as member:
         await signup(member, "member@example.com")
         foreign = await callback(member, params)
-    assert "someone else" in foreign["connection_error"][0]
+    assert foreign["connection_error"] == ["foreign"]
     params = await consent(owner)
     async with make_client() as anonymous:
-        assert "someone else" in (await callback(anonymous, params))["connection_error"][0]
+        assert (await callback(anonymous, params))["connection_error"] == ["foreign"]
 
     # Denied at the provider.
     fake_provider.state.deny = True
     denied = await callback(owner, await consent(owner))
-    assert "did not grant access" in denied["connection_error"][0]
+    assert denied["connection_error"] == ["denied"]
 
     assert (await owner.get("/v1/connections")).json()["connections"] == []
 
@@ -630,3 +628,75 @@ async def test_no_token_or_client_secret_leaves_the_api(
     for where, text in texts.items():
         for value in forbidden:
             assert value not in text, f"a token or client secret appears in {where}"
+
+
+# ---- review fixes ----
+
+
+async def test_callback_needs_the_user_to_still_be_an_owner(
+    owner, fake_provider
+):  # integrations AC-2
+    assert (await save_app(owner)).status_code == 200
+    params = await consent(owner)
+    async with get_sessionmaker()() as db:  # demoted between Connect and the provider's answer
+        await db.execute(update(Membership).values(role="member"))
+        await db.commit()
+    assert await callback(owner, params) == {
+        "connection_error": ["not_owner"],
+        "provider": ["google"],
+    }
+    assert await stored() is None
+
+
+async def test_revoked_token_is_refreshed_once_then_needs_reconnecting(
+    owner, fake_provider
+):  # integrations AC-3 (FR-3)
+    await connect(owner)
+    tool = await new_tool(owner, FREEBUSY)
+    fake_provider.state.revoke()  # the token has not expired, but the provider refuses it
+    out = await try_tool(owner, tool["id"], {"day": "2026-12-01"})
+    assert out["ok"] is False and out["status"] == "needs_reconnect", out
+    assert (await owner.get("/v1/connections")).json()["connections"][0]["status"] == (
+        "needs_reconnect"
+    )
+
+
+async def test_revoked_access_token_with_a_good_refresh_token_recovers(
+    owner, fake_provider
+):  # integrations AC-3 (FR-3)
+    await connect(owner)
+    tool = await new_tool(owner, FREEBUSY)
+    old = await live_token()
+    fake_provider.state.access_tokens.pop(old)  # only the access token is revoked
+    out = await try_tool(owner, tool["id"], {"day": "2026-12-01"})
+    assert out["ok"] is True, out
+    assert await live_token() != old
+    assert (
+        fake_provider.state.requests[-1].headers["authorization"] == f"Bearer {await live_token()}"
+    )
+
+
+async def test_gmail_search_returns_sender_subject_date_and_snippet(
+    owner, fake_provider
+):  # integrations AC-5 (FR-5)
+    await connect(owner)
+    definition = templates()["gmail_search_messages"].definition.model_dump(mode="json")
+    tool = await new_tool(owner, definition)
+    out = await try_tool(owner, tool["id"], {"query": "from:bo@example.com", "max_results": 3})
+    assert out["ok"] is True, out
+    assert out["body"] == {
+        "messages": [
+            {
+                "id": "msg-1",
+                "from": "Bo <bo@example.com>",
+                "subject": "Appointment",
+                "date": "Mon, 30 Nov 2026 09:00:00 +0000",
+                "snippet": "Can we move my appointment?",
+            }
+        ],
+        "count": 1,
+    }
+    detail = fake_provider.state.requests[-1]
+    assert detail.path == "/gmail/v1/users/me/messages/msg-1"
+    assert detail.query.get("format") == "metadata"
+    assert detail.headers["authorization"] == f"Bearer {await live_token()}"

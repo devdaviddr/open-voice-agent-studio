@@ -49,6 +49,10 @@ class ToolAuth(BaseModel):
 # sending, because templates cannot base64url-encode.
 BodyFormat = Literal["gmail_raw"]
 
+# "gmail_messages" (integrations FR-5): Gmail's list answers only ids, so the API fetches each
+# match's From, Subject, Date and snippet and answers {"messages": [...], "count": n} instead.
+ResponseFormat = Literal["gmail_messages"]
+
 
 class WebhookTool(BaseModel):
     """What a builder defines. Templates use {{param}}, {{secrets.NAME}} and {{variable}}."""
@@ -74,6 +78,9 @@ class WebhookTool(BaseModel):
     )
     body_format: BodyFormat | None = Field(
         default=None, description="Server-side body transform; None sends the body as rendered"
+    )
+    response_format: ResponseFormat | None = Field(
+        default=None, description="Server-side response transform; None returns the answer as is"
     )
 
     @field_validator("name")
