@@ -49,3 +49,21 @@ New Python dependency: `uv add --package <ovas-api|ovas-core|…> <dep>`. New JS
 - Path-scoped rules: `.claude/rules/` (loaded automatically for matching files).
 - Package notes: the `CLAUDE.md` inside each package.
 - Current work: `spec/mvp/` (highest version) → `tasks.md`.
+
+## Agent skills
+
+Process skills are vendored in `.agents/skills/` and apply to every agent, not only Claude. Read
+`docs/agents/README.md` before using one; that is also where the upstream pin lives.
+
+### Issue tracker
+
+GitHub Issues for this repo, via `gh`. See `docs/agents/issue-tracker.md`, including how the skills'
+spec/ticket flow maps onto this repo's spec-driven process (rule 1 wins).
+
+### Triage labels
+
+The five canonical roles, label strings unchanged. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/domain.md`.
