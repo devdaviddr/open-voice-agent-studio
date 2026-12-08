@@ -26,6 +26,27 @@ LLM such as Ollama). MIT licensed.
 - **Keep everything local**: your LLM, Kokoro, Whisper and the embedding model all run on your
   machine by default.
 
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/canvas.png" alt="The canvas: a dental receptionist workflow with agent steps, an extract node collecting variables, a router branching on conditions, and end nodes with outcomes"></td>
+<td width="50%"><img src="docs/images/test-console.png" alt="The test console beside the canvas: a live conversation where the agent collects the caller's name, phone and date, showing which edge fired and the latency of each turn"></td>
+</tr>
+<tr>
+<td align="center"><strong>Design on the canvas</strong><br>steps, routers, variable extraction, outcomes</td>
+<td align="center"><strong>Test by talking to it</strong><br>edges fire, variables fill, every turn timed</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/tool-gallery.png" alt="The integration gallery: ready-made tools for Cal.com, Google Calendar, Gmail and more, each with a key requirement or a connect button"></td>
+<td width="50%"><img src="docs/images/connections.png" alt="Settings, Connections: Google, Notion and Obsidian connections per workspace, with OAuth apps and reconnect states"></td>
+</tr>
+<tr>
+<td align="center"><strong>Connect services</strong><br>tool gallery with ready-made integrations</td>
+<td align="center"><strong>Your services, per workspace</strong><br>OAuth connections for Google, Notion, Obsidian</td>
+</tr>
+</table>
+
 ## Architecture
 
 | Path | Role | Stack | Port |
