@@ -14,9 +14,10 @@ The highest version is current; older ones are frozen history.
 | `product/` | The v1 product contract: FR-1–FR-37, milestones |
 | `mvp/` | The first usable release (0.3.0): implemented |
 | `m0-foundation/` | Repo foundations (layout, checks, Claude setup) |
+| `agent-skills/` | Matt Pocock's process skills vendored in `.agents/skills/` with this repo's tracker conventions: implemented |
 | `tools/` | Webhook tools, secrets, gallery, Tool call node (first slice of M3): implemented, 0.4.0 |
 | `builder-assistant/` | Build and edit agents by chatting (FR-36): implemented, 0.5.0 |
-| `integrations/` | Google (Gmail, Calendar), Notion and Obsidian connections (FR-37): 1.0 implemented (0.6.0); 1.1 Obsidian draft |
+| `integrations/` | Google (Gmail, Calendar), Notion and Obsidian connections (FR-37): 1.0 and 1.1 implemented (0.6.0) |
 
 ## Workflow
 
