@@ -30,5 +30,5 @@ updated: 2026-12-04
 - [x] Every functional requirement (FR-N) has at least one task.
 - [x] Every acceptance criterion (AC-N) has a verifying check.
 - [x] All tasks checked off.
-- [ ] `spec.md` status bumped to approved by the maintainer (merge of this PR).
-- [ ] AC-4 verified in a fresh clone after merge.
+- [x] `spec.md` status bumped to approved by the maintainer (merge of PR #87).
+- [x] AC-4 verified in a fresh clone after merge (2026-12-09, develop: `## Agent skills` block in CLAUDE.md links all three docs/agents files; 27 vendored skills present).
