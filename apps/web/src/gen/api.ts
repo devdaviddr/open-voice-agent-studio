@@ -2637,21 +2637,29 @@ export interface components {
     /**
      * SettingsOverride
      * @description Per-node overrides; unset fields inherit the agent's settings.
+     *
+     *     ``turn`` (voice/1.0.0 FR-3, T-5) overrides turn-taking for the node:
+     *     sensitivity and the interruptions (barge-in) switch.
      */
     'SettingsOverride-Input': {
       /** Language */
       language?: string | null
       llm?: components['schemas']['LlmSettings-Input'] | null
+      turn?: components['schemas']['TurnSettings-Input'] | null
       voice?: components['schemas']['VoiceSettings-Input'] | null
     }
     /**
      * SettingsOverride
      * @description Per-node overrides; unset fields inherit the agent's settings.
+     *
+     *     ``turn`` (voice/1.0.0 FR-3, T-5) overrides turn-taking for the node:
+     *     sensitivity and the interruptions (barge-in) switch.
      */
     'SettingsOverride-Output': {
       /** Language */
       language: string | null
       llm: components['schemas']['LlmSettings-Output'] | null
+      turn: components['schemas']['TurnSettings-Output'] | null
       voice: components['schemas']['VoiceSettings-Output'] | null
     }
     /** SignIn */

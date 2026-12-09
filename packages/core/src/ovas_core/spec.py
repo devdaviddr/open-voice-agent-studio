@@ -60,11 +60,16 @@ class AgentSettings(Model):
 
 
 class SettingsOverride(Model):
-    """Per-node overrides; unset fields inherit the agent's settings."""
+    """Per-node overrides; unset fields inherit the agent's settings.
+
+    ``turn`` (voice/1.0.0 FR-3, T-5) overrides turn-taking for the node:
+    sensitivity and the interruptions (barge-in) switch.
+    """
 
     language: str | None = None
     voice: VoiceSettings | None = None
     llm: LlmSettings | None = None
+    turn: TurnSettings | None = None
 
 
 # --- references -----------------------------------------------------------------------------

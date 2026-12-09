@@ -1,13 +1,16 @@
 """Compile an AgentSpec into a Pipecat pipeline (spec/voice/1.0.0 FR-1, DD-1).
 
 Pipecat owns the media loop; the workflow engine owns the conversation brain. This module
-only *compiles*: graph walk, effective per-node settings and the processor chain. Live
-transport wiring is T-2, real provider adapters are T-3 and the engine bridge is T-4.
+only *compiles*: graph walk, effective per-node settings (including T-5 turn-taking:
+VAD + smart-turn params and the barge-in switch) and the processor chain. Live transport
+wiring is T-2, real provider adapters are T-3 and the engine bridge is T-4.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
+from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.services.llm_service import LLMService
@@ -15,6 +18,11 @@ from pipecat.services.settings import LLMSettings, STTSettings, TTSSettings
 from pipecat.services.stt_service import STTService
 from pipecat.services.tts_service import TTSService
 from pipecat.transports.base_transport import BaseTransport
+from pipecat.turns.user_start import TranscriptionUserTurnStartStrategy, VADUserTurnStartStrategy
+from pipecat.turns.user_stop.turn_analyzer_user_turn_stop_strategy import (
+    TurnAnalyzerUserTurnStopStrategy,
+)
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
 from ovas_core.spec import AgentSpec, AgentStepNode, LlmSettings, Node, TurnSettings, VoiceSettings
 from ovas_runtime.pipeline.pronunciation import PronunciationRewriter
@@ -25,6 +33,16 @@ SENSITIVITY_VAD: dict[str, VADParams] = {
     "low": VADParams(confidence=0.85, start_secs=0.30, stop_secs=0.30, min_volume=0.80),
     "medium": VADParams(),
     "high": VADParams(confidence=0.60, start_secs=0.10, stop_secs=0.10, min_volume=0.40),
+}
+
+# Same sensitivity dial on the smart-turn end-of-turn analyzer (T-5, FR-3): the
+# analyzer closes the user's turn on its model *or* after `stop_secs` of silence,
+# so tightening that window makes turn boundaries snappier and loosening it more
+# patient. "medium" keeps pipecat's shipped defaults.
+SENSITIVITY_SMART_TURN: dict[str, SmartTurnParams] = {
+    "low": SmartTurnParams(stop_secs=4.0),
+    "medium": SmartTurnParams(),
+    "high": SmartTurnParams(stop_secs=2.0),
 }
 
 
@@ -47,7 +65,7 @@ def effective_settings(spec: AgentSpec, node: Node | None) -> EffectiveSettings:
         language=overrides.language or base.language,
         voice=overrides.voice or base.voice,
         llm=overrides.llm or base.llm,
-        turn=base.turn,
+        turn=overrides.turn or base.turn,
     )
 
 
@@ -92,11 +110,38 @@ class VoicePipeline:
     entry: EffectiveSettings
     initial_messages: list[dict[str, str]]
     vad_params: VADParams
+    smart_turn_params: SmartTurnParams
     interruptions_enabled: bool
 
     def settings_for(self, spec: AgentSpec, node: Node) -> EffectiveSettings:
         """Effective settings when the engine moves to `node` mid-session (FR-3)."""
         return effective_settings(spec, node)
+
+    def user_turn_strategies(self, turn: TurnSettings | None = None) -> UserTurnStrategies:
+        """Compile a TurnSettings into pipecat user-turn strategies (T-5, FR-3).
+
+        The start strategies carry the barge-in switch: with ``interruptions``
+        off the user turn starts *without* broadcasting an InterruptionFrame,
+        so agent speech is never cancelled (AC-6) while the utterance is still
+        captured for transcription. End-of-turn detection is pipecat's default
+        smart-turn analyzer, with the sensitivity-derived stop window. The v3
+        ONNX model ships inside the pipecat wheel: local weights, no network
+        at compile time (AC-10); tests assert wiring, never inference.
+        """
+        t = turn if turn is not None else self.entry.turn
+        return UserTurnStrategies(
+            start=[
+                VADUserTurnStartStrategy(enable_interruptions=t.interruptions),
+                TranscriptionUserTurnStartStrategy(enable_interruptions=t.interruptions),
+            ],
+            stop=[
+                TurnAnalyzerUserTurnStopStrategy(
+                    turn_analyzer=LocalSmartTurnAnalyzerV3(
+                        params=SENSITIVITY_SMART_TURN[t.sensitivity]
+                    )
+                )
+            ],
+        )
 
     def service_settings(
         self, eff: EffectiveSettings, spec: AgentSpec
@@ -163,5 +208,6 @@ def build_voice_pipeline(
         entry=entry,
         initial_messages=initial_messages,
         vad_params=SENSITIVITY_VAD[entry.turn.sensitivity],
+        smart_turn_params=SENSITIVITY_SMART_TURN[entry.turn.sensitivity],
         interruptions_enabled=entry.turn.interruptions,
     )
