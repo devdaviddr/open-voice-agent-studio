@@ -13,12 +13,14 @@ from .builder import (
     effective_settings,
     entry_agent_step,
 )
+from .pronunciation import PronunciationRewriter
 from .session import VoiceSessionManager
 
 __all__ = [
     "EffectiveSettings",
     "EngineLLMService",
     "KokoroTTSAdapter",
+    "PronunciationRewriter",
     "VoicePipeline",
     "VoiceSessionManager",
     "WhisperSTTAdapter",
