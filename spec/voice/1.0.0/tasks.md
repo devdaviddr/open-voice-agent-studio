@@ -27,7 +27,7 @@ updated: 2026-12-09
 | T-5 | Turn-taking: VAD + smart-turn configured from agent settings; barge-in on/off and sensitivity; per-node overrides | FR-3 | T-4 | AC-2, AC-6 | [ ] |
 | T-6 | Instrumentation: `turn_latency` events (speech-end → first audio + provider durations), `speaking_*` / `user_speaking` events; sessions API `latency` view; Sessions page p50 + detail breakdown | FR-6, FR-9 | T-4 | AC-5 | [ ] |
 | T-7 | Recording: server-side WAV of every voice session; `recordings` table + migration; retention job (default 30 days) and session-delete cascade | FR-7 | T-4 | AC-8 | [ ] |
-| T-8 | Console voice mode UI: voice toggle for draft/versions, mic permission, mute, agent/user speaking states, end button, live transcript; user-gesture start (NFR-3) | FR-8 | T-2 | AC-1 through the real console | [ ] |
+| T-8 | Console voice mode UI: voice toggle for draft/versions, mic permission, mute, agent/user speaking states, end button, live transcript; user-gesture start (NFR-3) | FR-8 | T-2 | AC-1 through the real console | [x] |
 | T-9 | Pronunciation dictionary applied to text immediately before synthesis | FR-5 | T-3 | AC-7 | [ ] |
 | T-10 | CI: canned WAV + fake STT/TTS + stub LLM e2e (node changes, events stored, no provider network); `scripts/voice_bench.py` and a measured NFR-1/NFR-2 run attached to the implementation PR | AC-10, NFR-1, NFR-2 | T-5..T-8 | AC-10; bench numbers recorded | [ ] |
 

@@ -5,6 +5,8 @@ import {
   CircleStop,
   Loader2,
   Mic,
+  MicOff,
+  Phone,
   Play,
   RotateCcw,
   Send,
@@ -15,9 +17,10 @@ import {
   X,
 } from 'lucide-react'
 import { cn } from 'cn'
-import { NotRunnableError, startSession, type SessionTarget } from '@/api/sessions'
+import { NotRunnableError, sessionQuery, startSession, type SessionTarget } from '@/api/sessions'
 import { SttError, transcribe as speechToText } from '@/api/stt'
 import { synthesize } from '@/api/tts'
+import { VoiceError, createVoiceCall, transcriptItems, watchSpeaking, type VoiceCall } from '@/api/voice'
 import { versionsQuery } from '@/api/versions'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -171,6 +174,14 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   const readAloudRef = useRef(readAloud)
   readAloudRef.current = readAloud
   const bottom = useRef<HTMLDivElement>(null)
+  // Voice mode (voice/1.0.0 FR-8, T-8): WebRTC call state, kept out of the text path.
+  const [mode, setMode] = useState<'text' | 'voice'>('text')
+  const [muted, setMuted] = useState(false)
+  const [speaking, setSpeaking] = useState({ agent: false, user: false })
+  const voice = useRef<VoiceCall | null>(null)
+  const watchers = useRef<{ stop: () => void }[]>([])
+  const out = useRef<HTMLAudioElement>(null)
+  const lastSeq = useRef(0)
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })
@@ -178,6 +189,28 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   useEffect(() => {
     return () => stop()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Live transcript: voice sessions store their turns as session events (FR-6),
+  // so the call polls the session detail while it is live and appends new rows.
+  const voiceLive = mode === 'voice' && status === 'live'
+  const { data: voiceDetail } = useQuery({
+    ...sessionQuery(sessionId ?? ''),
+    enabled: voiceLive && Boolean(sessionId),
+    refetchInterval: 2000,
+    retry: false,
+  })
+  useEffect(() => {
+    if (!voiceDetail) return
+    const fresh = transcriptItems(voiceDetail.events).filter((i) => i.seq > lastSeq.current)
+    if (!fresh.length) return
+    lastSeq.current = Math.max(...fresh.map((i) => i.seq))
+    setItems((xs) => [
+      ...xs,
+      ...fresh.map((i): Item =>
+        i.kind === 'user' ? { kind: 'user', text: i.text, voice: true } : { kind: 'agent', text: i.text },
+      ),
+    ])
+  }, [voiceDetail])
 
   function speak(text: string, voice: Voice) {
     // Each step catches its own failure: a rejected or stuck promise would silence the queue.
@@ -317,6 +350,61 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     }
   }
 
+  // Voice mode (FR-8): started only from the Start button's click, so the mic
+  // permission prompt and audio playback ride a user gesture (NFR-3).
+  async function startVoice() {
+    stop()
+    setItems([])
+    lastSeq.current = 0
+    setStatus('connecting')
+    const t: SessionTarget = target === 'draft' || target === 'live' ? target : Number(target)
+    let reachedLive = false
+    const call = createVoiceCall(
+      { agentId, target: t, endUserId: endUser.trim() || null },
+      {
+        onStatus: (s) => {
+          if (s === 'live') {
+            reachedLive = true
+            setStatus('live')
+            setItems((xs) => [
+              ...xs,
+              { kind: 'event', text: 'Voice call live — talk; the agent answers out loud.' },
+            ])
+          } else if (s === 'failed') {
+            setStatus('ended')
+            if (reachedLive) fail('The voice call dropped. Start a new one to continue.')
+          } else if (s === 'ended') setStatus('ended')
+        },
+        onRemoteStream: (stream) => {
+          if (out.current) out.current.srcObject = stream
+          watchers.current.push({
+            stop: watchSpeaking(stream, (b) => setSpeaking((x) => ({ ...x, agent: b }))),
+          })
+        },
+        onError: (m) => fail(m, 'warn'),
+      },
+    )
+    voice.current = call
+    try {
+      await call.start()
+      const local = call.localStream
+      if (local)
+        watchers.current.push({
+          stop: watchSpeaking(local, (b) => setSpeaking((x) => ({ ...x, user: b }))),
+        })
+    } catch (e) {
+      voice.current = null
+      setStatus('idle')
+      const message =
+        e instanceof NotRunnableError
+          ? `${e.message} (${e.issues.length} problems)`
+          : e instanceof VoiceError
+            ? e.message
+            : (e as Error).message
+      setItems((xs) => [...xs, { kind: 'event', tone: 'error', text: message }])
+    }
+  }
+
   function stop() {
     if (ws.current && ws.current.readyState === WebSocket.OPEN)
       ws.current.send(JSON.stringify({ type: 'end' }))
@@ -325,6 +413,14 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     audio.current.current?.pause()
     audio.current.queue = Promise.resolve()
     stopRecording(true)
+    // Voice: end the call, close the peer, stop the mic and the level watchers.
+    for (const w of watchers.current) w.stop()
+    watchers.current = []
+    voice.current?.end()
+    voice.current = null
+    if (out.current) out.current.srcObject = null
+    setSpeaking({ agent: false, user: false })
+    setMuted(false)
     track({ type: 'local:reset' })
   }
 
@@ -472,7 +568,28 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
             onChange={(e) => setEndUser(e.target.value)}
           />
         </div>
-        <div className="col-span-2 flex gap-2">
+        <div className="col-span-2 flex items-center gap-2">
+          {/* Text vs voice mode (FR-8); switching is locked while a session runs. */}
+          <div role="group" aria-label="Test mode" className="flex gap-1">
+            <Button
+              size="xs"
+              variant={mode === 'text' ? 'secondary' : 'ghost'}
+              aria-pressed={mode === 'text'}
+              disabled={status === 'live' || status === 'connecting'}
+              onClick={() => setMode('text')}
+            >
+              Text
+            </Button>
+            <Button
+              size="xs"
+              variant={mode === 'voice' ? 'secondary' : 'ghost'}
+              aria-pressed={mode === 'voice'}
+              disabled={status === 'live' || status === 'connecting'}
+              onClick={() => setMode('voice')}
+            >
+              Voice
+            </Button>
+          </div>
           {status === 'live' || status === 'connecting' ? (
             <Button
               size="sm"
@@ -483,18 +600,30 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
                 setStatus('ended')
               }}
             >
-              <CircleStop className="size-3.5" /> End session
+              <CircleStop className="size-3.5" /> {mode === 'voice' ? 'End call' : 'End session'}
             </Button>
           ) : (
             <Button
               size="sm"
               className="flex-1"
               disabled={draftNotReady}
-              onClick={() => void start()}
-              title={draftNotReady ? 'Save and fix the draft first' : undefined}
+              onClick={() => void (mode === 'voice' ? startVoice() : start())}
+              title={
+                draftNotReady
+                  ? 'Save and fix the draft first'
+                  : mode === 'voice'
+                    ? 'Click to call; the browser will ask for microphone access'
+                    : undefined
+              }
             >
-              {status === 'ended' ? <RotateCcw className="size-3.5" /> : <Play className="size-3.5" />}
-              {status === 'ended' ? 'New session' : 'Start session'}
+              {status === 'ended' ? (
+                <RotateCcw className="size-3.5" />
+              ) : mode === 'voice' ? (
+                <Phone className="size-3.5" />
+              ) : (
+                <Play className="size-3.5" />
+              )}
+              {status === 'ended' ? 'New session' : mode === 'voice' ? 'Start voice call' : 'Start session'}
             </Button>
           )}
         </div>
@@ -553,61 +682,92 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
           <div ref={bottom} />
         </div>
       </ScrollArea>
-      <form onSubmit={send} className="flex gap-2 border-t p-3">
-        <Button
-          type="button"
-          size="icon"
-          variant={mic === 'recording' ? 'destructive' : 'outline'}
-          aria-label={mic === 'recording' ? 'Stop and send recording' : 'Talk as the caller'}
-          aria-pressed={mic === 'recording'}
-          title={mic === 'recording' ? 'Stop and send' : 'Push to talk'}
-          disabled={status !== 'live' || mic === 'transcribing'}
-          onClick={() => (mic === 'recording' ? stopRecording() : void startRecording())}
-        >
-          {mic === 'recording' ? (
-            <Square className="size-3.5 fill-current" />
-          ) : mic === 'transcribing' ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Mic className="size-4" />
-          )}
-        </Button>
-        {mic === 'idle' ? (
-          <Input
-            aria-label="Message as the caller"
-            placeholder={status === 'live' ? 'Type or press the mic…' : 'Start a session first'}
+      {mode === 'voice' && (status === 'live' || status === 'connecting') ? (
+        // Call controls (FR-8): mute + visible agent/user speaking state.
+        <div className="flex items-center gap-3 border-t p-3">
+          <Button
+            size="icon"
+            variant={muted ? 'destructive' : 'outline'}
+            aria-pressed={muted}
+            aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+            title={muted ? 'Unmute' : 'Mute'}
             disabled={status !== 'live'}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-        ) : (
-          <div
-            className="border-input text-muted-foreground flex h-9 flex-1 items-center gap-2 rounded-md border px-3 text-sm"
-            role="status"
+            onClick={() => {
+              const m = !muted
+              setMuted(m)
+              voice.current?.setMuted(m)
+            }}
+          >
+            {muted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+          </Button>
+          <div role="status" aria-live="polite" className="text-muted-foreground flex gap-3 text-xs">
+            <span className={speaking.agent ? 'text-foreground font-medium' : undefined}>
+              {speaking.agent ? 'Agent is speaking…' : 'Agent quiet'}
+            </span>
+            <span className={speaking.user ? 'text-foreground font-medium' : undefined}>
+              {muted ? 'You are muted' : speaking.user ? 'You are speaking…' : 'Mic open'}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={send} className="flex gap-2 border-t p-3">
+          <Button
+            type="button"
+            size="icon"
+            variant={mic === 'recording' ? 'destructive' : 'outline'}
+            aria-label={mic === 'recording' ? 'Stop and send recording' : 'Talk as the caller'}
+            aria-pressed={mic === 'recording'}
+            title={mic === 'recording' ? 'Stop and send' : 'Push to talk'}
+            disabled={status !== 'live' || mic === 'transcribing'}
+            onClick={() => (mic === 'recording' ? stopRecording() : void startRecording())}
           >
             {mic === 'recording' ? (
-              <>
-                <span className="size-2 animate-pulse rounded-full bg-rose-500" aria-hidden />
-                Listening… {Math.floor(clipMs / 1000)}s
-                <Button
-                  type="button"
-                  variant="link"
-                  size="xs"
-                  className="ml-auto"
-                  onClick={() => stopRecording(true)}
-                >
-                  Cancel
-                </Button>
-              </>
+              <Square className="size-3.5 fill-current" />
+            ) : mic === 'transcribing' ? (
+              <Loader2 className="size-4 animate-spin" />
             ) : (
-              'Transcribing…'
+              <Mic className="size-4" />
             )}
-          </div>
-        )}
-        <Button type="submit" size="icon" aria-label="Send" disabled={status !== 'live' || !text.trim()}>
-          <Send className="size-4" />
-        </Button>
-      </form>
+          </Button>
+          {mic === 'idle' ? (
+            <Input
+              aria-label="Message as the caller"
+              placeholder={status === 'live' ? 'Type or press the mic…' : 'Start a session first'}
+              disabled={status !== 'live'}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          ) : (
+            <div
+              className="border-input text-muted-foreground flex h-9 flex-1 items-center gap-2 rounded-md border px-3 text-sm"
+              role="status"
+            >
+              {mic === 'recording' ? (
+                <>
+                  <span className="size-2 animate-pulse rounded-full bg-rose-500" aria-hidden />
+                  Listening… {Math.floor(clipMs / 1000)}s
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="xs"
+                    className="ml-auto"
+                    onClick={() => stopRecording(true)}
+                  >
+                    Cancel
+                  </Button>
+                </>
+              ) : (
+                'Transcribing…'
+              )}
+            </div>
+          )}
+          <Button type="submit" size="icon" aria-label="Send" disabled={status !== 'live' || !text.trim()}>
+            <Send className="size-4" />
+          </Button>
+        </form>
+      )}
+      {/* Agent's live audio leg; attached by onRemoteStream during a voice call. */}
+      <audio ref={out} autoPlay playsInline className="hidden" aria-label="Agent voice" />
       {sessionId && (
         <p className="text-muted-foreground border-t px-4 py-2 text-[11px]">
           Saved to{' '}
