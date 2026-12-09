@@ -746,7 +746,7 @@
     },
     "SettingsOverride": {
       "additionalProperties": false,
-      "description": "Per-node overrides; unset fields inherit the agent's settings.",
+      "description": "Per-node overrides; unset fields inherit the agent's settings.\n\n``turn`` (voice/1.0.0 FR-3, T-5) overrides turn-taking for the node:\nsensitivity and the interruptions (barge-in) switch.",
       "properties": {
         "language": {
           "anyOf": [
@@ -770,6 +770,17 @@
           ],
           "default": null
         },
+        "turn": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TurnSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "voice": {
           "anyOf": [
             {
@@ -785,7 +796,8 @@
       "required": [
         "language",
         "voice",
-        "llm"
+        "llm",
+        "turn"
       ],
       "title": "SettingsOverride",
       "type": "object"

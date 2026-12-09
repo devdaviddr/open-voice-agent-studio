@@ -15,9 +15,11 @@ in batches exactly like text mode; session limits from the spec (idle timeout, m
 duration) are enforced here, over the voice turn stream.
 
 The pipeline is the one the builder compiles (FR-1): transport in -> STT -> user
-aggregator (VAD/turn-taking live here in pipecat 1.18) -> LLM -> pronunciation
-rewriter (T-9, FR-5: term -> say applied immediately before synthesis) -> TTS ->
-assistant aggregator -> transport out.
+aggregator (VAD/turn-taking live here in pipecat 1.18; T-5 configures them from
+agent settings: sensitivity -> VAD + smart-turn windows, interruptions -> the
+barge-in switch on the start strategies, re-applied per node on node changes) ->
+LLM -> pronunciation rewriter (T-9, FR-5: term -> say applied immediately before
+synthesis) -> TTS -> assistant aggregator -> transport out.
 """
 
 import asyncio
@@ -63,7 +65,7 @@ from ovas_runtime.llm import OpenAICompatibleLlm
 from ovas_runtime.pipeline.bridge import EngineLLMService
 
 from .adapters import KokoroTTSAdapter, WhisperSTTAdapter
-from .builder import build_voice_pipeline
+from .builder import SENSITIVITY_VAD, build_voice_pipeline
 
 log = logging.getLogger("ovas.runtime.voice")
 
@@ -114,6 +116,8 @@ class VoiceEvents:
         self._vp: Any = None
         self._spec: AgentSpec | None = None
         self._worker: PipelineWorker | None = None
+        self._vad_analyzer: Any = None
+        self._user_agg: Any = None
         self._events: list[dict[str, Any]] = []
         self._lock = asyncio.Lock()
         self._streamed_tokens = False
@@ -123,16 +127,32 @@ class VoiceEvents:
     def bind(self, bridge: EngineLLMService) -> None:
         self._bridge = bridge
 
-    def attach(self, vp: Any, spec: AgentSpec, worker: PipelineWorker) -> None:
-        """Wire per-node media re-apply: needs the compiled pipeline + live worker."""
+    def attach(
+        self,
+        vp: Any,
+        spec: AgentSpec,
+        worker: PipelineWorker,
+        *,
+        vad_analyzer: Any = None,
+        user_agg: Any = None,
+    ) -> None:
+        """Wire per-node re-apply: needs the compiled pipeline + live worker, and
+        (T-5) the live VAD analyzer and user aggregator to retune turn-taking on."""
         self._vp, self._spec, self._worker = vp, spec, worker
+        self._vad_analyzer, self._user_agg = vad_analyzer, user_agg
 
     async def _reapply_media_settings(self, node_id: str) -> None:
-        """T-4: node changes re-apply per-node settings without tearing down media.
+        """T-4/T-5: node changes re-apply per-node settings without tearing down media.
 
         The LLM half is per-call inside the engine (``engine._model()``); the media
         half (STT language, TTS voice) travels as pipecat control frames through the
-        *same* live services and transport — no pipeline rebuild.
+        *same* live services and transport — no pipeline rebuild. The turn-taking
+        half (T-5, per-node overrides): the VAD analyzer is ours to retune through
+        its public ``set_params``, and the user-turn strategies swap in place via
+        the user aggregator's turn controller — the same idempotent
+        ``update_strategies`` pipecat itself runs when an STT service recommends
+        strategies mid-call (1.18 exposes no public frame for it, so this is one
+        guarded private hop; a missed turn re-tune must never drop the call).
         """
         if self._vp is None or self._spec is None or self._worker is None:
             return
@@ -145,6 +165,18 @@ class VoiceEvents:
             )
         except Exception:  # a missed settings update must never drop the call
             log.exception("could not re-apply media settings for node %s", node_id)
+        if self._vad_analyzer is not None:
+            try:
+                self._vad_analyzer.set_params(SENSITIVITY_VAD[eff.turn.sensitivity])
+            except Exception:  # same rule: retuning sensitivity is best-effort
+                log.exception("could not re-apply VAD params for node %s", node_id)
+        if self._user_agg is not None:
+            try:
+                controller = getattr(self._user_agg, "_user_turn_controller", None)
+                if controller is not None:
+                    await controller.update_strategies(self._vp.user_turn_strategies(eff.turn))
+            except Exception:
+                log.exception("could not re-apply turn strategies for node %s", node_id)
 
     async def emit(self, kind: str, payload: dict[str, Any]) -> None:
         if kind == "token":
@@ -267,21 +299,33 @@ class VoiceSessionManager:
 
         vp = build_voice_pipeline(spec, stt=stt, llm=llm, tts=tts)
 
-        user_params = LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer(params=vp.vad_params))
+        # T-5 (FR-3): turn-taking comes from the entry node's effective settings —
+        # sensitivity drives the VAD analyzer and the smart-turn stop window, and
+        # the interruptions switch rides on the start strategies so user speech
+        # only interrupts the agent when the agent allows it (AC-2 / AC-6).
+        vad_analyzer = SileroVADAnalyzer(params=vp.vad_params)
+        user_params = LLMUserAggregatorParams(vad_analyzer=vad_analyzer)
+        strategies = vp.user_turn_strategies()
         if user_turn_stop_timeout is not None:
-            # TranscriptionFrame-only injection has no VAD audio, and the default
-            # turn-analyzer stop strategy would wait the full stop timeout; a short
-            # speech timeout closes injected turns promptly (tests only).
-            user_params.user_turn_strategies = UserTurnStrategies(
-                stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=user_turn_stop_timeout)]
+            # TranscriptionFrame-only injection has no VAD audio, and the smart-turn
+            # stop strategy would wait the full stop timeout; a short speech timeout
+            # closes injected turns promptly (tests only). Start strategies — which
+            # carry the barge-in switch — stay as configured.
+            strategies = UserTurnStrategies(
+                start=strategies.start,
+                stop=[
+                    SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=user_turn_stop_timeout)
+                ],
             )
+        user_params.user_turn_strategies = strategies
         context = LLMContext(messages=cast("list[LLMContextMessage]", vp.initial_messages))
         pair = LLMContextAggregatorPair(context, user_params=user_params)
+        user_agg = pair.user()
         pipeline = Pipeline(
             [
                 transport.input(),
                 vp.stt,
-                pair.user(),
+                user_agg,
                 vp.llm,
                 vp.pronunciation,  # T-9 (FR-5): dictionary applied just before synthesis
                 vp.tts,
@@ -309,7 +353,7 @@ class VoiceSessionManager:
             engine=engine,
             events=events,
         )
-        events.attach(vp, spec, worker)
+        events.attach(vp, spec, worker, vad_analyzer=vad_analyzer, user_agg=user_agg)
 
         @transport.event_handler("on_client_connected")
         async def _connected(_transport: Any, _conn: Any) -> None:

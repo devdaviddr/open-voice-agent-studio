@@ -24,7 +24,7 @@ updated: 2026-12-09
 | T-2 | WebRTC path: runtime WebRTC endpoint + API proxy (`POST /v1/voice/sessions/{id}/offer`, `PATCH /v1/voice/ice` per DD-3); a dev mic page completes a hello voice call | FR-2 | T-1 | AC-1 manual (host ICE, localhost) | [x] |
 | T-3 | Provider adapters: whisper STT + kokoro TTS over their HTTP APIs, passing `language`, voice, speed; node overrides re-apply mid-session | FR-4 | T-1 | AC-4, AC-9 | [x] |
 | T-4 | Engine bridge: each completed user turn runs the existing text-mode engine step (edges, tools, extracts, node change); node changes re-apply per-node settings without tearing down media | FR-2, DD-2 | T-2, T-3 | AC-1, AC-3 | [x] |
-| T-5 | Turn-taking: VAD + smart-turn configured from agent settings; barge-in on/off and sensitivity; per-node overrides | FR-3 | T-4 | AC-2, AC-6 | [ ] |
+| T-5 | Turn-taking: VAD + smart-turn configured from agent settings; barge-in on/off and sensitivity; per-node overrides | FR-3 | T-4 | AC-2, AC-6 | [x] |
 | T-6 | Instrumentation: `turn_latency` events (speech-end → first audio + provider durations), `speaking_*` / `user_speaking` events; sessions API `latency` view; Sessions page p50 + detail breakdown | FR-6, FR-9 | T-4 | AC-5 | [ ] |
 | T-7 | Recording: server-side WAV of every voice session; `recordings` table + migration; retention job (default 30 days) and session-delete cascade | FR-7 | T-4 | AC-8 | [ ] |
 | T-8 | Console voice mode UI: voice toggle for draft/versions, mic permission, mute, agent/user speaking states, end button, live transcript; user-gesture start (NFR-3) | FR-8 | T-2 | AC-1 through the real console | [x] |
