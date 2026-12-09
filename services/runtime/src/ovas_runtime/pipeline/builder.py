@@ -17,6 +17,7 @@ from pipecat.services.tts_service import TTSService
 from pipecat.transports.base_transport import BaseTransport
 
 from ovas_core.spec import AgentSpec, AgentStepNode, LlmSettings, Node, TurnSettings, VoiceSettings
+from ovas_runtime.pipeline.pronunciation import PronunciationRewriter
 
 # Agent "turn-taking sensitivity" (core spec TurnSettings) -> pipecat VAD thresholds.
 # low = slower but fewer false triggers; high = snappier but more eager to cut in.
@@ -74,13 +75,20 @@ def entry_agent_step(spec: AgentSpec) -> AgentStepNode | None:
 
 @dataclass
 class VoicePipeline:
-    """A compiled, not-yet-running voice pipeline plus everything T-2..T-4 need from it."""
+    """A compiled, not-yet-running voice pipeline plus everything T-2..T-4 need from it.
+
+    ``pronunciation`` (T-9, FR-5) is the rewriter built from ``spec.pronunciation``;
+    the session composer inserts it between ``llm`` and ``tts`` in the live pipeline,
+    immediately before synthesis. It is not part of the trivial compiled ``pipeline``
+    above, which stays a structure-compile artifact for T-1's checks.
+    """
 
     pipeline: Pipeline
     processors: list[object]
     stt: STTService
     llm: LLMService
     tts: TTSService
+    pronunciation: PronunciationRewriter
     entry: EffectiveSettings
     initial_messages: list[dict[str, str]]
     vad_params: VADParams
@@ -151,6 +159,7 @@ def build_voice_pipeline(
         stt=stt,
         llm=llm,
         tts=tts,
+        pronunciation=PronunciationRewriter.from_spec(spec),
         entry=entry,
         initial_messages=initial_messages,
         vad_params=SENSITIVITY_VAD[entry.turn.sensitivity],

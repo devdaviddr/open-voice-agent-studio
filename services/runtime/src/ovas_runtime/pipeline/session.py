@@ -13,6 +13,11 @@ same ``TextSession`` the text WebSocket builds, and the pipeline's LLM slot is t
 Engine events (user/assistant messages, node changes, ended) are flushed to the API
 in batches exactly like text mode; session limits from the spec (idle timeout, max
 duration) are enforced here, over the voice turn stream.
+
+The pipeline is the one the builder compiles (FR-1): transport in -> STT -> user
+aggregator (VAD/turn-taking live here in pipecat 1.18) -> LLM -> pronunciation
+rewriter (T-9, FR-5: term -> say applied immediately before synthesis) -> TTS ->
+assistant aggregator -> transport out.
 """
 
 import asyncio
@@ -278,6 +283,7 @@ class VoiceSessionManager:
                 vp.stt,
                 pair.user(),
                 vp.llm,
+                vp.pronunciation,  # T-9 (FR-5): dictionary applied just before synthesis
                 vp.tts,
                 pair.assistant(),
                 transport.output(),
