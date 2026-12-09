@@ -5,6 +5,7 @@ enforced by tests/test_pipecat_containment.py so the pin can be upgraded in one 
 """
 
 from .adapters import KokoroTTSAdapter, WhisperSTTAdapter
+from .bridge import EngineLLMService
 from .builder import (
     EffectiveSettings,
     VoicePipeline,
@@ -16,6 +17,7 @@ from .session import VoiceSessionManager
 
 __all__ = [
     "EffectiveSettings",
+    "EngineLLMService",
     "KokoroTTSAdapter",
     "VoicePipeline",
     "VoiceSessionManager",
