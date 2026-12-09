@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 
 from ovas_core.engine import TextSession
 from ovas_core.spec import AgentSpec
@@ -17,9 +18,13 @@ from ovas_runtime.api_client import ApiClient
 from ovas_runtime.assistant import run_turn
 from ovas_runtime.config import get_settings
 from ovas_runtime.llm import OpenAICompatibleLlm
+from ovas_runtime.pipeline.session import VoiceSessionManager
 
 log = logging.getLogger("ovas.runtime")
 app = FastAPI(title="Open Voice Agent Studio runtime", version=__version__)
+
+# Live WebRTC voice sessions (T-2); keyed by pipecat pc_id after the offer.
+voice = VoiceSessionManager()
 
 # Streamed tokens go to the browser but are not stored; the full message is.
 NOT_STORED = {"token"}
@@ -37,6 +42,43 @@ def make_llm(llm: dict[str, Any]) -> OpenAICompatibleLlm:
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "version": __version__}
+
+
+@app.post("/v1/voice/sessions/{session_id}/offer")
+async def voice_offer(session_id: str, body: dict[str, Any]) -> JSONResponse:
+    """WebRTC signaling entry (T-2): SDP offer in, answer + pc_id out.
+
+    Same signed session token as the text WebSocket; the API proxies this so the
+    browser only ever talks to origin (DD-3).
+    """
+    if verify_session(body.get("token", ""), get_settings().internal_key) != session_id:
+        return JSONResponse({"error": "Invalid or expired session token"}, status_code=401)
+    api = ApiClient()
+    try:
+        data = await api.session(session_id)
+    except Exception:
+        return JSONResponse({"error": "Session not found"}, status_code=404)
+    finally:
+        await api.aclose()
+    if data["ended"]:
+        return JSONResponse({"error": "Session already ended"}, status_code=409)
+    spec = AgentSpec.model_validate(data["spec"])
+    try:
+        answer = await voice.handle_offer(
+            session_id, spec, data["llm"], body.get("sdp", ""), body.get("type", "offer")
+        )
+    except Exception as e:  # bad SDP, provider down: fail the call, not the process
+        log.exception("voice offer failed for %s", session_id)
+        return JSONResponse({"error": type(e).__name__}, status_code=400)
+    return JSONResponse(answer)
+
+
+@app.patch("/v1/voice/ice")
+async def voice_ice(body: dict[str, Any]) -> JSONResponse:
+    ok = await voice.handle_ice(body.get("pc_id", ""), body.get("candidates", []))
+    if not ok:
+        return JSONResponse({"error": "Unknown pc_id"}, status_code=404)
+    return JSONResponse({"ok": True})
 
 
 @app.websocket("/v1/sessions/{session_id}/stream")

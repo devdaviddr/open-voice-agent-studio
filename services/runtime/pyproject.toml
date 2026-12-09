@@ -10,7 +10,7 @@ dependencies = [
     "httpx>=0.29.0",
     "openai>=3.60.0",
     "pydantic-settings>=2.16.3",
-    "pipecat-ai==1.18.0",
+    "pipecat-ai[webrtc]==1.18.0",
 ]
 
 [tool.uv.sources]

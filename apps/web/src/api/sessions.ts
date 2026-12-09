@@ -15,10 +15,13 @@ export class NotRunnableError extends ApiError {
 export async function startSession(body: {
   agent_id: string
   target: SessionTarget
+  mode?: 'text' | 'voice'
   end_user_id?: string | null
   variables?: Record<string, unknown>
 }) {
-  const { data, error, response } = await api.POST('/v1/sessions', { body: { variables: {}, ...body } })
+  const { data, error, response } = await api.POST('/v1/sessions', {
+    body: { variables: {}, mode: 'text', ...body },
+  })
   if (response.status === 422 && error && 'issues' in error) {
     const e = error as { detail: string; issues: Issue[] }
     throw new NotRunnableError(e.detail, e.issues)

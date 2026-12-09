@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     stt_url: str = "http://stt-whisper:8003"
     tts_url: str = "http://tts-kokoro:8002"
 
+    # Comma-separated STUN/TURN urls for voice ICE (T-2). Empty = host candidates only,
+    # the DD-3 default: browser and runtime share a host/LAN. Set this for remote calls.
+    ice_servers: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

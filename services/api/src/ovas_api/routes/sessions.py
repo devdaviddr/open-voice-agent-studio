@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -27,6 +28,7 @@ class SessionStart(BaseModel):
     target: Literal["draft", "live"] | int = "draft"
     end_user_id: str | None = Field(default=None, max_length=200)
     variables: dict[str, Any] = {}
+    mode: Literal["text", "voice"] = "text"
 
 
 class SessionStarted(BaseModel):
@@ -109,7 +111,7 @@ async def start_session(body: SessionStart, principal: CurrentUser, db: Db):
         agent_id=agent.id,
         version_number=version_number,
         draft_revision=draft_revision,
-        mode="text",
+        mode=body.mode,
         channel="console",
         end_user_id=body.end_user_id or None,
         spec=spec,
@@ -190,3 +192,45 @@ async def delete_session(session_id: uuid.UUID, principal: CurrentUser, db: Db) 
     session, _ = await _get(db, principal, session_id)
     await db.execute(delete(Session).where(Session.id == session.id))
     await db.commit()
+
+
+# --- Voice signaling proxy (voice/1.0.0 FR-2, DD-3) -----------------------------------
+# The browser only ever talks to the API origin; we verify the session belongs to the
+# caller, then forward to the runtime with a freshly signed session token. Media itself
+# is peer-to-peer WebRTC, never through this process.
+
+
+@router.post("/{session_id}/voice/offer")
+async def voice_offer(
+    session_id: uuid.UUID, body: dict[str, Any], principal: CurrentUser, db: Db
+) -> JSONResponse:
+    session, _ = await _get(db, principal, session_id)
+    # _get already 404s ended sessions: an offer can never reach a dead call.
+    settings = get_settings()
+    token = sign_session(str(session.id), settings.internal_key)
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        try:
+            resp = await client.post(
+                f"{settings.runtime_url}/v1/voice/sessions/{session.id}/offer",
+                json={**body, "token": token},
+            )
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"Runtime unreachable: {type(e).__name__}.") from e
+    return JSONResponse(resp.json(), status_code=resp.status_code)
+
+
+@router.patch("/{session_id}/voice/ice")
+async def voice_ice(
+    session_id: uuid.UUID, body: dict[str, Any], principal: CurrentUser, db: Db
+) -> JSONResponse:
+    session, _ = await _get(db, principal, session_id)
+    settings = get_settings()
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        try:
+            resp = await client.patch(
+                f"{settings.runtime_url}/v1/voice/ice",
+                json=body,
+            )
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"Runtime unreachable: {type(e).__name__}.") from e
+    return JSONResponse(resp.json(), status_code=resp.status_code)
