@@ -30,7 +30,12 @@ class FakeSTT(STTService):
 
 
 class FakeTTS(TTSService):
-    """Swallows text; T-10 asserts on text frames, not audio bytes."""
+    """Swallows text; T-10 asserts on text frames, not audio bytes.
+
+    (The base TTSService routes run_tts output through an audio context that only
+    releases with real audio, so faking audio here would test the sequencer, not us;
+    T-4 asserts the bridge's feed at the TTS *input* instead.)
+    """
 
     async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame | None, None]:
         if False:  # pragma: no cover

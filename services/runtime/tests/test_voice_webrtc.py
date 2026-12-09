@@ -34,7 +34,7 @@ from ovas_runtime import main
 from ovas_runtime.api_client import ApiClient
 from ovas_runtime.config import get_settings
 from ovas_runtime.pipeline import session as session_mod
-from ovas_runtime.pipeline.testing import FakeLLM, FakeSTT, FakeTTS
+from ovas_runtime.pipeline.testing import FakeSTT, FakeTTS
 
 POS = Position(x=0, y=0)
 
@@ -107,9 +107,7 @@ async def test_webrtc_call_completes_over_loopback_ice(monkeypatch: pytest.Monke
         return session_payload()
 
     monkeypatch.setattr(ApiClient, "session", fake_session)
-    monkeypatch.setattr(
-        session_mod, "production_services", lambda llm_cfg: (FakeSTT(), FakeLLM(), FakeTTS())
-    )
+    monkeypatch.setattr(session_mod, "production_services", lambda: (FakeSTT(), FakeTTS()))
 
     config = uvicorn.Config(
         main.app, host="127.0.0.1", port=0, log_level="warning", timeout_graceful_shutdown=3

@@ -57,15 +57,16 @@ async def voice_offer(session_id: str, body: dict[str, Any]) -> JSONResponse:
     try:
         data = await api.session(session_id)
     except Exception:
-        return JSONResponse({"error": "Session not found"}, status_code=404)
-    finally:
         await api.aclose()
+        return JSONResponse({"error": "Session not found"}, status_code=404)
     if data["ended"]:
+        await api.aclose()
         return JSONResponse({"error": "Session already ended"}, status_code=409)
-    spec = AgentSpec.model_validate(data["spec"])
     try:
+        # On success the voice session owns the ApiClient: events, tools and the
+        # final end call flow over the whole call (T-4).
         answer = await voice.handle_offer(
-            session_id, spec, data["llm"], body.get("sdp", ""), body.get("type", "offer")
+            session_id, data, body.get("sdp", ""), body.get("type", "offer"), api=api
         )
     except Exception as e:  # bad SDP, provider down: fail the call, not the process
         log.exception("voice offer failed for %s", session_id)
