@@ -12,11 +12,13 @@ from .builder import (
     effective_settings,
     entry_agent_step,
 )
+from .session import VoiceSessionManager
 
 __all__ = [
     "EffectiveSettings",
     "KokoroTTSAdapter",
     "VoicePipeline",
+    "VoiceSessionManager",
     "WhisperSTTAdapter",
     "build_voice_pipeline",
     "effective_settings",

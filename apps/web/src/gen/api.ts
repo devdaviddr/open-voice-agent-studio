@@ -818,6 +818,40 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/sessions/{session_id}/voice/ice': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /** Voice Ice */
+    patch: operations['voice_ice_v1_sessions__session_id__voice_ice_patch']
+    trace?: never
+  }
+  '/v1/sessions/{session_id}/voice/offer': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Voice Offer */
+    post: operations['voice_offer_v1_sessions__session_id__voice_offer_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/settings': {
     parameters: {
       query?: never
@@ -2537,6 +2571,12 @@ export interface components {
       agent_id: string
       /** End User Id */
       end_user_id?: string | null
+      /**
+       * Mode
+       * @default text
+       * @enum {string}
+       */
+      mode: 'text' | 'voice'
       /**
        * Target
        * @default draft
@@ -5366,6 +5406,84 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  voice_ice_v1_sessions__session_id__voice_ice_patch: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        session_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          [key: string]: unknown
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': unknown
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  voice_offer_v1_sessions__session_id__voice_offer_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        session_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          [key: string]: unknown
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': unknown
+        }
       }
       /** @description Validation Error */
       422: {
