@@ -67,6 +67,7 @@ from ovas_runtime.pipeline.bridge import EngineLLMService
 from .adapters import KokoroTTSAdapter, WhisperSTTAdapter
 from .builder import SENSITIVITY_VAD, build_voice_pipeline
 from .instrumentation import TurnInstrumentation
+from .recording import RecordingObserver, SessionRecorder
 
 log = logging.getLogger("ovas.runtime.voice")
 
@@ -226,6 +227,7 @@ class VoiceSession:
     api: ApiClient
     engine: TextSession
     events: VoiceEvents
+    recorder: SessionRecorder
     task: asyncio.Task[Any] = field(default=None, repr=False)  # type: ignore[assignment]
     watchdog: asyncio.Task[Any] | None = None
     closed: bool = False
@@ -343,10 +345,13 @@ class VoiceSessionManager:
         instrument = TurnInstrumentation(
             emit=events.emit, stt_name=vp.stt.name, tts_name=vp.tts.name
         )
+        # T-7 (FR-7): the recording observer taps user and agent audio; every
+        # voice session gets one mixed server-side WAV, uploaded on close.
+        recorder = SessionRecorder()
         worker = PipelineWorker(
             pipeline,
             params=PipelineParams(enable_metrics=True),
-            observers=[instrument],
+            observers=[instrument, RecordingObserver(recorder)],
             cancel_on_idle_timeout=False,
         )
         runner = WorkerRunner(handle_sigint=False, handle_sigterm=False)
@@ -361,6 +366,7 @@ class VoiceSessionManager:
             api=api,
             engine=engine,
             events=events,
+            recorder=recorder,
         )
         events.attach(vp, spec, worker, vad_analyzer=vad_analyzer, user_agg=user_agg)
 
@@ -522,6 +528,7 @@ class VoiceSessionManager:
                 log.exception("engine end failed for %s", vs.session_id)
         await vs.events.flush()
         await self._end_api_session(vs)
+        await self._upload_recording(vs)
         try:
             await vs.conn.disconnect()
         except Exception:
@@ -545,6 +552,18 @@ class VoiceSessionManager:
             )
         except Exception:
             log.exception("could not close session %s", vs.session_id)
+
+    async def _upload_recording(self, vs: VoiceSession) -> None:
+        """T-7 (FR-7): every voice session stores its mixed WAV on close.
+
+        Runs even when the capture is empty (a valid header-only WAV): the API
+        side derives expiry from the workspace retention setting. A failed
+        upload never tears down the hang-up path — it is logged like events.
+        """
+        try:
+            await vs.api.upload_recording(vs.session_id, vs.recorder.finish())
+        except Exception:
+            log.exception("could not store recording for %s", vs.session_id)
 
     def active(self) -> list[str]:
         return list(self._sessions)

@@ -1,5 +1,6 @@
 """Sessions: start one for the console, list them, read their transcript (MVP FR-17, FR-20)."""
 
+import logging
 import uuid
 from datetime import datetime
 from typing import Any, Literal
@@ -10,15 +11,18 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
+from ovas_api import retention
 from ovas_api.auth import CurrentUser, Db
 from ovas_api.config import get_settings
 from ovas_api.knowledge.service import knowledge_ids
-from ovas_api.models import Agent, AgentVersion, Session, SessionEvent
+from ovas_api.models import Agent, AgentVersion, Recording, Session, SessionEvent
 from ovas_api.routes.agents import get_agent
 from ovas_api.tools.snapshot import snapshot, tool_ids
 from ovas_core.spec import AgentSpec
 from ovas_core.tokens import sign_session
 from ovas_core.validate import Issue, validate
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/sessions", tags=["sessions"])
 
@@ -289,8 +293,16 @@ async def session_latency(session_id: uuid.UUID, principal: CurrentUser, db: Db)
 @router.delete("/{session_id}", status_code=204)
 async def delete_session(session_id: uuid.UUID, principal: CurrentUser, db: Db) -> None:
     session, _ = await _get(db, principal, session_id)
+    recordings = await db.scalars(select(Recording).where(Recording.session_id == session.id))
+    files = [r.path for r in recordings]
     await db.execute(delete(Session).where(Session.id == session.id))
     await db.commit()
+    # Voice FR-7 (AC-8): deleting the session deletes its recording immediately.
+    for rel in files:
+        try:
+            retention.recording_file(rel).unlink(missing_ok=True)
+        except OSError:  # row is gone; a stuck file is logged, not fatal
+            log.exception("could not delete recording file %s", rel)
 
 
 # --- Voice signaling proxy (voice/1.0.0 FR-2, DD-3) -----------------------------------

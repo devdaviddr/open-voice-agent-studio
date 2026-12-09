@@ -164,6 +164,31 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/internal/sessions/{session_id}/recording': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Upload Recording
+     * @description Store a voice session's mixed WAV (voice FR-7, T-7); raw audio/wav body.
+     *
+     *     The file lives under ``settings.recordings_dir``; the row's ``expires_at``
+     *     comes from the workspace retention setting (default 30 days, AC-8). The
+     *     runtime uploads once per closed session; a re-connected call uploads again
+     *     and both recordings expire independently.
+     */
+    post: operations['upload_recording_internal_sessions__session_id__recording_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/internal/sessions/{session_id}/tools/{tool_id}/call': {
     parameters: {
       query?: never
@@ -2399,6 +2424,23 @@ export interface components {
       /** Issues */
       issues: components['schemas']['Issue'][]
     }
+    /** RecordingOut */
+    RecordingOut: {
+      /** Bytes */
+      bytes: number
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string
+      /** Format */
+      format: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+    }
     /** RecordingSettings */
     'RecordingSettings-Input': {
       /**
@@ -3374,6 +3416,8 @@ export interface components {
       name: string
       /** Open Signup */
       open_signup: boolean
+      /** Recording Retention Days */
+      recording_retention_days: number
     }
     /** WorkspaceSettingsPatch */
     WorkspaceSettingsPatch: {
@@ -3381,6 +3425,8 @@ export interface components {
       name?: string | null
       /** Open Signup */
       open_signup?: boolean | null
+      /** Recording Retention Days */
+      recording_retention_days?: number | null
     }
     /** WorkspaceToolRef */
     'WorkspaceToolRef-Input': {
@@ -3499,6 +3545,7 @@ export type ProviderOut = components['schemas']['ProviderOut']
 export type ProviderStatus = components['schemas']['ProviderStatus']
 export type Publish = components['schemas']['Publish']
 export type PublishRejected = components['schemas']['PublishRejected']
+export type RecordingOut = components['schemas']['RecordingOut']
 export type RecordingSettingsInput = components['schemas']['RecordingSettings-Input']
 export type RecordingSettingsOutput = components['schemas']['RecordingSettings-Output']
 export type ResolvedLlm = components['schemas']['ResolvedLlm']
@@ -3858,6 +3905,39 @@ export interface operations {
         }
         content: {
           'application/json': string[]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  upload_recording_internal_sessions__session_id__recording_post: {
+    parameters: {
+      query?: never
+      header?: {
+        'x-internal-key'?: string | null
+      }
+      path: {
+        session_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RecordingOut']
         }
       }
       /** @description Validation Error */

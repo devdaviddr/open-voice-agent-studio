@@ -1,11 +1,14 @@
 """Endpoints for the runtime only, guarded by OVAS_INTERNAL_KEY (never called by browsers)."""
 
+import asyncio
 import hmac
+import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -15,11 +18,13 @@ from ovas_api.config import get_settings
 from ovas_api.connections.tokens import connection_auth
 from ovas_api.knowledge.service import Hit, search
 from ovas_api.memory.service import recall, wants_memory
-from ovas_api.models import Session, SessionEvent
+from ovas_api.models import Recording, Session, SessionEvent, Workspace
 from ovas_api.routes.llm import ResolvedLlm, resolve_llm
 from ovas_api.tools import secrets as secret_store
 from ovas_api.tools.executor import MaskedRequest, ToolResult, execute
 from ovas_core.tools import WebhookTool, argument_errors, secret_names
+
+log = logging.getLogger(__name__)
 
 
 def require_internal_key(x_internal_key: Annotated[str | None, Header()] = None) -> None:
@@ -106,6 +111,66 @@ async def end_session(session_id: uuid.UUID, body: SessionEnd, db: Db) -> None:
             jobs.enqueue(db, s.workspace_id, "extract_memory", {"session_id": str(s.id)})
         await db.commit()
         jobs.wake()
+
+
+MAX_RECORDING_BYTES = 100 * 1024 * 1024  # ~1.5 h of 16 kHz mono PCM16
+
+
+class RecordingOut(BaseModel):
+    id: uuid.UUID
+    format: str
+    bytes: int
+    expires_at: datetime
+
+
+@router.post("/sessions/{session_id}/recording", status_code=201)
+async def upload_recording(session_id: uuid.UUID, request: Request, db: Db) -> RecordingOut:
+    """Store a voice session's mixed WAV (voice FR-7, T-7); raw audio/wav body.
+
+    The file lives under ``settings.recordings_dir``; the row's ``expires_at``
+    comes from the workspace retention setting (default 30 days, AC-8). The
+    runtime uploads once per closed session; a re-connected call uploads again
+    and both recordings expire independently.
+    """
+    s = await _session(db, session_id)
+    body = await request.body()
+    if not body:
+        raise HTTPException(422, "Empty recording body.")
+    if len(body) > MAX_RECORDING_BYTES:
+        raise HTTPException(413, "Recording exceeds the size limit.")
+    ws = await db.get(Workspace, s.workspace_id)
+    assert ws is not None
+    rec = Recording(
+        workspace_id=s.workspace_id,
+        session_id=s.id,
+        format="wav",
+        byte_size=len(body),
+        path="",
+        expires_at=datetime.now(UTC) + timedelta(days=ws.recording_retention_days),
+    )
+    db.add(rec)
+    await db.flush()
+    rel = f"{s.id}/{rec.id}.wav"
+    dest = Path(get_settings().recordings_dir) / rel
+    try:
+        await asyncio.to_thread(_write_recording, dest, body)
+    except OSError:
+        log.exception("could not write recording file for session %s", session_id)
+        raise HTTPException(500, "Could not store the recording on the server.") from None
+    rec.path = rel
+    try:
+        await db.commit()
+    except Exception:  # never leave a WAV the database knows nothing about
+        dest.unlink(missing_ok=True)
+        raise
+    return RecordingOut(
+        id=rec.id, format=rec.format, bytes=rec.byte_size, expires_at=rec.expires_at
+    )
+
+
+def _write_recording(dest: Path, body: bytes) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(body)
 
 
 class KnowledgeQuery(BaseModel):

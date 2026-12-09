@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     # Knowledge base embeddings (MVP FR-15): downloaded on first use into the cache dir.
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_cache_dir: str | None = None
+    # Voice FR-7 (T-7): where session recording WAVs are stored on the API host;
+    # the recordings.path column is relative to this directory (mount a volume).
+    recordings_dir: str = "data/recordings"
     # Hosts and IP ranges tools may call even though they are private (spec/tools FR-14).
     tool_allowed_hosts: list[str] = []
     # Run the background job worker inside the API process.
