@@ -6,7 +6,9 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.0",
     "kokoro-onnx==0.6.1",
-    "soundfile>=0.14.0",
+    # 0.14 is too new for pipecat-ai (pins <0.14); kokoro only uses sf.write,
+    # stable since 0.10. Keep this floor until pipecat allows 0.14 again.
+    "soundfile>=0.13.1,<0.14",
     "uvicorn[standard]>=0.54.0",
 ]
 

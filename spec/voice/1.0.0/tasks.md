@@ -20,7 +20,7 @@ updated: 2026-12-09
 
 | # | Task | Serves | Depends on | Verify by | Done |
 | --- | --- | --- | --- | --- | --- |
-| T-1 | Add pinned `pipecat` behind `ovas_runtime.pipeline` (lint rule bans Pipecat imports elsewhere); pipeline builder compiles a trivial Start → Agent step → End spec into a pipeline with fake STT/TTS/LLM | FR-1, DD-1 | — | unit: compiled pipeline structure; AC-10 groundwork | [ ] |
+| T-1 | Add pinned `pipecat` behind `ovas_runtime.pipeline` (lint rule bans Pipecat imports elsewhere); pipeline builder compiles a trivial Start → Agent step → End spec into a pipeline with fake STT/TTS/LLM | FR-1, DD-1 | — | unit: compiled pipeline structure; AC-10 groundwork | [ [x] |
 | T-2 | WebRTC path: runtime WebRTC endpoint + API proxy `POST /sessions/{id}/rtc/offer` + `GET .../rtc/ice-servers`; a dev mic page completes a hello voice call | FR-2 | T-1 | AC-1 manual (host ICE, localhost) | [ ] |
 | T-3 | Provider adapters: whisper STT + kokoro TTS over their HTTP APIs, passing `language`, voice, speed; node overrides re-apply mid-session | FR-4 | T-1 | AC-4, AC-9 | [ ] |
 | T-4 | Engine bridge: each completed user turn runs the existing text-mode engine step (edges, tools, extracts, node change); node changes re-apply per-node settings without tearing down media | FR-2, DD-2 | T-2, T-3 | AC-1, AC-3 | [ ] |
