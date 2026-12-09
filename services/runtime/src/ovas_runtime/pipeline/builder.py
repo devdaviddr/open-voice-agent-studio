@@ -1,0 +1,158 @@
+"""Compile an AgentSpec into a Pipecat pipeline (spec/voice/1.0.0 FR-1, DD-1).
+
+Pipecat owns the media loop; the workflow engine owns the conversation brain. This module
+only *compiles*: graph walk, effective per-node settings and the processor chain. Live
+transport wiring is T-2, real provider adapters are T-3 and the engine bridge is T-4.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.services.llm_service import LLMService
+from pipecat.services.settings import LLMSettings, STTSettings, TTSSettings
+from pipecat.services.stt_service import STTService
+from pipecat.services.tts_service import TTSService
+from pipecat.transports.base_transport import BaseTransport
+
+from ovas_core.spec import AgentSpec, AgentStepNode, LlmSettings, Node, TurnSettings, VoiceSettings
+
+# Agent "turn-taking sensitivity" (core spec TurnSettings) -> pipecat VAD thresholds.
+# low = slower but fewer false triggers; high = snappier but more eager to cut in.
+SENSITIVITY_VAD: dict[str, VADParams] = {
+    "low": VADParams(confidence=0.85, start_secs=0.30, stop_secs=0.30, min_volume=0.80),
+    "medium": VADParams(),
+    "high": VADParams(confidence=0.60, start_secs=0.10, stop_secs=0.10, min_volume=0.40),
+}
+
+
+@dataclass(frozen=True)
+class EffectiveSettings:
+    """Agent settings with the current node's overrides applied (spec §5 FR-3/FR-4)."""
+
+    language: str
+    voice: VoiceSettings
+    llm: LlmSettings
+    turn: TurnSettings
+
+
+def effective_settings(spec: AgentSpec, node: Node | None) -> EffectiveSettings:
+    base = spec.settings
+    overrides = node.data.overrides if isinstance(node, AgentStepNode) else None
+    if overrides is None:
+        return EffectiveSettings(base.language, base.voice, base.llm, base.turn)
+    return EffectiveSettings(
+        language=overrides.language or base.language,
+        voice=overrides.voice or base.voice,
+        llm=overrides.llm or base.llm,
+        turn=base.turn,
+    )
+
+
+def entry_agent_step(spec: AgentSpec) -> AgentStepNode | None:
+    """First Agent step reached from Start by following lowest-ordered outgoing edges.
+
+    A voice session must speak something when it opens; without an Agent step in the
+    reachable graph there is no brain to wire (validation keeps real graphs legal).
+    """
+    graph = spec.graph
+    by_id = {n.id: n for n in graph.nodes}
+    start = next((n for n in graph.nodes if n.type == "start"), None)
+    node = start
+    seen: set[str] = set()
+    while node is not None and node.id not in seen:
+        seen.add(node.id)
+        if isinstance(node, AgentStepNode):
+            return node
+        outgoing: Sequence = sorted(
+            (e for e in graph.edges if e.source == node.id), key=lambda e: (e.order, e.id)
+        )
+        node = by_id.get(outgoing[0].target) if outgoing else None
+    return None
+
+
+@dataclass
+class VoicePipeline:
+    """A compiled, not-yet-running voice pipeline plus everything T-2..T-4 need from it."""
+
+    pipeline: Pipeline
+    processors: list[object]
+    stt: STTService
+    llm: LLMService
+    tts: TTSService
+    entry: EffectiveSettings
+    initial_messages: list[dict[str, str]]
+    vad_params: VADParams
+    interruptions_enabled: bool
+
+    def settings_for(self, spec: AgentSpec, node: Node) -> EffectiveSettings:
+        """Effective settings when the engine moves to `node` mid-session (FR-3)."""
+        return effective_settings(spec, node)
+
+    def service_settings(
+        self, eff: EffectiveSettings, spec: AgentSpec
+    ) -> tuple[STTSettings, LLMSettings, TTSSettings]:
+        """Translate effective settings into pipecat per-service settings objects.
+
+        `speed` has no base TTSSettings field, so it travels in ``extra`` for the T-3
+        adapter to hand to the kokoro service.
+        """
+        stt = STTSettings(model=spec.settings.stt.model, language=eff.language)
+        llm = LLMSettings(model=eff.llm.model, temperature=eff.llm.temperature)
+        tts = TTSSettings(
+            model=eff.voice.provider,
+            voice=eff.voice.voice_id,
+            language=eff.language,
+            extra={"speed": eff.voice.speed},
+        )
+        return stt, llm, tts
+
+
+def build_voice_pipeline(
+    spec: AgentSpec,
+    *,
+    stt: STTService,
+    llm: LLMService,
+    tts: TTSService,
+    transport: BaseTransport | None = None,
+) -> VoicePipeline:
+    """Compile spec's entry Agent step into the transport->STT->LLM->TTS chain (FR-1).
+
+    Services are constructed by the caller (real adapters in T-3, fakes in tests) with the
+    settings from ``service_settings``; keeping construction outside lets this module stay
+    about compilation, and the same fakes power the CI e2e slice (T-10, AC-10).
+    """
+    entry_node = entry_agent_step(spec)
+    entry = effective_settings(spec, entry_node)
+
+    processors: list[object] = []
+    if transport is not None:
+        processors.append(transport.input())
+    processors.extend([stt, llm, tts])
+    if transport is not None:
+        processors.append(transport.output())
+
+    initial_messages: list[dict[str, str]] = []
+    if spec.settings.prompt:
+        initial_messages.append({"role": "system", "content": spec.settings.prompt})
+    first = spec.settings.first_message
+    if entry_node is not None:
+        start_first = next(
+            (n.data.first_message for n in spec.graph.nodes if n.type == "start"), None
+        )
+        first = start_first or first
+    if first:
+        initial_messages.append({"role": "assistant", "content": first})
+
+    return VoicePipeline(
+        pipeline=Pipeline(processors),  # type: ignore[arg-type]
+        processors=processors,
+        stt=stt,
+        llm=llm,
+        tts=tts,
+        entry=entry,
+        initial_messages=initial_messages,
+        vad_params=SENSITIVITY_VAD[entry.turn.sensitivity],
+        interruptions_enabled=entry.turn.interruptions,
+    )
