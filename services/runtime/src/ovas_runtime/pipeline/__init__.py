@@ -4,6 +4,7 @@ The ONLY production package allowed to import pipecat (ADR-0004); the boundary i
 enforced by tests/test_pipecat_containment.py so the pin can be upgraded in one place.
 """
 
+from .adapters import KokoroTTSAdapter, WhisperSTTAdapter
 from .builder import (
     EffectiveSettings,
     VoicePipeline,
@@ -14,7 +15,9 @@ from .builder import (
 
 __all__ = [
     "EffectiveSettings",
+    "KokoroTTSAdapter",
     "VoicePipeline",
+    "WhisperSTTAdapter",
     "build_voice_pipeline",
     "effective_settings",
     "entry_agent_step",
