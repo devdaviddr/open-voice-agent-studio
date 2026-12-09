@@ -36,6 +36,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.services.tts_service import TTSService
 from pipecat.turns.user_stop.speech_timeout_user_turn_stop_strategy import (
     SpeechTimeoutUserTurnStopStrategy,
 )
@@ -65,6 +66,7 @@ from ovas_core.tools import WebhookTool
 from ovas_runtime.api_client import ApiClient
 from ovas_runtime.pipeline.bridge import EngineLLMService
 from ovas_runtime.pipeline.builder import build_voice_pipeline
+from ovas_runtime.pipeline.instrumentation import TurnInstrumentation
 from ovas_runtime.pipeline.session import VoiceEvents
 from ovas_runtime.pipeline.testing import FakeSTT, FakeTTS
 
@@ -128,6 +130,8 @@ class Rig:
         *,
         tools: dict[str, WebhookTool] | None = None,
         call_tool: Any = None,
+        tts: TTSService | None = None,
+        instrument: bool = False,
     ) -> None:
         self.events: list[tuple[str, dict[str, Any]]] = []
         self.flushed: list[dict[str, Any]] = []
@@ -155,7 +159,8 @@ class Rig:
         bridge = EngineLLMService(self.engine, emit=collect)
         self.bridge = bridge
         self.composer.bind(bridge)  # same as session.py: composer streams through the bridge
-        vp = build_voice_pipeline(spec, stt=FakeSTT(), llm=bridge, tts=FakeTTS())
+        tts_service = tts or FakeTTS()
+        vp = build_voice_pipeline(spec, stt=FakeSTT(), llm=bridge, tts=tts_service)
         pair = LLMContextAggregatorPair(
             LLMContext(messages=cast("list[LLMContextMessage]", vp.initial_messages)),
             user_params=LLMUserAggregatorParams(
@@ -168,9 +173,21 @@ class Rig:
             ),
         )
         self.collector = Collector()
-        pipeline = Pipeline([vp.stt, pair.user(), vp.llm, self.collector, vp.tts, pair.assistant()])
+        pipeline = Pipeline(
+            [vp.stt, pair.user(), vp.llm, self.collector, tts_service, pair.assistant()]
+        )
+        observers = None
+        if instrument:
+            # T-6: the production observer, exactly as session.py attaches it.
+            self.instrument = TurnInstrumentation(
+                emit=self.composer.emit, stt_name=vp.stt.name, tts_name=vp.tts.name
+            )
+            observers = [self.instrument]
         self.worker = PipelineWorker(
-            pipeline, params=PipelineParams(enable_metrics=True), cancel_on_idle_timeout=False
+            pipeline,
+            params=PipelineParams(enable_metrics=True),
+            observers=observers,
+            cancel_on_idle_timeout=False,
         )
         self.composer.attach(vp, spec, self.worker)
         self.runner = WorkerRunner(handle_sigint=False, handle_sigterm=False)

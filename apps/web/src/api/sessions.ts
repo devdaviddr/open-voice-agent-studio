@@ -48,3 +48,11 @@ export const sessionQuery = (id: string) =>
     queryKey: ['sessions', 'detail', id],
     queryFn: () => unwrap(api.GET('/v1/sessions/{session_id}', { params: { path: { session_id: id } } })),
   })
+
+// T-6: the sessions API latency view — per-turn breakdown + p50 (FR-9).
+export const sessionLatencyQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['sessions', 'latency', id],
+    queryFn: () =>
+      unwrap(api.GET('/v1/sessions/{session_id}/latency', { params: { path: { session_id: id } } })),
+  })

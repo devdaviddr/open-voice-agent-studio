@@ -66,6 +66,7 @@ from ovas_runtime.pipeline.bridge import EngineLLMService
 
 from .adapters import KokoroTTSAdapter, WhisperSTTAdapter
 from .builder import SENSITIVITY_VAD, build_voice_pipeline
+from .instrumentation import TurnInstrumentation
 
 log = logging.getLogger("ovas.runtime.voice")
 
@@ -197,8 +198,9 @@ class VoiceEvents:
             async with self._lock:
                 self._events.append({"type": kind, "payload": payload})
         # Flush at turn boundaries so a refresh/crash mid-call loses at most the
-        # turn in flight (same guarantee as the text stream).
-        if kind in ("assistant_message", "user_message", "ended", "node_enter"):
+        # turn in flight (same guarantee as the text stream). T-6: turn_latency
+        # closes a turn, so it flushes the speaking-state frames that rode with it.
+        if kind in ("assistant_message", "user_message", "ended", "node_enter", "turn_latency"):
             await self.flush()
 
     async def flush(self) -> None:
@@ -337,8 +339,15 @@ class VoiceSessionManager:
         # session-aware; the OVAS limits (spec Limits: idle_timeout_seconds,
         # max_session_seconds) are enforced by the watchdog below over the voice
         # turn stream, ending the conversation through the engine.
+        # T-6 (FR-6): the turn-latency/speaking-state observer rides the worker.
+        instrument = TurnInstrumentation(
+            emit=events.emit, stt_name=vp.stt.name, tts_name=vp.tts.name
+        )
         worker = PipelineWorker(
-            pipeline, params=PipelineParams(enable_metrics=True), cancel_on_idle_timeout=False
+            pipeline,
+            params=PipelineParams(enable_metrics=True),
+            observers=[instrument],
+            cancel_on_idle_timeout=False,
         )
         runner = WorkerRunner(handle_sigint=False, handle_sigterm=False)
         await runner.add_workers(worker)

@@ -150,6 +150,12 @@ class WhisperSTTAdapter(STTService):
     def language_to_service_language(self, language: Language) -> str | None:
         return resolve_language(language, WHISPER_LANGUAGE_MAP, use_base_code=True)
 
+    def can_generate_metrics(self) -> bool:
+        # T-6 (FR-6): opt into pipecat's provider metrics so the base STTService
+        # reports TTFB (VAD speech-end -> finalized transcript) as a MetricsFrame;
+        # the TurnInstrumentation puts it in the turn_latency payload as stt_ms.
+        return True
+
     async def cleanup(self) -> None:
         await super().cleanup()
         if self._owns_client and self._client is not None:
@@ -227,7 +233,16 @@ class KokoroTTSAdapter(TTSService):
             store.voice = KOKORO_DEFAULT_VOICE
         if not is_given(store.language):
             store.language = "en-us"
-        super().__init__(settings=store, **kwargs)  # type: ignore[arg-type]
+        # T-6 (FR-6): the base class must own the audio-context lifecycle so it can
+        # bound the agent's speech (TTSStartedFrame -> TTSStoppedFrame, which the
+        # transport also needs for its bot-speaking tracker) and run the TTFB/TTFA
+        # provider metrics that feed the turn_latency payload.
+        super().__init__(
+            settings=store,
+            push_start_frame=True,
+            push_stop_frames=True,
+            **kwargs,  # type: ignore[arg-type]
+        )
         self._base_url = (base_url or get_settings().tts_url).rstrip("/")
         self._client = client
         self._owns_client = client is None
@@ -235,6 +250,11 @@ class KokoroTTSAdapter(TTSService):
 
     def language_to_service_language(self, language: Language) -> str | None:
         return resolve_language(language, KOKORO_LANGUAGE_MAP, use_base_code=True)
+
+    def can_generate_metrics(self) -> bool:
+        # T-6 (FR-6): TTFB (request -> first byte) and TTFA (request -> audible
+        # audio) MetricsFrames from the base TTSService; tts_ms in turn_latency.
+        return True
 
     async def cleanup(self) -> None:
         await super().cleanup()

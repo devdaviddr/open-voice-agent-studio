@@ -1,8 +1,9 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { MessagesSquare } from 'lucide-react'
 import { cn } from 'cn'
-import { sessionQuery, sessionsQuery } from '@/api/sessions'
+import { sessionLatencyQuery, sessionQuery, sessionsQuery } from '@/api/sessions'
+import { formatMs, turnBreakdown } from '@/lib/latency'
 import { PageHeader } from '@/components/layout/app-shell'
 import { Badge } from '@/components/ui/badge'
 
@@ -41,10 +42,12 @@ export function SessionsPage() {
               <tr className="border-b">
                 <th className="py-2 font-medium">Started</th>
                 <th className="py-2 font-medium">Agent</th>
+                <th className="py-2 font-medium">Mode</th>
                 <th className="py-2 font-medium">Ran</th>
                 <th className="py-2 font-medium">Caller</th>
                 <th className="py-2 text-right font-medium">Turns</th>
                 <th className="py-2 text-right font-medium">Length</th>
+                <th className="py-2 text-right font-medium">First audio p50</th>
                 <th className="py-2 pl-4 font-medium">Outcome</th>
               </tr>
             </thead>
@@ -61,12 +64,18 @@ export function SessionsPage() {
                     </Link>
                   </td>
                   <td className="py-2">{s.agent_name}</td>
+                  <td className="py-2">
+                    <Badge variant="outline" className="font-mono font-normal">
+                      {s.mode}
+                    </Badge>
+                  </td>
                   <td className="text-muted-foreground py-2">
                     {s.version_number ? `v${s.version_number}` : `draft rev ${s.draft_revision}`}
                   </td>
                   <td className="text-muted-foreground py-2 font-mono text-xs">{s.end_user_id ?? '—'}</td>
                   <td className="py-2 text-right tabular-nums">{s.turns}</td>
                   <td className="py-2 text-right tabular-nums">{duration(s.started_at, s.ended_at)}</td>
+                  <td className="py-2 text-right tabular-nums">{formatMs(s.latency_p50_ms)}</td>
                   <td className="py-2 pl-4">
                     <Badge variant="outline" className="font-mono font-normal">
                       {s.outcome ?? 'open'}
@@ -84,6 +93,11 @@ export function SessionsPage() {
 
 export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const { data: s } = useSuspenseQuery(sessionQuery(sessionId))
+  // T-6 (FR-9): voice sessions get the API latency view; text sessions never fetch it.
+  const { data: latency } = useQuery({
+    ...sessionLatencyQuery(sessionId),
+    enabled: s.mode === 'voice',
+  })
   const latencies = s.events
     .filter((e) => e.type === 'assistant_message' && e.payload.llm)
     .map((e) => (e.payload.llm as { total_ms: number }).total_ms)
@@ -93,7 +107,7 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
     <>
       <PageHeader
         title={s.agent_name}
-        description={`${when(s.started_at)} · ${s.version_number ? `v${s.version_number}` : `draft rev ${s.draft_revision}`} · ${s.turns} turns${p50 ? ` · reply p50 ${p50} ms` : ''}`}
+        description={`${when(s.started_at)} · ${s.version_number ? `v${s.version_number}` : `draft rev ${s.draft_revision}`} · ${s.turns} turns${p50 ? ` · reply p50 ${p50} ms` : ''}${s.latency_p50_ms != null ? ` · first audio p50 ${formatMs(s.latency_p50_ms)}` : ''}`}
       >
         <Badge variant="outline" className="font-mono">
           {s.outcome ?? 'open'}
@@ -130,6 +144,31 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
           })}
         </ol>
         <aside className="flex flex-col gap-3">
+          {latency && latency.turns.length > 0 && (
+            <>
+              <h2 className="text-sm font-medium">Per-turn first-audio latency</h2>
+              <table className="text-xs">
+                <tbody className="divide-y">
+                  {latency.turns.map((t, i) => (
+                    <tr key={t.seq}>
+                      <td className="py-1 pr-2 tabular-nums">#{i + 1}</td>
+                      <td className="py-1 text-right font-medium tabular-nums">{formatMs(t.e2e_ms)}</td>
+                      <td className="text-muted-foreground py-1 pl-2 font-mono text-[10px]">
+                        {turnBreakdown(t)}
+                      </td>
+                    </tr>
+                  ))}
+                  {latency.p50_ms != null && (
+                    <tr className="border-t">
+                      <td className="py-1 pr-2">p50</td>
+                      <td className="py-1 text-right font-medium tabular-nums">{formatMs(latency.p50_ms)}</td>
+                      <td />
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </>
+          )}
           <h2 className="text-sm font-medium">Variables at the end</h2>
           <pre className="bg-muted/50 overflow-x-auto rounded-lg p-3 font-mono text-xs">
             {JSON.stringify(s.variables, null, 2)}

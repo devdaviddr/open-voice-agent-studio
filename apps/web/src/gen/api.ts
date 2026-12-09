@@ -818,6 +818,29 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/sessions/{session_id}/latency': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Session Latency
+     * @description Sessions API ``latency`` view (T-6): turn_latency events as a per-turn table.
+     *
+     *     Workspace-scoped through ``_get`` (ADR-0002). Empty for text sessions: they
+     *     never emit turn_latency, so the view degrades honestly instead of inventing 0s.
+     */
+    get: operations['session_latency_v1_sessions__session_id__latency_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/sessions/{session_id}/voice/ice': {
     parameters: {
       query?: never
@@ -1923,6 +1946,31 @@ export interface components {
        */
       status: 'pending' | 'indexing' | 'ready' | 'failed'
     }
+    /**
+     * LatencyTurn
+     * @description One stored ``turn_latency`` event, flattened for the Sessions detail (FR-9).
+     */
+    LatencyTurn: {
+      /**
+       * At
+       * Format: date-time
+       */
+      at: string
+      /** E2E Ms */
+      e2e_ms: number | null
+      /** First Audio Ts */
+      first_audio_ts: number | null
+      /** Llm Ms */
+      llm_ms: number | null
+      /** Seq */
+      seq: number
+      /** Speech End Ts */
+      speech_end_ts: number | null
+      /** Stt Ms */
+      stt_ms: number | null
+      /** Tts Ms */
+      tts_ms: number | null
+    }
     /** Limits */
     'Limits-Input': {
       /**
@@ -2523,6 +2571,10 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /** Latency P50 Ms */
+      latency_p50_ms?: number | null
+      /** Mode */
+      mode: string
       /** Outcome */
       outcome: string | null
       /**
@@ -2551,6 +2603,21 @@ export interface components {
       variables: {
         [key: string]: unknown
       }
+    }
+    /**
+     * SessionLatency
+     * @description Sessions API ``latency`` view (voice/1.0.0 T-6): per-turn breakdown + p50.
+     */
+    SessionLatency: {
+      /** P50 Ms */
+      p50_ms: number | null
+      /**
+       * Session Id
+       * Format: uuid
+       */
+      session_id: string
+      /** Turns */
+      turns: components['schemas']['LatencyTurn'][]
     }
     /** SessionNotRunnable */
     SessionNotRunnable: {
@@ -2622,6 +2689,10 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /** Latency P50 Ms */
+      latency_p50_ms?: number | null
+      /** Mode */
+      mode: string
       /** Outcome */
       outcome: string | null
       /**
@@ -3393,6 +3464,7 @@ export type Issue = components['schemas']['Issue']
 export type KnowledgeQuery = components['schemas']['KnowledgeQuery']
 export type KnowledgeRef = components['schemas']['KnowledgeRef']
 export type KnowledgeSourceOut = components['schemas']['KnowledgeSourceOut']
+export type LatencyTurn = components['schemas']['LatencyTurn']
 export type LimitsInput = components['schemas']['Limits-Input']
 export type LimitsOutput = components['schemas']['Limits-Output']
 export type LivePointer = components['schemas']['LivePointer']
@@ -3442,6 +3514,7 @@ export type SecretState = components['schemas']['SecretState']
 export type SecretValue = components['schemas']['SecretValue']
 export type SessionDetail = components['schemas']['SessionDetail']
 export type SessionEnd = components['schemas']['SessionEnd']
+export type SessionLatency = components['schemas']['SessionLatency']
 export type SessionNotRunnable = components['schemas']['SessionNotRunnable']
 export type SessionStart = components['schemas']['SessionStart']
 export type SessionStarted = components['schemas']['SessionStarted']
@@ -5414,6 +5487,39 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  session_latency_v1_sessions__session_id__latency_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        session_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SessionLatency']
+        }
       }
       /** @description Validation Error */
       422: {
