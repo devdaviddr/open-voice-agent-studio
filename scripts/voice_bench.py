@@ -1,26 +1,43 @@
 #!/usr/bin/env python3
 """Voice bench: measured NFR-1 / NFR-2 evidence for voice/1.0.0 (T-10, #104).
 
-Replays the canned caller WAV against the local compose stack and prints per-
-provider durations plus the end-to-end speech-end -> first-agent-audio p50/p95
-(NFR-1's interval, plan §7). The LLM leg uses Ollama when it is up; otherwise
-STT/TTS are measured and the LLM leg is labelled skipped. NFR-2 evidence:
+Two NFR-1 modes:
 
-- the default install must complete offline with no API keys (FR-10 / product
-  NFR-2): the compose stack's default URLs and the runtime's own defaults are
-  asserted to be loopback / compose-internal hosts only, and every measured
-  call above went to a local provider;
-- the concurrency leg runs ``--concurrency`` full chains in parallel and
-  reports the p50 under load (spec NFR-2 provisional: >= 5 concurrent).
+- sequential (default): replays the canned caller WAV against the local
+  compose provider stack and prints per-provider durations plus the sum of the
+  chain (speech-end -> STT -> LLM -> TTS first audio). An upper bound: it
+  ignores streaming overlap but needs no runtime.
+- streamed (``--streamed``): the REAL production interval. Serves the actual
+  runtime ASGI app locally, streams the canned WAV through a real WebRTC
+  session, and reads the T-6 ``turn_latency`` events (UserStoppedSpeakingFrame
+  -> first agent audio) straight from the session's event stream. Providers are
+  real (whisper/kokoro adapters + an OpenAI-compatible LLM); only the API
+  control plane is stubbed in-process. This is the ground-truth number for
+  NFR-1.
+
+NFR-1 (voice/1.0.0, adopted from product OQ-1): p50 speech-end -> first audio
+<= 1500 ms on the local-provider reference machine.
+
+NFR-2 evidence (sequential mode): the default install completes offline with
+no API keys (FR-10 / product NFR-2) — the compose stack's default URLs and the
+runtime's own defaults are loopback / compose-internal only — and the
+concurrency leg runs ``--concurrency`` full chains in parallel and reports the
+p50 under load (spec NFR-2 provisional: >= 5 concurrent).
+
+Provider overrides (both modes): --stt-url / --tts-url; streamed mode also
+takes --llm-base-url / --llm-model (any OpenAI-compatible server), so the LLM
+leg can be pointed at another machine — label such runs honestly (e.g.
+"GPU LLM + CPU STT/TTS hybrid"), they are not the reference-machine number.
 
 NEVER runs in CI (AC-10): pytest only imports this module and asserts the CI
 guard (see services/runtime/tests/test_voice_t10_ci_e2e.py); ``main`` refuses
 to measure when the CI environment variable is set. Run it locally:
 
     uv run python scripts/voice_bench.py [--json] [--iterations 5]
+    uv run python scripts/voice_bench.py --streamed [--json] [--iterations 5]
 
-Numbers land in the T-10 PR body; the spec's NFR-1 target is p50 <= 1500 ms,
-and misses are reported as misses (plan §6: measured, not tuned around).
+Numbers land in the PR body, and misses are reported as misses (plan §6:
+measured, not tuned around).
 """
 
 from __future__ import annotations
@@ -32,6 +49,8 @@ import os
 import re
 import sys
 import time
+import wave
+from array import array
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +68,11 @@ NFR2_CONCURRENCY = 5
 DEFAULT_STT_URL = "http://localhost:8003"
 DEFAULT_TTS_URL = "http://localhost:8002"
 DEFAULT_LLM_URL = "http://localhost:11434"
+
+# Streamed mode: the LLM goes through the production OpenAI-compatible client,
+# so its base URL is the API root (note the /v1 on both defaults).
+DEFAULT_LLM_BASE_URL = "http://localhost:11434/v1"
+DEFAULT_LLM_MODEL = "qwen3.5:9b"
 
 
 def percentile(values: list[float], q: float) -> float:
@@ -187,6 +211,483 @@ def offline_default_install() -> dict[str, Any]:
     }
 
 
+# --- streamed mode: NFR-1 ground truth through live runtime sessions --------------------
+
+
+AGENT_PROMPT = "You are a voice agent. Answer in one short sentence."
+AGENT_GREETING = "Hello! How can I help you today?"
+
+
+def bench_spec() -> dict[str, Any]:
+    """Minimal one-agent-step graph, as the runtime receives it in a session payload.
+
+    Plain dicts (no pydantic at import time — this module must stay cheap to
+    import in CI): the runtime validates them as an AgentSpec per offer. High
+    turn sensitivity so the short canned WAV reliably opens a user turn; a
+    greeting on the start node so each session mirrors a real call opening.
+    """
+    pos = {"x": 0.0, "y": 0.0}
+    return {
+        "settings": {
+            "prompt": AGENT_PROMPT,
+            "first_message": AGENT_GREETING,
+            "turn": {"sensitivity": "high"},
+        },
+        "pronunciation": [],
+        "graph": {
+            "nodes": [
+                {
+                    "id": "start",
+                    "type": "start",
+                    "position": pos,
+                    "data": {"first_message": AGENT_GREETING},
+                },
+                {
+                    "id": "agent",
+                    "type": "agent_step",
+                    "position": pos,
+                    "data": {
+                        "label": "Agent",
+                        "prompt": "Answer the caller in one short sentence.",
+                    },
+                },
+            ],
+            "edges": [{"id": "e1", "source": "start", "target": "agent"}],
+        },
+    }
+
+
+def _read_wav_pcm16(path: Path) -> tuple[bytes, int]:
+    with wave.open(str(path), "rb") as reader:
+        if reader.getnchannels() != 1 or reader.getsampwidth() != 2:
+            raise SystemExit("bench audio must be mono s16 PCM")
+        return reader.readframes(reader.getnframes()), reader.getframerate()
+
+
+def _resample_pcm16(pcm: bytes, src: int, dst: int) -> bytes:
+    """Linear-interpolated mono PCM16 resample (stdlib-only; bench audio is tiny)."""
+    if src == dst:
+        return pcm
+    samples = array("h")
+    samples.frombytes(pcm)
+    out = array("h", bytes(2 * int(len(samples) * dst / src)))
+    for i in range(len(out)):
+        pos = i * src / dst
+        j = min(int(pos), len(samples) - 1)
+        frac = pos - int(pos)
+        out[i] = int(samples[j] + (samples[min(j + 1, len(samples) - 1)] - samples[j]) * frac)
+    return out.tobytes()
+
+
+class SessionSink:
+    """Records the event stream one live session pushes to the API (stubbed)."""
+
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+        self.end_calls: list[dict[str, Any]] = []
+        self.recordings: list[int] = []
+
+    def of(self, kind: str) -> list[dict[str, Any]]:
+        return [e["payload"] for e in self.events if e["type"] == kind]
+
+    def kinds(self) -> list[str]:
+        return [e["type"] for e in self.events]
+
+
+async def streamed_providers_up(args: argparse.Namespace) -> list[str]:
+    """Streamed mode needs ALL providers up (no auto-skip): returns problems."""
+    problems: list[str] = []
+    async with httpx.AsyncClient(timeout=6.0) as client:
+        for url, name in ((args.stt_url, "whisper STT"), (args.tts_url, "kokoro TTS")):
+            try:
+                r = await client.get(f"{url}/health")
+                if r.status_code != 200:
+                    problems.append(f"{name} at {url}: HTTP {r.status_code}")
+            except httpx.HTTPError as e:
+                problems.append(f"{name} at {url}: {e}")
+        headers = {"authorization": f"Bearer {args.llm_api_key}"} if args.llm_api_key else {}
+        try:
+            r = await client.get(f"{args.llm_base_url}/models", headers=headers)
+            # Ollama/Strata answer 200 here; anything else (incl. 401) is a problem.
+            if r.status_code != 200:
+                problems.append(
+                    f"LLM {args.llm_model} at {args.llm_base_url}: HTTP {r.status_code}"
+                    " (check --llm-api-key)"
+                )
+        except httpx.HTTPError as e:
+            problems.append(f"LLM at {args.llm_base_url}: {e}")
+    return problems
+
+
+async def run_streamed(args: argparse.Namespace) -> int:
+    """Measure the real NFR-1 interval through live runtime voice sessions.
+
+    Serves the production runtime ASGI app on a loopback port (no second
+    container), drives real aiortc peer connections streaming the canned WAV,
+    and reads the T-6 ``turn_latency`` payload (speech_end_ts -> first_audio_ts
+    and the stt/llm/tts breakdown) off each session's event stream. The media
+    path is 100% production code: whisper/kokoro adapters from OVAS_STT_URL /
+    OVAS_TTS_URL and the engine's OpenAI-compatible LLM from the session
+    payload; only the API control plane (session fetch, events, end, recording
+    upload) is stubbed in-process — the bench needs no control plane, just a
+    measurement surface.
+    """
+    if problems := await streamed_providers_up(args):
+        for p in problems:
+            print(f"voice_bench streamed: {p}", file=sys.stderr)
+        return 1
+
+    # Set before any ovas_runtime import: get_settings() is cached once read.
+    os.environ["OVAS_STT_URL"] = args.stt_url
+    os.environ["OVAS_TTS_URL"] = args.tts_url
+
+    import contextlib
+    import uuid
+    from fractions import Fraction
+
+    import uvicorn
+    from aiortc import AudioStreamTrack, RTCPeerConnection, RTCSessionDescription
+    from av import AudioFrame
+
+    from ovas_core.spec import AgentSpec
+    from ovas_core.tokens import sign_session
+    from ovas_runtime import main as runtime
+    from ovas_runtime.api_client import ApiClient
+    from ovas_runtime.config import get_settings
+
+    AgentSpec.model_validate(bench_spec())  # fail fast, before any session
+
+    if args.stt_segmented_shim:
+        # Known gap on develop: WhisperSTTAdapter inherits pipecat's streaming
+        # STTService, so whisper is called once per 20 ms audio chunk and no
+        # turn-scoped transcript ever lands (measured: 1,321 POSTs in one call).
+        # The bench-side rebase below puts the same run_stt behind pipecat 1.18's
+        # SegmentedSTTService (the batch-provider pattern) so turns can close.
+        # Nothing in the shipped runtime is modified.
+        from pipecat.services.stt_service import SegmentedSTTService
+
+        from ovas_runtime.pipeline import session as runtime_session
+        from ovas_runtime.pipeline.adapters import WhisperSTTAdapter
+
+        class SegmentedWhisperAdapter(SegmentedSTTService, WhisperSTTAdapter):
+            """Whisper run_stt re-based on the batch-STT base (raw PCM segments)."""
+
+            @property
+            def wants_wav_segments(self) -> bool:
+                return False  # run_stt wraps WAV itself; avoid double-wrap
+
+        real_services = runtime_session.production_services
+
+        def shim_services() -> tuple[Any, Any]:
+            _, tts = real_services()
+            return SegmentedWhisperAdapter(base_url=get_settings().stt_url), tts
+
+        runtime_session.production_services = shim_services
+
+    llm_payload: dict[str, Any] = {"base_url": args.llm_base_url, "model": args.llm_model}
+    if args.llm_api_key:
+        llm_payload["api_key"] = args.llm_api_key
+    if args.llm_reasoning_effort:
+        llm_payload["reasoning_effort"] = args.llm_reasoning_effort
+
+    def session_payload() -> dict[str, Any]:
+        return {
+            "ended": False,
+            "spec": bench_spec(),
+            "llm": llm_payload,
+            "tools": {},
+            "variables": {},
+        }
+
+    class CannedTrack(AudioStreamTrack):
+        """Streams the canned WAV (silent pre-roll, then trailing silence).
+
+        Same rig as the CI e2e: the pre-roll lets the greeting drain before the
+        caller speaks; the trailing silence closes the VAD turn like a pause.
+        """
+
+        _start: float
+        _timestamp: int
+
+        def __init__(self, pcm48: bytes, pre_roll_secs: float) -> None:
+            super().__init__()
+            rate = 48_000
+            chunk = int(rate * 0.02) * 2  # 20 ms of s16 mono
+            self._silence = b"\x00" * chunk
+            self._chunks: list[bytes] = [self._silence] * int(pre_roll_secs / 0.02)
+            self._chunks += [pcm48[i : i + chunk] for i in range(0, len(pcm48), chunk)]
+
+        async def recv(self) -> AudioFrame:
+            rate, samples = 48_000, 960
+            if hasattr(self, "_timestamp"):
+                self._timestamp += samples
+                wait = self._start + (self._timestamp / rate) - time.monotonic()
+                if wait > 0:
+                    await asyncio.sleep(wait)
+            else:
+                self._start = time.monotonic()
+                self._timestamp = 0
+            i = getattr(self, "_i", 0)
+            self._i = i + 1
+            data = self._chunks[i] if i < len(self._chunks) else self._silence
+            frame = AudioFrame(format="s16", layout="mono", samples=samples)
+            frame.planes[0].update(data + b"\x00" * (frame.planes[0].buffer_size - len(data)))
+            frame.pts = self._timestamp
+            frame.sample_rate = rate
+            frame.time_base = Fraction(1, rate)
+            return frame
+
+    sinks: dict[str, SessionSink] = {}
+
+    async def api_session(self: ApiClient, session_id: str) -> dict[str, Any]:
+        return session_payload()
+
+    async def api_events(self: ApiClient, session_id: str, events: list[dict[str, Any]]) -> None:
+        sinks.setdefault(session_id, SessionSink()).events.extend(events)
+
+    async def api_end(self: ApiClient, session_id: str, body: dict[str, Any]) -> None:
+        sinks.setdefault(session_id, SessionSink()).end_calls.append(body)
+
+    async def api_upload(self: ApiClient, session_id: str, rec: bytes) -> None:
+        sinks.setdefault(session_id, SessionSink()).recordings.append(len(rec))
+
+    originals = {
+        name: getattr(ApiClient, name) for name in ("session", "events", "end", "upload_recording")
+    }
+    for name, fn in (
+        ("session", api_session),
+        ("events", api_events),
+        ("end", api_end),
+        ("upload_recording", api_upload),
+    ):
+        setattr(ApiClient, name, fn)
+
+    pcm, rate = _read_wav_pcm16(Path(args.audio))
+    pcm48 = _resample_pcm16(pcm, rate, 48_000)
+
+    config = uvicorn.Config(
+        runtime.app, host="127.0.0.1", port=0, log_level="warning", timeout_graceful_shutdown=3
+    )
+    server = uvicorn.Server(config)
+    serve = asyncio.create_task(server.serve())
+    turns: list[dict[str, Any]] = []
+    failures: list[str] = []
+    try:
+        for _ in range(200):
+            if server.started:
+                break
+            await asyncio.sleep(0.05)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        base = f"http://127.0.0.1:{port}"
+
+        async def one_session(sid: str, deadline: float) -> dict[str, Any] | None:
+            """One full live call; returns the turn_latency payload or None."""
+            token = sign_session(sid, get_settings().internal_key)
+            pc = RTCPeerConnection()
+            pc.addTrack(CannedTrack(pcm48, args.pre_roll))
+
+            @pc.on("track")
+            async def _got_track(recv_track: Any) -> None:
+                if recv_track.kind == "audio":
+                    with contextlib.suppress(Exception):
+                        while True:
+                            await recv_track.recv()
+
+            connected = asyncio.Event()
+            states: list[str] = []
+
+            @pc.on("connectionstatechange")
+            async def _state() -> None:
+                states.append(pc.connectionState)
+                if pc.connectionState in ("connected", "failed", "closed"):
+                    connected.set()
+
+            pending: list[dict[str, Any]] = []
+            answer: dict[str, str] = {}
+            try:
+                async with httpx.AsyncClient(timeout=20.0) as c:
+
+                    @pc.on("icecandidate")
+                    async def _ice(e: Any) -> None:
+                        if not e.candidate:
+                            return
+                        cand = {
+                            "candidate": e.candidate.candidate,
+                            "sdp_mid": e.candidate.sdpMid,
+                            "sdp_mline_index": e.candidate.sdpMLineIndex,
+                        }
+                        if answer.get("pc_id"):
+                            await c.patch(
+                                f"{base}/v1/voice/ice",
+                                json={"pc_id": answer["pc_id"], "candidates": [cand]},
+                            )
+                        else:
+                            pending.append(cand)
+
+                    await pc.setLocalDescription(await pc.createOffer())
+                    r = await c.post(
+                        f"{base}/v1/voice/sessions/{sid}/offer",
+                        json={
+                            "token": token,
+                            "sdp": pc.localDescription.sdp,
+                            "type": pc.localDescription.type,
+                        },
+                    )
+                    if r.status_code != 200:
+                        raise RuntimeError(f"offer rejected {r.status_code}: {r.text[:300]}")
+                    answer.update(r.json())
+                    await pc.setRemoteDescription(
+                        RTCSessionDescription(sdp=answer["sdp"], type=answer["type"])
+                    )
+                    for cand in pending:
+                        await c.patch(
+                            f"{base}/v1/voice/ice",
+                            json={"pc_id": answer["pc_id"], "candidates": [cand]},
+                        )
+
+                    try:
+                        await asyncio.wait_for(connected.wait(), timeout=20.0)
+                    except TimeoutError:
+                        raise RuntimeError(f"peer never connected: {states}") from None
+                    if pc.connectionState != "connected":
+                        raise RuntimeError(f"peer failed: {states}")
+
+                    async def _poll() -> dict[str, Any] | None:
+                        while True:
+                            lat = sinks.get(sid, SessionSink()).of("turn_latency")
+                            if lat:
+                                return lat[-1]
+                            await asyncio.sleep(0.1)
+
+                    try:
+                        lat = await asyncio.wait_for(_poll(), timeout=deadline)
+                    except TimeoutError:
+                        return None
+                    user_msgs = sinks[sid].of("user_message")
+                    if lat is not None and user_msgs:
+                        lat["transcript"] = str(user_msgs[-1].get("text", ""))[:120]
+                    return lat
+            finally:
+                with contextlib.suppress(Exception):
+                    await pc.close()
+                # Let the server tear this session down before the next one.
+                for _ in range(100):
+                    if not runtime.voice.active():
+                        break
+                    await asyncio.sleep(0.1)
+
+        # Warmup (provider + model caches), then the measured sessions.
+        warm_sid = str(uuid.uuid4())
+        warm = await one_session(warm_sid, args.warmup_deadline)
+        if warm is None:
+            kinds = sinks.get(warm_sid, SessionSink()).kinds()
+            print(
+                f"voice_bench streamed: warmup session produced no turn_latency (events: {kinds})",
+                file=sys.stderr,
+            )
+            return 1
+        for i in range(args.iterations):
+            sid = str(uuid.uuid4())
+            try:
+                lat = await one_session(sid, args.turn_deadline)
+            except RuntimeError as e:
+                failures.append(f"session {i + 1}: {e}")
+                continue
+            if lat is None:
+                kinds = sinks.get(sid, SessionSink()).kinds()
+                failures.append(f"session {i + 1}: no turn_latency (events: {kinds})")
+                continue
+            turns.append(lat)
+    finally:
+        with contextlib.suppress(Exception):
+            await runtime.voice.close_all()
+        server.should_exit = True
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(serve, timeout=10.0)
+        for name, fn in originals.items():
+            setattr(ApiClient, name, fn)
+
+    report: dict[str, Any] = {
+        "mode": "streamed",
+        "providers": {
+            "stt": args.stt_url,
+            "tts": args.tts_url,
+            "stt_mode": "segmented-shim" if args.stt_segmented_shim else "shipped",
+            # api_key never lands in a report artifact.
+            "llm": {k: "[REDACTED]" if k == "api_key" else v for k, v in llm_payload.items()},
+        },
+        "audio": str(args.audio),
+        "sessions_requested": args.iterations,
+        "warmup_sessions": 1,
+        "turn_sensitivity": "high",
+        "turns": turns,
+        "failures": failures,
+    }
+    legs: dict[str, list[float]] = {}
+    for key in ("stt_ms", "llm_ms", "tts_ms", "e2e_ms"):
+        vals = [float(t[key]) for t in turns if t.get(key) is not None]
+        if vals:
+            legs[key[:-3]] = vals
+    nfr1: dict[str, Any] = {k: stats(v) for k, v in legs.items()}
+    if "e2e" in legs:
+        nfr1["target_ms"] = NFR1_TARGET_MS
+        nfr1["met"] = stats(legs["e2e"])["p50_ms"] <= NFR1_TARGET_MS
+    else:
+        nfr1["met"] = False
+    report["nfr1_streamed"] = nfr1
+    if args.note:
+        report["note"] = args.note
+
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0 if turns else 1
+
+    print(
+        f"streamed: {len(turns)}/{args.iterations} live sessions (+1 warmup), turn sensitivity=high"
+    )
+    llm_desc = f"{llm_payload['model']} @ {llm_payload['base_url']}"
+    if args.llm_reasoning_effort:
+        llm_desc += f" (reasoning_effort={args.llm_reasoning_effort})"
+    print(f"providers: stt {args.stt_url}  tts {args.tts_url}  llm {llm_desc}")
+    print()
+    w = 26
+    print(f"{'stage':<{w}}{'n':>4}{'p50 ms':>10}{'p95 ms':>10}{'min':>10}{'max':>10}")
+    labels = {
+        "stt_ms": "whisper STT leg (T-6)",
+        "llm_ms": "engine LLM leg (T-6)",
+        "tts_ms": "kokoro TTS leg (T-6)",
+        "e2e_ms": "turn e2e (NFR-1)",
+    }
+    for key in ("stt_ms", "llm_ms", "tts_ms", "e2e_ms"):
+        s = nfr1.get(key[:-3])
+        if not s:
+            print(f"{labels[key]:<{w}}   (no values)")
+            continue
+        print(
+            f"{labels[key]:<{w}}{s['n']:>4}{s['p50_ms']:>10.1f}{s['p95_ms']:>10.1f}"
+            f"{s['min_ms']:>10.1f}{s['max_ms']:>10.1f}"
+        )
+    print()
+    for t in turns:
+        print(f"  turn: e2e {t['e2e_ms']:8.1f} ms  transcript: {t.get('transcript', '?')!r}")
+    if failures:
+        print()
+        for f in failures:
+            print(f"  FAILED {f}")
+    if "e2e" in legs:
+        p50 = stats(legs["e2e"])["p50_ms"]
+        verdict = "MET" if p50 <= NFR1_TARGET_MS else "MISS"
+        print(
+            f"\nNFR-1 streamed: speech-end -> first agent audio p50 {p50:.0f} ms "
+            f"(target <= {NFR1_TARGET_MS:.0f} ms): {verdict}"
+        )
+    else:
+        print("\nNFR-1 streamed: NO turn_latency measured (see failures)")
+    if args.note:
+        print(f"note: {args.note}")
+    return 0 if turns else 1
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Voice bench: measured NFR-1/NFR-2 evidence (T-10)")
     p.add_argument(
@@ -204,6 +705,49 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument("--skip-concurrency", action="store_true")
     p.add_argument("--json", action="store_true", help="machine-readable output")
+    # --- streamed mode (real NFR-1 interval via live runtime sessions) ---
+    p.add_argument(
+        "--streamed",
+        action="store_true",
+        help="measure NFR-1 through live runtime WebRTC sessions with real providers",
+    )
+    p.add_argument(
+        "--llm-base-url",
+        default=DEFAULT_LLM_BASE_URL,
+        help="OpenAI-compatible API root for streamed mode (note the /v1)",
+    )
+    p.add_argument("--llm-model", default=DEFAULT_LLM_MODEL, help="model for streamed mode")
+    p.add_argument(
+        "--stt-segmented-shim",
+        action="store_true",
+        help="run whisper through pipecat's SegmentedSTTService (bench-side rebase; "
+        "the shipped adapter requests per audio chunk and never closes a turn)",
+    )
+    p.add_argument(
+        "--llm-reasoning-effort",
+        default="none",
+        help="reasoning_effort sent to the LLM ('' omits; 'none' disables thinking)",
+    )
+    p.add_argument(
+        "--llm-api-key",
+        default=os.environ.get("OVAS_BENCH_LLM_API_KEY"),
+        help="bearer token for --llm-base-url (e.g. a Strata key)",
+    )
+    p.add_argument(
+        "--pre-roll",
+        type=float,
+        default=2.5,
+        help="silent seconds before the canned caller speaks (greeting drain)",
+    )
+    p.add_argument(
+        "--warmup-deadline",
+        type=float,
+        default=240.0,
+    )
+    p.add_argument("--turn-deadline", type=float, default=120.0)
+    p.add_argument(
+        "--note", default=None, help="caveat printed with the table (e.g. hybrid-tier labels)"
+    )
     return p.parse_args(argv)
 
 
@@ -214,6 +758,9 @@ def main(argv: list[str] | None = None) -> int:
     if os.environ.get("CI"):
         print("voice_bench: refusing to run in CI (T-10 guard; run locally)", file=sys.stderr)
         return 0
+
+    if args.streamed:
+        return asyncio.run(run_streamed(args))
 
     wav = Path(args.audio).read_bytes()
     report: dict[str, Any] = {
