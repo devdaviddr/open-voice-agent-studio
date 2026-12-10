@@ -1,6 +1,6 @@
 [project]
 name = "ovas-runtime"
-version = "0.6.0"
+version = "0.7.0"
 description = "Session runtime for Open Voice Agent Studio"
 requires-python = ">=3.12"
 dependencies = [
