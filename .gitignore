@@ -17,5 +17,10 @@ htmlcov/
 !.env.example
 .DS_Store
 
+# Local state written by the running services (voice recordings, embedding cache)
+data/
+.models/
+.auth-credentials/
+
 # Kokoro model files (fetched by providers/tts-kokoro/scripts/fetch-models.sh)
 providers/tts-kokoro/models/
