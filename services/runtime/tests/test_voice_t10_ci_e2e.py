@@ -502,6 +502,15 @@ def test_t10_bench_script_is_importable_and_ci_guarded() -> None:
     assert spec_ is not None and spec_.loader is not None
     mod = importlib.util.module_from_spec(spec_)
     spec_.loader.exec_module(mod)  # import must have no side effects
-    for fn in ("main", "percentile", "measure_chain", "offline_default_install"):
+    for fn in (
+        "main",
+        "percentile",
+        "measure_chain",
+        "offline_default_install",
+        "bench_spec",
+        "run_streamed",
+    ):
         assert callable(getattr(mod, fn)), f"voice_bench.{fn} missing"
     assert mod.percentile([100.0, 200.0, 300.0], 50) == 200.0
+    # The streamed mode's spec payload must validate as an AgentSpec.
+    AgentSpec.model_validate(mod.bench_spec())
