@@ -4,6 +4,15 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-10
+
+### Fixed
+- Real voice calls now transcribe and close turns: the whisper STT adapter posts one
+  VAD-bounded utterance per turn instead of one request per 20 ms audio chunk (issue #117).
+  Every real voice session on the default local stack shipped in 0.7.0 produced no transcript
+  and never ended the caller's turn; a frame-path regression test through a live pipeline
+  worker now guards this, and the streamed latency bench (PR #116) is in `scripts/`.
+
 ## [0.7.0] - 2026-12-10
 
 Real-time voice sessions (M2, `spec/voice/1.0.0`, capability #90): talk to your agents in the

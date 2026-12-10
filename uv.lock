@@ -2309,7 +2309,7 @@ wheels = [
 
 [[package]]
 name = "ovas-api"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "services/api" }
 dependencies = [
     { name = "alembic" },
@@ -2350,7 +2350,7 @@ requires-dist = [
 
 [[package]]
 name = "ovas-core"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "cel-python" },
@@ -2369,7 +2369,7 @@ requires-dist = [
 
 [[package]]
 name = "ovas-runtime"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "services/runtime" }
 dependencies = [
     { name = "fastapi" },
