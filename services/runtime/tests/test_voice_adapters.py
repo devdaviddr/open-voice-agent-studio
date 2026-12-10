@@ -4,13 +4,27 @@ Hermetic: every provider call is answered by an httpx.MockTransport standing in 
 stt-whisper / tts-kokoro — CI never touches the provider network (AC-10 rule).
 """
 
+import asyncio
+import contextlib
 import io
 import json
 import wave
 
 import httpx
-from pipecat.frames.frames import ErrorFrame, TranscriptionFrame, TTSAudioRawFrame
+from pipecat.frames.frames import (
+    ErrorFrame,
+    Frame,
+    InputAudioRawFrame,
+    TranscriptionFrame,
+    TTSAudioRawFrame,
+    VADUserStartedSpeakingFrame,
+    VADUserStoppedSpeakingFrame,
+)
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.settings import STTSettings, TTSSettings
+from pipecat.workers.runner import WorkerRunner
 
 from ovas_runtime.pipeline.adapters import (
     DEFAULT_PCM_SAMPLE_RATE,
@@ -208,3 +222,88 @@ def test_adapters_default_to_compose_provider_urls() -> None:
     assert settings.tts_url == "http://tts-kokoro:8002"  # OVAS_TTS_URL
     assert WhisperSTTAdapter()._base_url == settings.stt_url
     assert KokoroTTSAdapter()._base_url == settings.tts_url
+
+
+class _Sink(FrameProcessor):
+    """Records every frame that reaches the end of a two-processor pipeline."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.frames: list[Frame] = []
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        await super().process_frame(frame, direction)
+        self.frames.append(frame)
+        # Must forward: the worker only considers the pipeline started once the
+        # StartFrame reaches the very end of it.
+        await self.push_frame(frame, direction)
+
+
+async def test_stt_transcribes_one_whole_vad_segment_not_per_chunk() -> None:
+    """#117 regression: the live-call frame path, not a direct ``run_stt`` call.
+
+    20 ms chunks between VAD started/stopped frames must produce exactly ONE
+    whisper POST carrying the whole utterance (plus the base class's trailing
+    silence), and one ``TranscriptionFrame``. With the old streaming
+    ``STTService`` base every chunk hit ``run_stt`` (1,321 POSTs in a real
+    session), no transcript ever arrived, and the turn never closed — no test
+    at this level existed to catch that.
+    """
+    bodies: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(request.content)
+        return httpx.Response(200, json={"text": "hello there", "duration_ms": 900})
+
+    stt = WhisperSTTAdapter(
+        base_url="http://stt-whisper:8003",
+        client=_client(handler),
+        sample_rate=DEFAULT_PCM_SAMPLE_RATE,
+    )
+    sink = _Sink()
+    worker = PipelineWorker(
+        Pipeline([stt, sink]),
+        params=PipelineParams(enable_metrics=False),
+        cancel_on_idle_timeout=False,
+    )
+    runner = WorkerRunner(handle_sigint=False, handle_sigterm=False)
+    await runner.add_workers(worker)
+    run_task = asyncio.create_task(runner.run())
+    try:
+        chunk = b"\x2a\x01" * 320  # 20 ms of PCM16 at 16 kHz
+        await worker.queue_frames(
+            [VADUserStartedSpeakingFrame()]
+            + [
+                InputAudioRawFrame(audio=chunk, sample_rate=DEFAULT_PCM_SAMPLE_RATE, num_channels=1)
+                for _ in range(50)
+            ]
+            + [VADUserStoppedSpeakingFrame()]
+        )
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 5.0
+        while not any(isinstance(f, TranscriptionFrame) for f in sink.frames):
+            if loop.time() > deadline:
+                raise AssertionError(
+                    "no TranscriptionFrame; sink saw "
+                    f"{[type(f).__name__ for f in sink.frames]!r}, "
+                    f"{len(bodies)} /stt POST(s)"
+                )
+            await asyncio.sleep(0.05)
+    finally:
+        await runner.cancel()
+        run_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await run_task  # join so no task outlives the test
+
+    assert len(bodies) == 1, f"expected one POST for the utterance, got {len(bodies)}"
+    with wave.open(io.BytesIO(bodies[0]), "rb") as w:
+        assert (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (
+            DEFAULT_PCM_SAMPLE_RATE,
+            1,
+            2,
+        )
+        pcm = w.readframes(w.getnframes())
+    assert pcm.startswith(b"\x2a\x01" * 320)
+    assert len(pcm) >= 50 * 640, "segment is shorter than the spoken chunks"
+    transcript = next(f for f in sink.frames if isinstance(f, TranscriptionFrame))
+    assert transcript.text == "hello there"

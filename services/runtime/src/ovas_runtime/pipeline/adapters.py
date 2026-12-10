@@ -10,11 +10,12 @@ tearing down media (T-4 groundwork). The model is deployed per provider
 (``OVAS_WHISPER_MODEL`` env / the kokoro model files), so ``settings.model`` is kept
 for observability but not sent — neither HTTP API takes a per-call model.
 
-Audio formats: pipecat feeds ``run_stt`` PCM16 mono at ``send_sample_rate`` (16 kHz
-by default), resampled by the base class when it arrives at another rate; we wrap it
-in a WAV container because the whisper endpoint decodes containers (PyAV/faster-
-whisper). Kokoro returns 24 kHz mono WAV; we unwrap to raw PCM16 and report the
-container's real sample rate on the emitted ``TTSAudioRawFrame``.
+Audio formats: ``SegmentedSTTService`` runs VAD over the incoming stream and feeds
+whole utterances (not chunks) to ``run_stt`` as PCM16 mono at ``send_sample_rate``
+(16 kHz by default), resampled by the base class when they arrive at another rate; we
+wrap them in a WAV container because the whisper endpoint decodes containers
+(PyAV/faster-whisper). Kokoro returns 24 kHz mono WAV; we unwrap to raw PCM16 and
+report the container's real sample rate on the emitted ``TTSAudioRawFrame``.
 
 Provider failures are logged and surfaced as non-fatal ``ErrorFrame``s: one failed
 turn must not tear down a live call (plan §6 risks).
@@ -28,7 +29,7 @@ from collections.abc import AsyncGenerator
 import httpx
 from pipecat.frames.frames import ErrorFrame, Frame, TranscriptionFrame, TTSAudioRawFrame
 from pipecat.services.settings import STTSettings, TTSSettings
-from pipecat.services.stt_service import STTService
+from pipecat.services.stt_service import SegmentedSTTService
 from pipecat.services.tts_service import TTSService
 from pipecat.transcriptions.language import Language, resolve_language
 from pipecat.utils.time import time_now_iso8601
@@ -111,8 +112,13 @@ def _setting_str(value: Language | str | None | NotGiven) -> str | None:
     return str(value)
 
 
-class WhisperSTTAdapter(STTService):
-    """STT provider over the bundled whisper service (POST /stt), FR-4/AC-4."""
+class WhisperSTTAdapter(SegmentedSTTService):
+    """STT provider over the bundled whisper service (POST /stt), FR-4/AC-4.
+
+    ``SegmentedSTTService``, not the streaming ``STTService`` base (#117): whisper
+    transcribes whole utterances, so the base buffers audio between VAD
+    started/stopped frames — one ``run_stt`` per user turn, never per 20 ms chunk.
+    """
 
     def __init__(
         self,
@@ -133,7 +139,7 @@ class WhisperSTTAdapter(STTService):
             settings: STTSettings(model, language) from the pipeline builder; the
                 language flows into the ``language`` query param on every request
                 (AC-9), unset means whisper auto-detect.
-            **kwargs: Passed to ``STTService``.
+            **kwargs: Passed to ``SegmentedSTTService``.
         """
         store = (settings or STTSettings()).copy()
         if not is_given(store.model):
@@ -149,6 +155,13 @@ class WhisperSTTAdapter(STTService):
 
     def language_to_service_language(self, language: Language) -> str | None:
         return resolve_language(language, WHISPER_LANGUAGE_MAP, use_base_code=True)
+
+    @property
+    def wants_wav_segments(self) -> bool:
+        # The bundled whisper is a local backend: run_stt receives raw PCM16 and
+        # wraps it itself (_wrap_wav_mono_pcm16), so the base class must not also
+        # put the segment in a WAV container (double header = garbage).
+        return False
 
     def can_generate_metrics(self) -> bool:
         # T-6 (FR-6): opt into pipecat's provider metrics so the base STTService
