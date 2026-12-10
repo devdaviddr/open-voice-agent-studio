@@ -7,7 +7,7 @@ pipecat (containment rule, see tests/test_pipecat_containment.py).
 
 from collections.abc import AsyncGenerator
 
-from pipecat.frames.frames import Frame
+from pipecat.frames.frames import Frame, TTSAudioRawFrame
 from pipecat.services.llm_service import LLMService
 from pipecat.services.settings import LLMSettings, STTSettings
 from pipecat.services.stt_service import STTService
@@ -40,6 +40,34 @@ class FakeTTS(TTSService):
     async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame | None, None]:
         if False:  # pragma: no cover
             yield None
+
+
+class ChirpTTS(TTSService):
+    """Yields a 20 ms silent PCM16 chunk per synthesis (T-6 instrumentation tests).
+
+    The latency/speaking-state machinery only exists downstream of *audio*: first
+    chunk -> speaking_started + first_audio_ts, TTSStoppedFrame -> speaking_stopped
+    + turn close. ``push_start_frame``/``push_stop_frames`` let the base class own
+    that lifecycle exactly as the production Kokoro adapter does (T-6), and
+    ``can_generate_metrics`` is what makes the base report TTFB for ``tts_ms``.
+    """
+
+    def __init__(self, **kwargs):
+        super().__init__(push_start_frame=True, push_stop_frames=True, **kwargs)
+
+    def can_generate_metrics(self) -> bool:
+        return True
+
+    async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame | None, None]:
+        # 20 ms of silence at the service's output rate; real content is irrelevant,
+        # only the frame and its timing are under test.
+        rate = self.sample_rate or 16_000
+        yield TTSAudioRawFrame(
+            audio=bytes(int(rate * 0.02) * 2),
+            sample_rate=rate,
+            num_channels=1,
+            context_id=context_id,
+        )
 
 
 class FakeLLM(LLMService):
