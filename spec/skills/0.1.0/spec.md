@@ -94,8 +94,8 @@ or pick from, so every agent it builds starts its guidance from scratch.
 ## 6. Non-functional requirements
 
 - **NFR-1 Latency.** Skills add no LLM round trip (FR-3). The only cost is longer prompts; a skill
-  body is capped at **[NEEDS INPUT: maximum body length, see OQ-1]** so one skill cannot blow up
-  every turn's input.
+  body is capped at **4,000 characters** (refused on save) so one skill cannot blow up every turn's
+  input, and validation warns when the skills active in one step exceed 8,000 characters together.
 - **NFR-2 Workspace isolation.** Every skill query is workspace-scoped (ADR-0002). A skill ID from
   another workspace behaves as missing.
 - **NFR-3 Compatibility.** The graph schema change is additive with defaults (`skills` empty, step
@@ -130,7 +130,8 @@ Builder assistant operations (ADR-0021):
   (narrowing per step goes through update_node on AgentStepData.skills)
 
 Event: node_enter { node_id, skills?: string[] }   (names of active skills; Agent steps only)
-Validation codes: missing_skill, missing_tool (existing code, now also raised through skills)
+Validation codes: missing_skill, missing_tool (existing code, now also raised through skills),
+                  skills_too_long (warning)
 ```
 
 ## 8. Acceptance criteria
@@ -164,12 +165,10 @@ Validation codes: missing_skill, missing_tool (existing code, now also raised th
 
 ## 9. Open questions
 
-- **OQ-1.** Maximum skill body length (NFR-1). Proposal: 4,000 characters (about 1,000 tokens),
-  enforced on save, with a validation warning when the skills active in one step together exceed
-  8,000 characters. Owner: devdaviddr.
-- **OQ-2.** Should deleting a skill that is attached to drafts be refused (as a guard) or allowed
-  with `missing_skill` errors afterwards (as this draft says, matching how deleted tools behave)?
-  Proposal: allow, matching tools. Owner: devdaviddr.
+- **OQ-1.** *Resolved:* 4,000 characters per skill body, refused on save; a validation warning
+  (`skills_too_long`) when a step's active skills exceed 8,000 characters together (NFR-1).
+- **OQ-2.** *Resolved:* deleting a skill that drafts use is allowed; those drafts then show
+  `missing_skill` (FR-5), matching how deleted tools behave.
 
 ## Changelog
 
