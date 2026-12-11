@@ -49,7 +49,7 @@ fully offline on local models by default, and uses cloud providers only when the
 - Phone calls (Twilio, SIP) and human transfer. Planned for v2.
 - A/B traffic splits between versions, and git-style branches. Planned for v2.
 - Automated scenario evaluations. Planned for v1.1.
-- Custom node types as plugins. Planned for v2; providers are pluggable in v1.
+- Custom node types as plugins. Planned for v2; providers sit behind an interface in v1 and become installable plugins in v1.x (FR-17).
 - Hosted multi-tenant operation (billing, quotas, org admin). The schema allows it; v1 ships one
   workspace per install.
 - Voice cloning or training.
@@ -118,7 +118,7 @@ as each is added to this spec first (bump and approve), as FR-36 and FR-37 were.
 - **FR-16.** The same agent MUST be runnable in text mode (typed input, text output, same workflow
   and tools).
 - **FR-17.** Speech-to-text, text-to-speech, LLM and embedding providers MUST sit behind a provider
-  interface, and third parties MUST be able to add providers as installable plugins without
+  interface. *(v1.x:)* third parties MUST be able to add providers as installable plugins without
   modifying the repo.
 - **FR-18.** A default install MUST run end to end with no external network access and no API keys,
   using bundled local providers.
@@ -315,7 +315,7 @@ Widget { agent_id, environment, public_key, allowed_origins: string[], theme: Wi
 - **AC-15.** (FR-15) Given the agent is speaking, when the user starts talking, then agent audio
   stops within the measured interruption latency and an `interruption` event is stored.
 - **AC-16.** (FR-16) Given the AC-14 agent, when run in text mode, then the same node path is taken.
-- **AC-17.** (FR-17) Given an external package that registers a TTS provider through the plugin
+- **AC-17.** *(v1.x)* (FR-17) Given an external package that registers a TTS provider through the plugin
   entry point, when it is installed, then the provider appears in voice settings and can speak.
 - **AC-18.** (FR-18) Given the default compose stack with outbound network blocked (after model
   download), then AC-14 passes.
@@ -365,13 +365,14 @@ Widget { agent_id, environment, public_key, allowed_origins: string[], theme: Wi
 - **OQ-2.** *Resolved in 2.0.0 (#118).* One runtime process sustains 5 concurrent voice sessions on
   the CPU reference machine; see NFR-2.
 - **OQ-3.** FR-17 (third-party providers as installable plugins, AC-17): no entry-point mechanism
-  exists in the code yet. Keep in v1 or move to v1.x? **[NEEDS INPUT: maintainer]**
+  exists in the code yet. *Resolved in 2.0.0:* the plugin half of FR-17 moves to v1.x; the provider
+  interface itself is already built and stays in v1.
 
 ## Changelog
 
 | Version | Date | Level | Note |
 | --- | --- | --- | --- |
-| 2.0.0 | 2026-12-12 | major | Re-plan v1 around a self-hosted studio others can install; move FR-3, FR-11 environments, FR-21, FR-32, FR-34, NFR-2 GPU, NFR-5 to v1.x; close OQ-1/OQ-2 (#118) |
+| 2.0.0 | 2026-12-12 | major | Re-plan v1 around a self-hosted studio others can install; move FR-3, FR-11 environments, FR-17 plugins, FR-21, FR-32, FR-34, NFR-2 GPU, NFR-5 to v1.x; close OQ-1/OQ-2 (#118) |
 | 1.3.1 | 2026-11-29 | patch | Approved by the maintainer (2026-11-29): FR-37 Obsidian |
 | 1.3.0 | 2026-11-29 | minor | FR-37 adds Obsidian (spec/integrations 1.1.0) |
 | 1.2.1 | 2026-11-29 | patch | Approved by the maintainer (2026-11-29): FR-37 |
