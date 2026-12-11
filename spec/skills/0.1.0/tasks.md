@@ -34,7 +34,7 @@ updated: 2026-12-12
 ## Test seams
 
 - **Engine (main seam):** `TextSession` with the stub LLM from `ovas_core.testing`, asserting the
-  system prompt and tool list it receives. Prior art: the workspace tool tests in
+  system prompt and tool list it receives. Prior art: the tool tests (e.g. `test_agent_calls_an_attached_tool`) in
   `packages/core/tests/test_engine.py`.
 - **API over HTTP:** the skills routes, publish, sessions and diff through the test client. Prior
   art: `services/api/tests/test_tools.py` and `test_versions.py`.
