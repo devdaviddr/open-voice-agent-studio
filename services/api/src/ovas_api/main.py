@@ -7,7 +7,7 @@ import httpx
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from ovas_api import __version__, jobs
+from ovas_api import __version__, jobs, retention
 from ovas_api.config import get_settings
 from ovas_api.db import get_engine, get_sessionmaker
 from ovas_api.routes import (
@@ -34,11 +34,13 @@ from ovas_api.security import OriginGuard
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    task = None
+    tasks: list[asyncio.Task[None]] = []
     if get_settings().job_worker:
-        task = asyncio.create_task(jobs.worker(get_sessionmaker()))
+        tasks.append(asyncio.create_task(jobs.worker(get_sessionmaker())))
+        # Voice FR-7 (T-7): hourly expiry of recordings, transcripts kept.
+        tasks.append(asyncio.create_task(retention.retention_loop(get_sessionmaker())))
     yield
-    if task:
+    for task in tasks:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task

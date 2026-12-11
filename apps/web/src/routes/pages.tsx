@@ -227,6 +227,48 @@ export function SettingsPage({ notice }: { notice?: ConnectionNotice }) {
             />
           </CardContent>
         </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Voice recordings</CardTitle>
+            <CardDescription>
+              {isOwner
+                ? 'Every voice session is recorded server-side. Expired recordings are deleted; transcripts stay.'
+                : 'Only the workspace owner can change this.'}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex items-center justify-between gap-4">
+            <Label htmlFor="recording-retention" className="flex flex-col items-start gap-1">
+              <span>Recording retention</span>
+              <span className="text-muted-foreground text-xs font-normal">
+                Days a recording is kept before it expires.
+              </span>
+            </Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="recording-retention"
+                type="number"
+                min={0}
+                max={36_500}
+                className="w-24"
+                defaultValue={settings.recording_retention_days}
+                disabled={!isOwner || update.isPending}
+                onBlur={(e) => {
+                  const value = Number(e.target.value)
+                  if (!Number.isInteger(value) || value < 0 || value === settings.recording_retention_days)
+                    return
+                  update.mutate(
+                    { recording_retention_days: value },
+                    {
+                      onSuccess: () => toast.success('Retention updated'),
+                      onError: (e) => toast.error(e.message),
+                    },
+                  )
+                }}
+              />
+              <span className="text-muted-foreground text-sm">days</span>
+            </div>
+          </CardContent>
+        </Card>
         <LlmCard isOwner={isOwner} />
         <ConnectionsCard isOwner={isOwner} notice={notice} />
         <SecretsCard isOwner={isOwner} />

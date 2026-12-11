@@ -33,8 +33,10 @@ services:
     environment:
       <<: *pyenv
       OVAS_EMBEDDING_CACHE_DIR: /models/embeddings
+      OVAS_RECORDINGS_DIR: /recordings  # voice session WAVs (FR-7), kept on a volume
     volumes:
       - embedding-models:/models  # knowledge embeddings model, downloaded on first index
+      - recordings:/recordings    # voice session recordings (FR-7, T-7)
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       db: { condition: service_healthy }
@@ -94,3 +96,4 @@ volumes:
   kokoro-models:
   whisper-models:
   embedding-models:
+  recordings:

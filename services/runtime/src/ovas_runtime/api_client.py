@@ -28,6 +28,16 @@ class ApiClient:
         res = await self.http.post(f"/internal/sessions/{session_id}/end", json=body)
         res.raise_for_status()
 
+    async def upload_recording(self, session_id: str, wav: bytes) -> None:
+        """Voice FR-7 (T-7): store the session's mixed WAV; raw bytes body."""
+        res = await self.http.post(
+            f"/internal/sessions/{session_id}/recording",
+            content=wav,
+            headers={"content-type": "audio/wav"},
+            timeout=60.0,
+        )
+        res.raise_for_status()
+
     async def search_knowledge(
         self, session_id: str, query: str, source_ids: list[str] | None, k: int
     ) -> list[dict[str, Any]]:

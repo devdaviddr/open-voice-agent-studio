@@ -43,6 +43,8 @@ class Workspace(IdMixin, Base):
     __tablename__ = "workspaces"
     name: Mapped[str] = mapped_column(String(200))
     open_signup: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Voice FR-7: days a session recording survives before retention expires it.
+    recording_retention_days: Mapped[int] = mapped_column(Integer, default=30)
 
 
 class User(IdMixin, Base):
@@ -166,6 +168,29 @@ class SessionEvent(IdMixin, Base):
     seq: Mapped[int] = mapped_column(Integer)
     type: Mapped[str] = mapped_column(String(40))
     payload: Mapped[dict] = mapped_column(JSONB)
+
+
+class Recording(IdMixin, Base):
+    """The server-side WAV of one voice session, user+agent mixed (voice FR-7).
+
+    ``path`` is relative to ``settings.recordings_dir`` (volume-relative, spec
+    §7); ``expires_at`` is derived from the workspace retention setting at
+    upload. Deleting the session deletes the row through the FK cascade, and
+    the session route removes the file at the same moment (AC-8).
+    """
+
+    __tablename__ = "recordings"
+    __table_args__ = (Index("ix_recordings_expires_at", "expires_at"),)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sessions.id", ondelete="CASCADE"), index=True
+    )
+    format: Mapped[str] = mapped_column(String(10), default="wav")
+    byte_size: Mapped[int] = mapped_column("bytes", BigInteger)
+    path: Mapped[str] = mapped_column(String(500))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 EMBEDDING_DIM = 384

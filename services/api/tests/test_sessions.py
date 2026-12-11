@@ -1,3 +1,4 @@
+import uuid
 from urllib.parse import parse_qs, urlparse
 
 from ovas_api.config import get_settings
@@ -77,3 +78,83 @@ async def test_delete_session(owner):
     sid = (await owner.post("/v1/sessions", json={"agent_id": agent_id})).json()["session_id"]
     assert (await owner.delete(f"/v1/sessions/{sid}")).status_code == 204
     assert (await owner.get(f"/v1/sessions/{sid}")).status_code == 404
+
+
+async def test_t6_latency_view_and_p50_for_voice_session(owner):
+    """FR-9: the latency view aggregates stored turn_latency events; p50 rides the list."""
+    agent_id = await new_agent(owner)
+    sid = (await owner.post("/v1/sessions", json={"agent_id": agent_id, "mode": "voice"})).json()[
+        "session_id"
+    ]
+    turns = [
+        {
+            "speech_end_ts": 2.0,
+            "first_audio_ts": 2.4,
+            "stt_ms": 150.0,
+            "llm_ms": 200.0,
+            "tts_ms": 50.0,
+            "e2e_ms": 400.0,
+        },
+        {
+            "speech_end_ts": 5.0,
+            "first_audio_ts": 5.9,
+            "stt_ms": 170.0,
+            "llm_ms": 300.0,
+            "tts_ms": 60.0,
+            "e2e_ms": 900.0,
+        },
+        {
+            "speech_end_ts": 8.0,
+            "first_audio_ts": 8.65,
+            "stt_ms": None,
+            "llm_ms": 400.0,
+            "tts_ms": 70.0,
+            "e2e_ms": 650.0,
+        },
+    ]
+    events: list[dict] = [{"type": "turn_latency", "payload": p} for p in turns]
+    events.append({"type": "user_speaking", "payload": {"state": "started", "ts": 1.0}})
+    events.append({"type": "speaking_started", "payload": {"ts": 2.4}})
+    events.append({"type": "speaking_stopped", "payload": {"ts": 4.4}})
+    res = await owner.post(
+        f"/internal/sessions/{sid}/events", json=events, headers=internal_headers()
+    )
+    assert res.status_code == 204, res.text
+
+    view = (await owner.get(f"/v1/sessions/{sid}/latency")).json()
+    assert [t["e2e_ms"] for t in view["turns"]] == [400.0, 900.0, 650.0]
+    assert view["turns"][2]["stt_ms"] is None and view["turns"][2]["llm_ms"] == 400.0
+    assert view["turns"][0]["seq"] == 1 and view["turns"][2]["at"]
+    assert view["p50_ms"] == 650.0  # nearest-rank p50 of [400, 650, 900]
+
+    listed = (await owner.get("/v1/sessions", params={"agent_id": agent_id})).json()
+    assert listed[0]["mode"] == "voice" and listed[0]["latency_p50_ms"] == 650.0
+
+    detail = (await owner.get(f"/v1/sessions/{sid}")).json()
+    assert detail["mode"] == "voice" and detail["latency_p50_ms"] == 650.0
+    # The raw timeline still carries the speaking-state events for the breakdown.
+    assert [e["type"] for e in detail["events"]][3:] == [
+        "user_speaking",
+        "speaking_started",
+        "speaking_stopped",
+    ]
+
+
+async def test_t6_text_sessions_have_an_empty_latency_view(owner):
+    """No turn_latency events means no invented numbers: empty turns, p50 None."""
+    agent_id = await new_agent(owner)
+    sid = (await owner.post("/v1/sessions", json={"agent_id": agent_id})).json()["session_id"]
+    await owner.post(
+        f"/internal/sessions/{sid}/events",
+        json=[{"type": "user_message", "payload": {"text": "hi"}}],
+        headers=internal_headers(),
+    )
+    view = (await owner.get(f"/v1/sessions/{sid}/latency")).json()
+    assert view["turns"] == [] and view["p50_ms"] is None
+    listed = (await owner.get("/v1/sessions", params={"agent_id": agent_id})).json()
+    assert listed[0]["mode"] == "text" and listed[0]["latency_p50_ms"] is None
+
+
+async def test_t6_latency_view_unknown_session_404s(owner):
+    """Unknown ids 404 on the latency view like every session route (ADR-0002 scoping)."""
+    assert (await owner.get(f"/v1/sessions/{uuid.uuid4()}/latency")).status_code == 404

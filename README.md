@@ -5,8 +5,8 @@ workflow on a visual canvas, give it knowledge and memory, test it by talking to
 immutable versions. Runs fully on local models by default (Kokoro, Whisper, any OpenAI-compatible
 LLM such as Ollama). MIT licensed.
 
-> **Status: 0.6.0.** Build agents on the canvas or by chatting with the builder assistant, give
-> them documents, memory and tools (including Gmail, Google Calendar, Notion and Obsidian), test them by typing or push-to-talk, and publish versions. Real-time voice for callers, MCP servers and the
+> **Status: 0.7.1.** Build agents on the canvas or by chatting with the builder assistant, give
+> them documents, memory and tools (including Gmail, Google Calendar, Notion and Obsidian), test them by typing or in real-time voice conversations, and publish versions. MCP servers and the
 > embeddable widget are next; see the [milestones](spec/product).
 
 ## What you can do
@@ -25,6 +25,27 @@ LLM such as Ollama). MIT licensed.
 - **Publish** immutable versions, compare them, and roll back.
 - **Keep everything local**: your LLM, Kokoro, Whisper and the embedding model all run on your
   machine by default.
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/canvas.png" alt="The canvas: a dental receptionist workflow with agent steps, an extract node collecting variables, a router branching on conditions, and end nodes with outcomes"></td>
+<td width="50%"><img src="docs/images/test-console.png" alt="The test console beside the canvas: a live conversation where the agent collects the caller's name, phone and date, showing which edge fired and the latency of each turn"></td>
+</tr>
+<tr>
+<td align="center"><strong>Design on the canvas</strong><br>steps, routers, variable extraction, outcomes</td>
+<td align="center"><strong>Test by talking to it</strong><br>edges fire, variables fill, every turn timed</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/tool-gallery.png" alt="The integration gallery: ready-made tools for Cal.com, Google Calendar, Gmail and more, each with a key requirement or a connect button"></td>
+<td width="50%"><img src="docs/images/connections.png" alt="Settings, Connections: Google, Notion and Obsidian connections per workspace, with OAuth apps and reconnect states"></td>
+</tr>
+<tr>
+<td align="center"><strong>Connect services</strong><br>tool gallery with ready-made integrations</td>
+<td align="center"><strong>Your services, per workspace</strong><br>OAuth connections for Google, Notion, Obsidian</td>
+</tr>
+</table>
 
 ## Architecture
 

@@ -164,6 +164,31 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/internal/sessions/{session_id}/recording': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Upload Recording
+     * @description Store a voice session's mixed WAV (voice FR-7, T-7); raw audio/wav body.
+     *
+     *     The file lives under ``settings.recordings_dir``; the row's ``expires_at``
+     *     comes from the workspace retention setting (default 30 days, AC-8). The
+     *     runtime uploads once per closed session; a re-connected call uploads again
+     *     and both recordings expire independently.
+     */
+    post: operations['upload_recording_internal_sessions__session_id__recording_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/internal/sessions/{session_id}/tools/{tool_id}/call': {
     parameters: {
       query?: never
@@ -813,6 +838,63 @@ export interface paths {
     post?: never
     /** Delete Session */
     delete: operations['delete_session_v1_sessions__session_id__delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/sessions/{session_id}/latency': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Session Latency
+     * @description Sessions API ``latency`` view (T-6): turn_latency events as a per-turn table.
+     *
+     *     Workspace-scoped through ``_get`` (ADR-0002). Empty for text sessions: they
+     *     never emit turn_latency, so the view degrades honestly instead of inventing 0s.
+     */
+    get: operations['session_latency_v1_sessions__session_id__latency_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/sessions/{session_id}/voice/ice': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /** Voice Ice */
+    patch: operations['voice_ice_v1_sessions__session_id__voice_ice_patch']
+    trace?: never
+  }
+  '/v1/sessions/{session_id}/voice/offer': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Voice Offer */
+    post: operations['voice_offer_v1_sessions__session_id__voice_offer_post']
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -1889,6 +1971,31 @@ export interface components {
        */
       status: 'pending' | 'indexing' | 'ready' | 'failed'
     }
+    /**
+     * LatencyTurn
+     * @description One stored ``turn_latency`` event, flattened for the Sessions detail (FR-9).
+     */
+    LatencyTurn: {
+      /**
+       * At
+       * Format: date-time
+       */
+      at: string
+      /** E2E Ms */
+      e2e_ms: number | null
+      /** First Audio Ts */
+      first_audio_ts: number | null
+      /** Llm Ms */
+      llm_ms: number | null
+      /** Seq */
+      seq: number
+      /** Speech End Ts */
+      speech_end_ts: number | null
+      /** Stt Ms */
+      stt_ms: number | null
+      /** Tts Ms */
+      tts_ms: number | null
+    }
     /** Limits */
     'Limits-Input': {
       /**
@@ -2317,6 +2424,23 @@ export interface components {
       /** Issues */
       issues: components['schemas']['Issue'][]
     }
+    /** RecordingOut */
+    RecordingOut: {
+      /** Bytes */
+      bytes: number
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string
+      /** Format */
+      format: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+    }
     /** RecordingSettings */
     'RecordingSettings-Input': {
       /**
@@ -2489,6 +2613,10 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /** Latency P50 Ms */
+      latency_p50_ms?: number | null
+      /** Mode */
+      mode: string
       /** Outcome */
       outcome: string | null
       /**
@@ -2518,6 +2646,21 @@ export interface components {
         [key: string]: unknown
       }
     }
+    /**
+     * SessionLatency
+     * @description Sessions API ``latency`` view (voice/1.0.0 T-6): per-turn breakdown + p50.
+     */
+    SessionLatency: {
+      /** P50 Ms */
+      p50_ms: number | null
+      /**
+       * Session Id
+       * Format: uuid
+       */
+      session_id: string
+      /** Turns */
+      turns: components['schemas']['LatencyTurn'][]
+    }
     /** SessionNotRunnable */
     SessionNotRunnable: {
       /** Detail */
@@ -2537,6 +2680,12 @@ export interface components {
       agent_id: string
       /** End User Id */
       end_user_id?: string | null
+      /**
+       * Mode
+       * @default text
+       * @enum {string}
+       */
+      mode: 'text' | 'voice'
       /**
        * Target
        * @default draft
@@ -2582,6 +2731,10 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /** Latency P50 Ms */
+      latency_p50_ms?: number | null
+      /** Mode */
+      mode: string
       /** Outcome */
       outcome: string | null
       /**
@@ -2597,21 +2750,29 @@ export interface components {
     /**
      * SettingsOverride
      * @description Per-node overrides; unset fields inherit the agent's settings.
+     *
+     *     ``turn`` (voice/1.0.0 FR-3, T-5) overrides turn-taking for the node:
+     *     sensitivity and the interruptions (barge-in) switch.
      */
     'SettingsOverride-Input': {
       /** Language */
       language?: string | null
       llm?: components['schemas']['LlmSettings-Input'] | null
+      turn?: components['schemas']['TurnSettings-Input'] | null
       voice?: components['schemas']['VoiceSettings-Input'] | null
     }
     /**
      * SettingsOverride
      * @description Per-node overrides; unset fields inherit the agent's settings.
+     *
+     *     ``turn`` (voice/1.0.0 FR-3, T-5) overrides turn-taking for the node:
+     *     sensitivity and the interruptions (barge-in) switch.
      */
     'SettingsOverride-Output': {
       /** Language */
       language: string | null
       llm: components['schemas']['LlmSettings-Output'] | null
+      turn: components['schemas']['TurnSettings-Output'] | null
       voice: components['schemas']['VoiceSettings-Output'] | null
     }
     /** SignIn */
@@ -3255,6 +3416,8 @@ export interface components {
       name: string
       /** Open Signup */
       open_signup: boolean
+      /** Recording Retention Days */
+      recording_retention_days: number
     }
     /** WorkspaceSettingsPatch */
     WorkspaceSettingsPatch: {
@@ -3262,6 +3425,8 @@ export interface components {
       name?: string | null
       /** Open Signup */
       open_signup?: boolean | null
+      /** Recording Retention Days */
+      recording_retention_days?: number | null
     }
     /** WorkspaceToolRef */
     'WorkspaceToolRef-Input': {
@@ -3345,6 +3510,7 @@ export type Issue = components['schemas']['Issue']
 export type KnowledgeQuery = components['schemas']['KnowledgeQuery']
 export type KnowledgeRef = components['schemas']['KnowledgeRef']
 export type KnowledgeSourceOut = components['schemas']['KnowledgeSourceOut']
+export type LatencyTurn = components['schemas']['LatencyTurn']
 export type LimitsInput = components['schemas']['Limits-Input']
 export type LimitsOutput = components['schemas']['Limits-Output']
 export type LivePointer = components['schemas']['LivePointer']
@@ -3379,6 +3545,7 @@ export type ProviderOut = components['schemas']['ProviderOut']
 export type ProviderStatus = components['schemas']['ProviderStatus']
 export type Publish = components['schemas']['Publish']
 export type PublishRejected = components['schemas']['PublishRejected']
+export type RecordingOut = components['schemas']['RecordingOut']
 export type RecordingSettingsInput = components['schemas']['RecordingSettings-Input']
 export type RecordingSettingsOutput = components['schemas']['RecordingSettings-Output']
 export type ResolvedLlm = components['schemas']['ResolvedLlm']
@@ -3394,6 +3561,7 @@ export type SecretState = components['schemas']['SecretState']
 export type SecretValue = components['schemas']['SecretValue']
 export type SessionDetail = components['schemas']['SessionDetail']
 export type SessionEnd = components['schemas']['SessionEnd']
+export type SessionLatency = components['schemas']['SessionLatency']
 export type SessionNotRunnable = components['schemas']['SessionNotRunnable']
 export type SessionStart = components['schemas']['SessionStart']
 export type SessionStarted = components['schemas']['SessionStarted']
@@ -3737,6 +3905,39 @@ export interface operations {
         }
         content: {
           'application/json': string[]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  upload_recording_internal_sessions__session_id__recording_post: {
+    parameters: {
+      query?: never
+      header?: {
+        'x-internal-key'?: string | null
+      }
+      path: {
+        session_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RecordingOut']
         }
       }
       /** @description Validation Error */
@@ -5366,6 +5567,117 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  session_latency_v1_sessions__session_id__latency_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        session_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SessionLatency']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  voice_ice_v1_sessions__session_id__voice_ice_patch: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        session_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          [key: string]: unknown
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': unknown
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  voice_offer_v1_sessions__session_id__voice_offer_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        session_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          [key: string]: unknown
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': unknown
+        }
       }
       /** @description Validation Error */
       422: {

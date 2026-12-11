@@ -82,16 +82,24 @@ export interface KnowledgeRef {
 }
 /**
  * Per-node overrides; unset fields inherit the agent's settings.
+ *
+ * ``turn`` (voice/1.0.0 FR-3, T-5) overrides turn-taking for the node:
+ * sensitivity and the interruptions (barge-in) switch.
  */
 export interface SettingsOverride {
   language: string | null
   llm: LlmSettings | null
+  turn: TurnSettings | null
   voice: VoiceSettings | null
 }
 export interface LlmSettings {
   model: string | null
   provider: string
   temperature: number
+}
+export interface TurnSettings {
+  interruptions: boolean
+  sensitivity: 'low' | 'medium' | 'high'
 }
 export interface VoiceSettings {
   provider: string
@@ -211,10 +219,6 @@ export interface Limits {
 export interface SttSettings {
   model: string
   provider: string
-}
-export interface TurnSettings {
-  interruptions: boolean
-  sensitivity: 'low' | 'medium' | 'high'
 }
 export interface VariableDef {
   description: string

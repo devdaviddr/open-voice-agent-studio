@@ -4,6 +4,45 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-10
+
+### Fixed
+- Real voice calls now transcribe and close turns: the whisper STT adapter posts one
+  VAD-bounded utterance per turn instead of one request per 20 ms audio chunk (issue #117).
+  Every real voice session on the default local stack shipped in 0.7.0 produced no transcript
+  and never ended the caller's turn; a frame-path regression test through a live pipeline
+  worker now guards this, and the streamed latency bench (PR #116) is in `scripts/`.
+
+## [0.7.0] - 2026-12-10
+
+Real-time voice sessions (M2, `spec/voice/1.0.0`, capability #90): talk to your agents in the
+studio's Test console over WebRTC — with turn-taking, barge-in, a pronunciation dictionary,
+server-side recordings and per-turn latency.
+
+### Added
+- Real-time voice: a runtime `/rtc` endpoint with an API signaling proxy; browser and agent
+  exchange audio over WebRTC while pipecat stays pinned behind `ovas_runtime.pipeline` (ADR-0004).
+- Voice turns run the same engine steps as text mode — steps, routers, variables and tools behave
+  identically — and per-node STT/TTS overrides re-apply live mid-call.
+- Turn-taking configured from agent settings: VAD + smart-turn sensitivity and barge-in on/off,
+  changeable during a session.
+- Provider adapters for the offline default stack: whisper STT and kokoro TTS over HTTP.
+- Pronunciation dictionary ("say like" entries) applied just before synthesis.
+- Voice session recording: one mixed WAV per session stored server-side, retained 30 days by
+  default (transcripts kept), deleted with the session.
+- Latency instrumentation: speech-end → first-agent-audio per turn with per-provider breakdown
+  (`turn_latency`), plus speaking-state events; the Sessions page shows p50 and a per-turn
+  breakdown.
+- Test console voice mode.
+- CI: a hermetic voice e2e — a canned caller WAV through a real WebRTC loopback with fake STT/TTS
+  and a stub LLM, no provider network (AC-10).
+- `scripts/voice_bench.py`: measures the NFR-1 latency chain and NFR-2 concurrency locally
+  (never in CI).
+
+### Notes
+- On this CPU-only reference machine the bench records a sequential speech-end → first-audio
+  p50 of ≈3.6 s against the NFR-1 ≤1.5 s target; the provider-tier decision is open.
+
 ## [0.6.0] - 2026-11-29
 
 Integrations: Google (Gmail, Calendar), Notion and Obsidian connections (`spec/integrations`,
