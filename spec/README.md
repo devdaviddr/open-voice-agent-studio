@@ -11,7 +11,7 @@ The highest version is current; older ones are frozen history.
 
 | Feature | What |
 | --- | --- |
-| `product/` | The v1 product contract: FR-1–FR-37, what v1.0.0 needs vs v1.x, milestones |
+| `product/` | The v1 product contract: FR-1–FR-38, what v1.0.0 needs vs v1.x, milestones |
 | `mvp/` | The first usable release (0.3.0): implemented |
 | `m0-foundation/` | Repo foundations (layout, checks, Claude setup) |
 | `agent-skills/` | Matt Pocock's process skills vendored in `.agents/skills/` with this repo's tracker conventions: implemented |

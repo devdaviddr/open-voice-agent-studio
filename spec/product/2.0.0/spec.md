@@ -13,8 +13,9 @@ updated: 2026-12-12
 > its own spec under `spec/<milestone>/` that refines the requirements here into buildable detail.
 > The *how* lives in `plan.md`; the milestone order lives in `tasks.md`.
 >
-> **v1 scope (2.0.0).** v1.0.0 is a self-hosted studio one person can build, test and publish voice
-> agents with, and that others can install and run. Requirements marked *(v1.x)* stay in this
+> **v1 scope (2.0.0).** v1.0.0 is a voice agent studio you run locally with local models, where you
+> create flows agentically (with the builder assistant), define skills and tools that make those
+> flows more interesting, and integrate with a few providers. Requirements marked *(v1.x)* stay in this
 > contract but do not block v1.0.0; they ship in later minor releases.
 
 ## 1. Problem & context
@@ -155,7 +156,7 @@ as each is added to this spec first (bump and approve), as FR-36 and FR-37 were.
 - **FR-29.** The studio MUST include a test console that runs the draft or any version in voice or
   text mode and shows the live transcript, active node, tool calls, variable changes and per-turn
   latency.
-- **FR-30.** The system MUST provide an embeddable web widget, configured per agent with a public
+- **FR-30.** *(v1.x)* The system MUST provide an embeddable web widget, configured per agent with a public
   key, an allowed-origins list and theme settings (colours, avatar or orb style, position, labels,
   light/dark).
 
@@ -182,6 +183,15 @@ as each is added to this spec first (bump and approve), as FR-36 and FR-37 were.
 - **FR-37.** Workspaces MUST be able to connect Google (Gmail, Calendar) and Notion through their own
   OAuth apps, and Obsidian through the Local REST API plugin with an API key, and use them in tools configured from the studio or by the builder assistant. Details
   in `spec/integrations`; architecture in ADR-0022.
+
+### Skills
+- **FR-38.** Workspaces MUST have a library of skills: a skill has a name, a one-line description
+  and a Markdown body of instructions, and MAY list tools it needs. Skills attach per agent and
+  narrow per Agent step (like FR-23); an active skill's instructions are added to that step's prompt
+  and its listed tools become available there. Publishing snapshots skill contents into the version
+  (FR-10). The builder assistant MAY draft and attach skills through its proposal flow (FR-36).
+  *(v1.x: on-demand loading through a `use_skill` tool; `SKILL.md` import and export.)* Details in
+  `spec/skills`.
 
 ## 6. Non-functional requirements
 
@@ -341,7 +351,7 @@ Widget { agent_id, environment, public_key, allowed_origins: string[], theme: Wi
   `search_knowledge`, then a matching chunk is returned with its source.
 - **AC-29.** (FR-29) Given the console running a draft, then the UI shows each turn, the active node,
   tool calls and per-turn latency as they happen.
-- **AC-30.** (FR-30) Given a widget with allowed origin `https://a.test`, then a session from
+- **AC-30.** *(v1.x)* (FR-30) Given a widget with allowed origin `https://a.test`, then a session from
   `https://a.test` starts and one from `https://b.test` is refused.
 - **AC-31.** (FR-31) Given a finished voice session, then its transcript, events, latency per turn,
   usage and version are retrievable; with recording off, no audio is stored.
@@ -357,6 +367,9 @@ Widget { agent_id, environment, public_key, allowed_origins: string[], theme: Wi
 - **AC-37.** (FR-37) A workspace connects a provider through a fake OAuth server, a Calendar tool
   from the gallery is called in a console session with the provider's token, and the token appears
   in no response, log, event or LLM request.
+- **AC-38.** (FR-38) Given a skill attached to an agent and narrowed to one Agent step, then only
+  that step's LLM input contains the skill's instructions and its listed tools; after the skill is
+  edited, a version published earlier still runs the old instructions.
 
 ## 9. Open questions
 
@@ -372,7 +385,7 @@ Widget { agent_id, environment, public_key, allowed_origins: string[], theme: Wi
 
 | Version | Date | Level | Note |
 | --- | --- | --- | --- |
-| 2.0.0 | 2026-12-12 | major | Re-plan v1 around a self-hosted studio others can install; move FR-3, FR-11 environments, FR-17 plugins, FR-21, FR-32, FR-34, NFR-2 GPU, NFR-5 to v1.x; close OQ-1/OQ-2 (#118) |
+| 2.0.0 | 2026-12-12 | major | Re-plan v1 around a self-hosted studio others can install; add FR-38 skills; move FR-3, FR-11 environments, FR-17 plugins, FR-21, FR-30 widget, FR-32, FR-34, NFR-2 GPU, NFR-5 to v1.x; close OQ-1/OQ-2 (#118) |
 | 1.3.1 | 2026-11-29 | patch | Approved by the maintainer (2026-11-29): FR-37 Obsidian |
 | 1.3.0 | 2026-11-29 | minor | FR-37 adds Obsidian (spec/integrations 1.1.0) |
 | 1.2.1 | 2026-11-29 | patch | Approved by the maintainer (2026-11-29): FR-37 |
