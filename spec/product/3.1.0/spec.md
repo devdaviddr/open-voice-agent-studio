@@ -206,11 +206,12 @@ as each is added to this spec first (bump and approve), as FR-36 and FR-37 were.
 ### Evals
 - **FR-39.** Builders MUST be able to save **scenarios** (a **caller**, the **checks** a run must
   meet, and a mode) and run a set of them against the draft or any version as an **eval run**, each
-  scenario repeated N times (default 3), with a **pass rate** per scenario stored against that
+  scenario repeated N times (default 3 for scripted turns, 5 for personas, at most 10), with a **pass rate** per scenario stored against that
   version and shown in the version list and diff. Callers are **scripted turns** or a **persona**
   played by the workspace LLM. **Exact checks** (outcome, variables with expected values, tools
   called or not, path) decide pass or fail; **judged checks** are advisory and show the judge's
-  reasoning. A scenario can be saved from a test-console session. Voice-mode scenarios play
+  reasoning. A scenario can be saved from a test-console session. Voice-mode scenarios use scripted
+  turns and play
   **synthetic caller audio** (Kokoro, a voice other than the agent's, with a clean, noisy,
   phone-band or hesitant preset) through the real voice pipeline. Eval runs queue and run one
   scenario at a time in the background. Details in `spec/evals`.

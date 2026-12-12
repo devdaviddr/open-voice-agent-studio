@@ -52,7 +52,7 @@ or an eval can count.
 - **FR-2.** Each such failure MUST emit an `error` session event naming the call type, the node, the
   failure kind and whether a retry was attempted; secrets and full prompts MUST NOT appear in it.
 - **FR-3.** Every LLM call MUST carry an output cap (`max_tokens`) chosen per call type, with defaults
-  [NEEDS INPUT: default caps per call type, to be set from measurement on the reference stack] and
+  measured on the reference stack during implementation (T-4) and recorded in this spec, and
   room for reasoning tokens when `reasoning_effort` is not `none`.
 - **FR-4.** A structured call that returns unusable output MUST be retried once before falling back.
 - **FR-5.** Each session MUST record counts of structured calls, retries and fallbacks per call type,
@@ -92,8 +92,8 @@ Session.usage += { llm_calls: Record<call, number>, llm_retries: Record<call, nu
 
 ## 9. Open questions
 
-- **OQ-1.** Default output caps per call type (FR-3): measure on the reference stack during
-  implementation and write them here before approval. [NEEDS INPUT]
+- **OQ-1.** *Deferred, owner: reliability T-4.* Default output caps per call type (FR-3) are measured
+  on the reference stack during implementation and recorded here with a patch bump.
 
 ## Changelog
 

@@ -23,7 +23,7 @@ updated: 2026-12-13
   `llm.json` call per check after the session ends.
 - **Voice repeats (slice 2):** reuse the live-session harness from `scripts/voice_bench.py --streamed`
   (aiortc client into the runtime's `/rtc` endpoint with real Whisper and Kokoro). Caller lines are
-  synthesised by the Kokoro provider `/tts` (24 kHz PCM16), preset-processed (numpy/scipy: mixed
+  synthesised by the Kokoro provider `/tts` (24 kHz PCM16), preset-processed (numpy/scipy: generated white, pink and babble-like
   noise, 300–3400 Hz band-pass with 8 kHz resampling, time stretch and inserted silences), then
   streamed with a silent pre-roll. The harness waits for agent audio to stop before the next line.
 - **Studio (web):** Scenarios tab in the builder's Test area; "Save as scenario" in the console

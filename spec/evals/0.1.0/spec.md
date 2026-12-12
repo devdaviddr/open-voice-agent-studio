@@ -71,7 +71,7 @@ and through the real voice pipeline, using only the local **reference stack**.
 
 ### Eval runs
 - **FR-6.** A builder MUST be able to start an **eval run** of selected scenarios against the draft
-  or a version, with a repeat count (default 3, maximum [NEEDS INPUT: upper bound on repeats]).
+  or a version, with a repeat count: default 3 for scripted callers and 5 for personas, maximum 10.
 - **FR-7.** Eval runs MUST queue and run in the background, one scenario repeat at a time, and each
   repeat MUST be a normal stored session (product FR-13, FR-31) marked as coming from an eval.
 - **FR-8.** A repeat passes when every exact check passes. A scenario's **pass rate** in a run is the
@@ -81,12 +81,13 @@ and through the real voice pipeline, using only the local **reference stack**.
   recorded as errored, not failed, and excluded from the pass rate with the error shown.
 
 ### Voice scenarios (slice 2)
-- **FR-10.** A voice scenario MUST synthesise each caller line with Kokoro using a voice other than
+- **FR-10.** Voice scenarios MUST use scripted turns; personas are text-only in this version. A voice
+  scenario MUST synthesise each caller line with Kokoro using a voice other than
   the agent's, apply the scenario's audio preset, and play it into the real voice pipeline (WebRTC,
   Whisper, engine, Kokoro), waiting for the agent's reply before the next line.
 - **FR-11.** Presets MUST be: `clean`; `noisy` (background noise mixed in); `phone_band`
-  (narrow-band telephone audio); `hesitant` (slower speech with pauses inside the line). Noise
-  sources MUST be bundled and free to redistribute.
+  (narrow-band telephone audio); `hesitant` (slower speech with pauses inside the line). The noise
+  MUST be generated (white, pink and babble-like), not taken from bundled recordings.
 - **FR-12.** A voice repeat MUST store, per caller line, the scripted text and the transcript Whisper
   produced, plus the per-turn latency (product FR-31).
 
@@ -147,12 +148,10 @@ Session     { ..., source: "console"|"api"|"eval" }                             
 
 ## 9. Open questions
 
-- **OQ-1.** Upper bound on repeats per run, and whether personas default to more repeats than
-  scripted callers. [NEEDS INPUT]
-- **OQ-2.** Does the persona caller run in voice mode in slice 2, or only scripted turns? Personas
-  need an LLM turn on the caller side while Strata serves one request at a time. [NEEDS INPUT]
-- **OQ-3.** Where the noise samples for the `noisy` preset come from (a bundled, freely licensed
-  set, or generated noise). [NEEDS INPUT]
+- **OQ-1.** *Resolved 2026-12-13:* repeats default to 3 (scripted) and 5 (persona), maximum 10 (FR-6).
+- **OQ-2.** *Resolved 2026-12-13:* voice scenarios use scripted turns only; personas are text-only
+  in this version (FR-10).
+- **OQ-3.** *Resolved 2026-12-13:* the `noisy` preset uses generated noise (FR-11).
 
 ## Changelog
 

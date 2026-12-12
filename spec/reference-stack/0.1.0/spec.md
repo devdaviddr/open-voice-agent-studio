@@ -60,7 +60,7 @@ published statement of what latency the reference stack reaches.
 
 - **NFR-1.** The setup check never shows the LLM key and stores nothing except an optional last-run
   summary.
-- **NFR-2.** The setup check completes within [NEEDS INPUT: time budget] on the reference stack.
+- **NFR-2.** The setup check completes within 10 s on the reference stack, including a cold LLM.
 
 ## 7. Data model & contracts
 
@@ -87,7 +87,7 @@ POST /settings/setup-check  ->  {
 
 ## 9. Open questions
 
-- **OQ-1.** Time budget for the setup check (NFR-2). [NEEDS INPUT]
+- **OQ-1.** *Resolved 2026-12-13:* 10 s (NFR-2).
 
 ## Changelog
 
