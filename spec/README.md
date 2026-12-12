@@ -11,7 +11,7 @@ The highest version is current; older ones are frozen history.
 
 | Feature | What |
 | --- | --- |
-| `product/` | The v1 product contract: FR-1–FR-38, what v1.0.0 needs vs v1.x, milestones (3.0.0 drops the widget) |
+| `product/` | The v1 product contract: FR-1–FR-41, what v1.0.0 needs vs v1.x, milestones (3.0.1 drops the widget; 3.1.0 draft re-plans v1 around the reference stack and evals) |
 | `mvp/` | The first usable release (0.3.0): implemented |
 | `m0-foundation/` | Repo foundations (layout, checks, Claude setup) |
 | `agent-skills/` | Matt Pocock's process skills vendored in `.agents/skills/` with this repo's tracker conventions: implemented |
@@ -20,6 +20,9 @@ The highest version is current; older ones are frozen history.
 | `builder-assistant/` | Build and edit agents by chatting (FR-36): implemented, 0.5.0 |
 | `integrations/` | Google (Gmail, Calendar), Notion and Obsidian connections (FR-37): 1.0 and 1.1 implemented (0.6.0) |
 | `skills/` | Reusable instruction packs for agents (product FR-38, S1; #123): approved 1.0.0 |
+| `evals/` | Scenario evals with synthetic callers, text and voice (product FR-39; #134): draft 0.1.0 |
+| `reliability/` | Engine fallbacks, output caps and failure events on small local models (product FR-40; #137): draft 0.1.0 |
+| `reference-stack/` | Warmup, setup check and published benchmark for Strata + Whisper + Kokoro (product FR-41; #136, #138): draft 0.1.0 |
 
 ## Workflow
 
