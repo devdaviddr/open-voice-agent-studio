@@ -13,11 +13,13 @@ class FakeLlm:
         choices: list[int] | None = None,
         extract: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         agreements: list[bool] | None = None,
+        fail: Callable[[dict[str, Any]], Exception | None] | None = None,
     ) -> None:
         self.replies = list(replies or [])
         self.choices = list(choices or [])
         self.agreements = list(agreements or [])
         self.extract = extract or (lambda props: {k: None for k in props})
+        self.fail = fail
         self.stream_calls: list[dict[str, Any]] = []
         self.json_calls: list[dict[str, Any]] = []
 
@@ -32,6 +34,10 @@ class FakeLlm:
 
     async def json(self, messages, *, model, schema) -> dict[str, Any]:
         self.json_calls.append({"messages": messages, "model": model, "schema": schema})
+        if self.fail is not None:
+            err = self.fail(schema["properties"])
+            if err is not None:
+                raise err
         props = schema["properties"]
         if "choice" in props:
             return {"choice": self.choices.pop(0) if self.choices else 0}

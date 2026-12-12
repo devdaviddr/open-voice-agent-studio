@@ -54,6 +54,7 @@ class ToolCall:
     id: str
     name: str
     arguments: dict[str, Any]
+    arguments_error: str | None = None
 
 
 @dataclass
@@ -62,6 +63,15 @@ class LlmChunk:
 
     text: str = ""
     tool_call: ToolCall | None = None
+
+
+class LlmError(Exception):
+    """A structured or streamed LLM call failed. `failure` is one of: http, connection,
+    timeout, unparsable, invalid."""
+
+    def __init__(self, failure: str, message: str = "") -> None:
+        super().__init__(message or failure)
+        self.failure = failure
 
 
 class Llm(Protocol):
@@ -392,6 +402,34 @@ class TextSession:
         )
         return edge.target
 
+    async def _structured(
+        self,
+        call: str,
+        messages: list[dict[str, Any]],
+        schema: dict[str, Any],
+        fallback: str,
+    ) -> dict[str, Any] | None:
+        """One structured LLM call; None plus an "error" event when it fails (reliability FR-1)."""
+        self.usage["llm_calls"] += 1
+        try:
+            return await self.llm.json(messages, model=self._model(), schema=schema)
+        except LlmError as e:
+            failure = e.failure
+        except (ValueError, TypeError):
+            failure = "unparsable"
+        await self.emit(
+            "error",
+            {
+                "message": f"The LLM failed during {call} ({failure}); {fallback}.",
+                "call": call,
+                "node_id": self.current,
+                "failure": failure,
+                "retried": False,
+                "fallback": fallback,
+            },
+        )
+        return None
+
     async def _judge(self, edges: list[Edge]) -> Edge | None:
         """One model call decides which (if any) of several natural-language conditions holds."""
         options = "\n".join(
@@ -413,9 +451,10 @@ class TextSession:
             "properties": {"choice": {"type": "integer", "minimum": 0, "maximum": len(edges)}},
             "required": ["choice"],
         }
-        self.usage["llm_calls"] += 1
+        result = await self._structured("router", messages, schema, "no LLM-judged edge fired")
+        if result is None:
+            return None
         try:
-            result = await self.llm.json(messages, model=self._model(), schema=schema)
             choice = int(result.get("choice", 0))
         except (ValueError, TypeError):
             return None
@@ -579,6 +618,25 @@ class TextSession:
         return [(i, self.tools[i]) for i in ids if i in self.tools]
 
     async def _run_tool(self, call: ToolCall, node: AgentStepNode) -> str:
+        if call.arguments_error:
+            await self.emit(
+                "error",
+                {
+                    "message": f"The LLM sent invalid arguments for {call.name}; "
+                    "the tool was not run.",
+                    "call": "tool_args",
+                    "node_id": self.current,
+                    "failure": "invalid",
+                    "retried": False,
+                    "fallback": "tool not run",
+                },
+            )
+            return json.dumps(
+                {
+                    "error": f"Your arguments for {call.name} were not valid JSON. "
+                    "Call the tool again with valid arguments."
+                }
+            )
         workspace = {t.name: (i, t) for i, t in self._workspace_tools(node)}
         if call.name in workspace:
             tool_id, tool = workspace[call.name]
@@ -714,25 +772,24 @@ class TextSession:
 
     async def _caller_agreed(self) -> bool:
         """One small model call: did the caller's latest reply clearly agree?"""
-        self.usage["llm_calls"] += 1
-        try:
-            result = await self.llm.json(
-                [
-                    {
-                        "role": "system",
-                        "content": "The agent read some details back and asked the caller to "
-                        "confirm. Did the caller's latest reply clearly agree? Unclear means no.",
-                    },
-                    {"role": "user", "content": self._transcript(last=4)},
-                ],
-                model=self._model(),
-                schema={
-                    "type": "object",
-                    "properties": {"agreed": {"type": "boolean"}},
-                    "required": ["agreed"],
+        result = await self._structured(
+            "confirm",
+            [
+                {
+                    "role": "system",
+                    "content": "The agent read some details back and asked the caller to "
+                    "confirm. Did the caller's latest reply clearly agree? Unclear means no.",
                 },
-            )
-        except (ValueError, TypeError):
+                {"role": "user", "content": self._transcript(last=4)},
+            ],
+            {
+                "type": "object",
+                "properties": {"agreed": {"type": "boolean"}},
+                "required": ["agreed"],
+            },
+            "treated as no",
+        )
+        if result is None:
             return False
         return result.get("agreed") is True
 
@@ -878,10 +935,8 @@ class TextSession:
                 },
                 {"role": "user", "content": self._transcript(last=12)},
             ]
-            self.usage["llm_calls"] += 1
-            try:
-                found = await self.llm.json(messages, model=self._model(), schema=schema)
-            except (ValueError, TypeError):
+            found = await self._structured("extract", messages, schema, "nothing extracted")
+            if found is None:
                 found = {}
             for var in missing:
                 raw = found.get(var.name)
@@ -990,25 +1045,25 @@ class TextSession:
         cut = len(self.history) // 2
         old, self.history = self.history[:cut], self.history[cut:]
         text = "\n".join(f"{m['role']}: {m['content']}" for m in old)
-        self.usage["llm_calls"] += 1
-        try:
-            result = await self.llm.json(
-                [
-                    {
-                        "role": "system",
-                        "content": "Summarise this earlier part of a phone call in under 80 words, "
-                        "keeping names, numbers, dates and decisions.",
-                    },
-                    {"role": "user", "content": (self.summary + "\n" + text).strip()},
-                ],
-                model=self._model(),
-                schema={
-                    "type": "object",
-                    "properties": {"summary": {"type": "string"}},
-                    "required": ["summary"],
+        result = await self._structured(
+            "summary",
+            [
+                {
+                    "role": "system",
+                    "content": "Summarise this earlier part of a phone call in under 80 words, "
+                    "keeping names, numbers, dates and decisions.",
                 },
-            )
-            self.summary = str(result.get("summary", ""))[:2000]
-        except (ValueError, TypeError):
+                {"role": "user", "content": (self.summary + "\n" + text).strip()},
+            ],
+            {
+                "type": "object",
+                "properties": {"summary": {"type": "string"}},
+                "required": ["summary"],
+            },
+            "kept the raw history",
+        )
+        if result is None:
             self.summary = (self.summary + " " + text)[-2000:]
+        else:
+            self.summary = str(result.get("summary", ""))[:2000]
         await self.emit("summary", {"summary": self.summary, "dropped_messages": cut})
