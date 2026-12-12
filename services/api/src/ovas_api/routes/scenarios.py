@@ -163,7 +163,7 @@ async def create_scenario(
         name=body.name,
         mode=body.mode,
         caller=body.caller.model_dump(mode="json"),
-        checks=[check.model_dump(mode="json") for check in body.checks],
+        checks=[check.model_dump(mode="json", exclude_none=True) for check in body.checks],
         audio_presets=list(body.audio_presets),
         caller_voice_id=body.caller_voice_id,
     )
@@ -192,7 +192,7 @@ async def replace_scenario(
     scenario.name = body.name
     scenario.mode = body.mode
     scenario.caller = body.caller.model_dump(mode="json")
-    scenario.checks = [check.model_dump(mode="json") for check in body.checks]
+    scenario.checks = [check.model_dump(mode="json", exclude_none=True) for check in body.checks]
     scenario.audio_presets = list(body.audio_presets)
     scenario.caller_voice_id = body.caller_voice_id
     await db.commit()
