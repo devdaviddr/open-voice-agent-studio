@@ -25,12 +25,17 @@ block)
   for net in $PRIVATE; do sudo iptables -I DOCKER-USER 1 -d "$net" -j RETURN; done
   sudo iptables -I DOCKER-USER 1 -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
   sudo iptables -L DOCKER-USER -n -v
+  # Record DNS lookups from here on, so a blocked address can be traced to a hostname. Containers
+  # resolve through dockerd, so their lookups show up on the host's resolver.
+  sudo sh -c "nohup tcpdump -i any -n -l udp port 53 > /tmp/$TAG-dns.log 2>&1 &"
   ;;
 report)
   hits=$(sudo iptables -L DOCKER-USER -n -v -x | awk -v t="$TAG" '$0 ~ t {print $1; exit}')
   if [ "${hits:-0}" -gt 0 ]; then
     echo "::error::$hits outbound connection attempt(s) from containers while offline:"
     sudo dmesg | grep "$TAG" | sed -E 's/.*(SRC=[^ ]+ DST=[^ ]+).*(PROTO=[^ ]+).*(DPT=[0-9]+).*/  \1 \2 \3/' | sort | uniq -c
+    echo "Hostnames looked up while offline (from DNS):"
+    grep -oE ' (A|AAAA)\? [^ ]+' "/tmp/$TAG-dns.log" | awk '{print "  " $2}' | sort | uniq -c | sort -rn | head -40 || true
     echo "Containers by address:"
     for c in $(docker ps -q); do
       docker inspect -f '  {{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}{{.Name}}' "$c"
