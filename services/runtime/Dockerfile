@@ -1,6 +1,7 @@
 # Build context: repo root (uv workspace).
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+# onnxruntime ships Microsoft telemetry; product NFR-4 says none leaves the install (#139).
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy ORT_DISABLE_TELEMETRY=1
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY packages/core/pyproject.toml packages/core/

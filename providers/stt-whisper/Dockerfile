@@ -2,7 +2,8 @@
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy MODELS_DIR=/models
+# onnxruntime ships Microsoft telemetry; product NFR-4 says none leaves the install (#139).
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy MODELS_DIR=/models ORT_DISABLE_TELEMETRY=1
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY packages/core/pyproject.toml packages/core/
