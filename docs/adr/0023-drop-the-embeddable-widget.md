@@ -1,6 +1,6 @@
 # ADR-0023: Drop the embeddable widget and client tools
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 - **Supersedes:** the widget parts of ADR-0012 (client tools), ADR-0013 (widget keys) and ADR-0015
   (the `<ovas-agent>` web component)
