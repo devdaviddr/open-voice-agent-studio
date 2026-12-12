@@ -31,6 +31,11 @@ Models download once, on first use, into Docker volumes:
 | Whisper `base` | Push-to-talk | about 145 MB | first recording |
 | bge-small-en-v1.5 | Knowledge and memory search | about 130 MB | first document or memory |
 
+These downloads are the only time the studio reaches the internet on its own. After them it runs
+with no outbound network: CI proves this on every pull request by running the end-to-end tests with
+all outbound connections blocked (the `offline` job, `scripts/ci/egress.sh`). Tools and
+integrations you configure call the services you point them at, and nothing else.
+
 For anything other than a laptop, copy `.env.example` to `.env` and set `OVAS_SECRET_KEY` and
 `OVAS_INTERNAL_KEY` (`openssl rand -hex 32` each).
 

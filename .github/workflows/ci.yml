@@ -68,3 +68,44 @@ jobs:
           name: playwright-report
           path: apps/web/test-results
           retention-days: 7
+
+  # "Fully local" enforced (#139, product FR-18 / AC-18): the text e2e runs with every outbound
+  # connection from the containers rejected, and the canned-audio voice e2e (voice T-10) runs in a
+  # network namespace with no route out. Building images and installing dependencies happen first,
+  # with the network on: that download is the one allowed network use.
+  offline:
+    name: offline
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install (network allowed)
+        run: |
+          uv sync --frozen
+          pnpm install --frozen-lockfile
+          pnpm --filter @ovas/web exec playwright install --with-deps chromium
+      - name: Build and start the e2e stack (network allowed)
+        run: make e2e-up
+      - name: Block outbound network from containers
+        run: scripts/ci/egress.sh block
+      - name: Text e2e, offline
+        run: make e2e-run
+      - name: Voice e2e (T-10), offline
+        run: scripts/ci/egress.sh netns uv run --frozen --no-sync pytest -q services/runtime/tests/test_voice_t10_ci_e2e.py
+      - name: No container tried to reach the internet
+        if: always()
+        run: scripts/ci/egress.sh report
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: offline-playwright-report
+          path: apps/web/test-results
+          retention-days: 7
