@@ -1,1 +1,7 @@
-__version__ = "0.6.0"
+from importlib.metadata import PackageNotFoundError, version
+
+# Read from the installed package so /health always matches pyproject.toml (#139).
+try:
+    __version__ = version("ovas-api")
+except PackageNotFoundError:  # running from a source tree that was never installed
+    __version__ = "0+unknown"

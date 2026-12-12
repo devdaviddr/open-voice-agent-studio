@@ -3,7 +3,7 @@ SHELL := /bin/sh
 TEST_DB := postgresql+asyncpg://ovas:ovas@127.0.0.1:55432/ovas_test
 PY_DIRS := packages services providers scripts .claude
 
-.PHONY: help install dev up down check fmt lint typecheck test test-db gen gen-check e2e
+.PHONY: help install dev up down check fmt lint typecheck test test-db gen gen-check e2e e2e-up e2e-run e2e-down
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -57,7 +57,15 @@ E2E_WEB_PORT ?= 5173
 E2E_STUB_PORT ?= 8200
 
 e2e: ## Browser end-to-end tests against a throwaway stack with the stub LLM
+	$(MAKE) e2e-up
+	$(MAKE) e2e-run; status=$$?; [ -n "$(KEEP)" ] || $(MAKE) e2e-down; exit $$status
+
+e2e-up: ## Start the throwaway e2e stack and wait until the studio answers
 	E2E_WEB_PORT=$(E2E_WEB_PORT) E2E_STUB_PORT=$(E2E_STUB_PORT) $(E2E) up -d --build --wait db stub-llm api runtime web
 	@for i in $$(seq 1 60); do curl -sf http://localhost:$(E2E_WEB_PORT)/api/health >/dev/null && break; sleep 2; done
-	E2E_WEB_PORT=$(E2E_WEB_PORT) E2E_STUB_PORT=$(E2E_STUB_PORT) pnpm --filter @ovas/web e2e; status=$$?; \
-	  [ -n "$(KEEP)" ] || $(E2E) down -v; exit $$status
+
+e2e-run: ## Run the browser e2e suite against a running e2e stack
+	E2E_WEB_PORT=$(E2E_WEB_PORT) E2E_STUB_PORT=$(E2E_STUB_PORT) pnpm --filter @ovas/web e2e
+
+e2e-down: ## Remove the e2e stack and its volumes
+	$(E2E) down -v
