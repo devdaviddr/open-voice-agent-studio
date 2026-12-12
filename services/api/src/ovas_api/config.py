@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     tool_allowed_hosts: list[str] = []
     # Run the background job worker inside the API process.
     job_worker: bool = True
+    # Reference-stack FR-3: send the workspace LLM one tiny request at startup.
+    llm_warmup: bool = True
     # OAuth connections (spec/integrations, ADR-0022). The redirect URI each workspace registers
     # with its OAuth app; unset means <first allowed origin>/api/v1/connections/callback.
     oauth_redirect_url: str | None = None
