@@ -69,12 +69,14 @@ async def test_then_to_plain_text_with_the_json_extracted():
     assert seen == ["json_schema", "json_object", None]
 
 
-async def test_gives_up_after_every_mode_fails():
+async def test_gives_up_after_every_mode_fails():  # reliability FR-1
     import pytest
-    from openai import APIStatusError
+
+    from ovas_core.engine import LlmError
 
     app, seen = server({"json_schema", "json_object", None})
-    with pytest.raises(APIStatusError):
+    with pytest.raises(LlmError) as info:
         await adapter(app).json([{"role": "user", "content": "x"}], model=None, schema=SCHEMA)
+    assert info.value.failure == "http"
     assert len(seen) == 3
     assert json.dumps(SCHEMA)  # schema unchanged

@@ -4,9 +4,9 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 
-from openai import APIStatusError, AsyncOpenAI
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
 
-from ovas_core.engine import LlmChunk, ToolCall
+from ovas_core.engine import LlmChunk, LlmError, ToolCall
 
 
 class OpenAICompatibleLlm:
@@ -53,11 +53,17 @@ class OpenAICompatibleLlm:
                     slot["args"] += call.function.arguments or ""
         for i, slot in sorted(pending.items()):
             try:
-                args = json.loads(slot["args"] or "{}")
+                args: dict[str, Any] = json.loads(slot["args"] or "{}")
+                error = None
             except json.JSONDecodeError:
-                args = {}
+                args, error = {}, "malformed JSON"
             yield LlmChunk(
-                tool_call=ToolCall(id=slot["id"] or f"call_{i}", name=slot["name"], arguments=args)
+                tool_call=ToolCall(
+                    id=slot["id"] or f"call_{i}",
+                    name=slot["name"],
+                    arguments=args,
+                    arguments_error=error,
+                )
             )
 
     async def json(
@@ -67,7 +73,9 @@ class OpenAICompatibleLlm:
 
         json_schema first; then json_object with the schema as a hint (servers without schema
         support answer 400; Strata answers 5xx when the model's JSON fails its check); then plain
-        text, with the JSON object extracted here. Raises the last error if every mode fails.
+        text, with the JSON object extracted here. Only a 400 or a 5xx is worth retrying with a
+        looser mode: any other status, a timeout or an unreachable server raises immediately. If
+        every mode fails, raises LlmError (http, unparsable or invalid) instead of the raw error.
         """
         hint = {"role": "system", "content": "Reply with only JSON matching: " + json.dumps(schema)}
         modes: list[tuple[dict[str, Any] | None, list[dict[str, Any]]]] = [
@@ -93,7 +101,11 @@ class OpenAICompatibleLlm:
                 if e.status_code == 400 or e.status_code >= 500:
                     last = e
                     continue
-                raise
+                raise LlmError("http", str(e)) from e
+            except APITimeoutError as e:  # a subclass of APIConnectionError, so test it first
+                raise LlmError("timeout", str(e)) from e
+            except APIConnectionError as e:
+                raise LlmError("connection", str(e)) from e
             text = res.choices[0].message.content or ""
             start, end = text.find("{"), text.rfind("}")
             try:
@@ -105,4 +117,10 @@ class OpenAICompatibleLlm:
                 return result
             last = ValueError("model did not return an object")
         assert last is not None
-        raise last
+        if isinstance(last, APIStatusError):
+            kind = "http"
+        elif isinstance(last, json.JSONDecodeError):
+            kind = "unparsable"
+        else:
+            kind = "invalid"
+        raise LlmError(kind, str(last)) from last
