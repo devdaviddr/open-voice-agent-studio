@@ -22,7 +22,7 @@ The highest version is current; older ones are frozen history.
 | `skills/` | Reusable instruction packs for agents (product FR-38, S1; #123): approved 1.0.0 |
 | `evals/` | Scenario evals with synthetic callers, text and voice (product FR-39; #134): approved 1.0.0, tickets #142–#148 |
 | `reliability/` | Engine fallbacks, output caps and failure events on small local models (product FR-40; #137): 1.0.1 draft (usage counters clarified), tickets #149–#151 |
-| `reference-stack/` | Warmup, setup check and published benchmark for Strata + Whisper + Kokoro (product FR-41; #136, #138): approved 1.0.0, tickets #152–#154 |
+| `reference-stack/` | Warmup, setup check and published benchmark for Strata + Whisper + Kokoro (product FR-41; #136, #138): 1.0.1 draft (FR-3 clarified), tickets #152–#154 |
 
 ## Workflow
 

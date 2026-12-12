@@ -1,5 +1,8 @@
 import asyncio
+import io
 import logging
+import wave
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -12,7 +15,35 @@ log = logging.getLogger(__name__)
 
 MAX_BYTES = 10 * 1024 * 1024
 
-app = FastAPI(title="Open Voice Agent Studio: stt", version=__version__)
+STATE = {"warm": False}
+
+
+def warm_up() -> bool:
+    """Load the model and run one tiny request so the first real one is not cold.
+
+    Reference-stack FR-3.
+    """
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * 8000)
+    try:
+        get_engine().transcribe(buf.getvalue(), "en")
+    except Exception:
+        log.exception("Whisper warmup failed")
+        return False
+    return True
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    STATE["warm"] = await asyncio.to_thread(warm_up)
+    yield
+
+
+app = FastAPI(title="Open Voice Agent Studio: stt", version=__version__, lifespan=lifespan)
 
 
 class TranscriptOut(BaseModel):
@@ -34,7 +65,12 @@ EngineDep = Annotated[Engine, Depends(engine)]
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "version": __version__, "model": f"whisper-{MODEL}"}
+    return {
+        "status": "ok",
+        "version": __version__,
+        "model": f"whisper-{MODEL}",
+        "warm": STATE["warm"],
+    }
 
 
 @app.post("/stt")
