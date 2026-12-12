@@ -31,6 +31,10 @@ report)
   if [ "${hits:-0}" -gt 0 ]; then
     echo "::error::$hits outbound connection attempt(s) from containers while offline:"
     sudo dmesg | grep "$TAG" | sed -E 's/.*(SRC=[^ ]+ DST=[^ ]+).*(PROTO=[^ ]+).*(DPT=[0-9]+).*/  \1 \2 \3/' | sort | uniq -c
+    echo "Containers by address:"
+    for c in $(docker ps -q); do
+      docker inspect -f '  {{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}{{.Name}}' "$c"
+    done
     exit 1
   fi
   echo "No outbound connection attempts from containers."
