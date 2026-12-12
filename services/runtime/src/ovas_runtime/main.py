@@ -2,11 +2,12 @@
 
 import asyncio
 import contextlib
+import hmac
 import json
 import logging
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Header, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from ovas_core.engine import TextSession
@@ -82,41 +83,8 @@ async def voice_ice(body: dict[str, Any]) -> JSONResponse:
     return JSONResponse({"ok": True})
 
 
-@app.websocket("/v1/sessions/{session_id}/stream")
-async def stream(ws: WebSocket, session_id: str, token: str = "") -> None:
-    if verify_session(token, get_settings().internal_key) != session_id:
-        await ws.close(code=4401, reason="Invalid or expired session token")
-        return
-    api = ApiClient()
-    try:
-        data = await api.session(session_id)
-    except Exception:
-        await api.aclose()
-        await ws.close(code=4404, reason="Session not found")
-        return
-    if data["ended"]:
-        await api.aclose()
-        await ws.close(code=4409, reason="Session already ended")
-        return
-    await ws.accept()
-
-    stored: list[dict[str, Any]] = []
-    lock = asyncio.Lock()
-
-    async def emit(kind: str, payload: dict[str, Any]) -> None:
-        await ws.send_text(json.dumps({"type": kind, **payload}, default=str))
-        if kind not in NOT_STORED:
-            async with lock:
-                stored.append({"type": kind, "payload": payload})
-
-    async def flush() -> None:
-        async with lock:
-            batch, stored[:] = list(stored), []
-        try:
-            await api.events(session_id, batch)
-        except Exception:  # keep the conversation going; the events are logged instead
-            log.exception("could not store %d events for %s", len(batch), session_id)
-
+def build_session(api: ApiClient, session_id: str, data: dict[str, Any], emit: Any) -> TextSession:
+    """The engine session for one stored session: the same setup for the console and for evals."""
     spec = AgentSpec.model_validate(data["spec"])
 
     async def search_knowledge(
@@ -157,6 +125,45 @@ async def stream(ws: WebSocket, session_id: str, token: str = "") -> None:
         default_model=data["llm"]["model"],
         variables=dict(data["variables"]),
     )
+    return session
+
+
+@app.websocket("/v1/sessions/{session_id}/stream")
+async def stream(ws: WebSocket, session_id: str, token: str = "") -> None:
+    if verify_session(token, get_settings().internal_key) != session_id:
+        await ws.close(code=4401, reason="Invalid or expired session token")
+        return
+    api = ApiClient()
+    try:
+        data = await api.session(session_id)
+    except Exception:
+        await api.aclose()
+        await ws.close(code=4404, reason="Session not found")
+        return
+    if data["ended"]:
+        await api.aclose()
+        await ws.close(code=4409, reason="Session already ended")
+        return
+    await ws.accept()
+
+    stored: list[dict[str, Any]] = []
+    lock = asyncio.Lock()
+
+    async def emit(kind: str, payload: dict[str, Any]) -> None:
+        await ws.send_text(json.dumps({"type": kind, **payload}, default=str))
+        if kind not in NOT_STORED:
+            async with lock:
+                stored.append({"type": kind, "payload": payload})
+
+    async def flush() -> None:
+        async with lock:
+            batch, stored[:] = list(stored), []
+        try:
+            await api.events(session_id, batch)
+        except Exception:  # keep the conversation going; the events are logged instead
+            log.exception("could not store %d events for %s", len(batch), session_id)
+
+    session = build_session(api, session_id, data, emit)
     try:
         await session.start()
         await flush()
@@ -192,6 +199,62 @@ async def stream(ws: WebSocket, session_id: str, token: str = "") -> None:
         await api.aclose()
         with contextlib.suppress(RuntimeError):  # already closed by the client
             await ws.close()
+
+
+@app.post("/v1/eval/sessions/{session_id}/run")
+async def run_eval_session(
+    session_id: str, body: dict[str, Any], x_internal_key: str | None = Header(default=None)
+) -> JSONResponse:
+    """Play scripted caller turns into a stored session, then close it (evals FR-7).
+
+    Called by the API's eval worker, never by browsers: the internal key guards it. The turns go
+    through the same engine as a console session; `error` is set when a turn could not be played.
+    """
+    if not hmac.compare_digest(x_internal_key or "", get_settings().internal_key):
+        return JSONResponse({"detail": "Forbidden"}, status_code=403)
+    turns = [str(t) for t in body.get("turns", []) if str(t).strip()]
+    api = ApiClient()
+    stored: list[dict[str, Any]] = []
+
+    async def emit(kind: str, payload: dict[str, Any]) -> None:
+        if kind not in NOT_STORED:
+            stored.append({"type": kind, "payload": payload})
+
+    error: str | None = None
+    session: TextSession | None = None
+    try:
+        data = await api.session(session_id)
+        if data["ended"]:
+            return JSONResponse({"detail": "Session already ended"}, status_code=409)
+        session = build_session(api, session_id, data, emit)
+        await session.start()
+        for text in turns:
+            if session.ended:
+                break
+            await emit("user_message", {"text": text})
+            await session.user_message(text)
+        if not session.ended:
+            await session.end("script_finished")
+    except Exception as e:  # provider down, bad spec: the repeat is recorded as errored
+        log.exception("eval run failed in %s", session_id)
+        error = f"{type(e).__name__}: {e}"
+    finally:
+        outcome = session.outcome if session else None
+        try:
+            await api.events(session_id, stored)
+            await api.end(
+                session_id,
+                {
+                    "outcome": outcome,
+                    "variables": session.variables if session else {},
+                    "usage": session.usage if session else {},
+                },
+            )
+        except Exception as e:
+            log.exception("could not close eval session %s", session_id)
+            error = error or f"{type(e).__name__}: {e}"
+        await api.aclose()
+    return JSONResponse({"outcome": outcome, "error": error})
 
 
 @app.websocket("/v1/assistant/{thread_id}/stream")
