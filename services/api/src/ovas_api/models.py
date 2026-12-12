@@ -425,7 +425,7 @@ class EvalRun(IdMixin, Base):
     draft_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
     scenario_ids: Mapped[list] = mapped_column(JSONB)
     repeats: Mapped[int] = mapped_column(Integer)
-    # queued | running | done | failed
+    # queued | running | done | cancelled | failed
     status: Mapped[str] = mapped_column(String(12), default="queued")
     started_by: Mapped[str] = mapped_column(String(200), default="")
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -450,7 +450,7 @@ class EvalResult(IdMixin, Base):
     session_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sessions.id", ondelete="SET NULL"), nullable=True
     )
-    # passed | failed | error
+    # passed | failed | errored
     status: Mapped[str] = mapped_column(String(10), default="passed")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     checks: Mapped[list] = mapped_column(JSONB, default=list)
