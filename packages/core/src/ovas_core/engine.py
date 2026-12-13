@@ -277,8 +277,13 @@ class TextSession:
     replies_in_node: int = 0
     ended: bool = False
     outcome: str | None = None
-    usage: dict[str, int] = field(
-        default_factory=lambda: {"llm_calls": 0, "turns": 0, "tool_calls": 0}
+    usage: dict[str, Any] = field(
+        default_factory=lambda: {
+            "llm_calls": 0,
+            "turns": 0,
+            "tool_calls": 0,
+            "llm_by_call": {},
+        }
     )
 
     def __post_init__(self) -> None:
@@ -402,6 +407,13 @@ class TextSession:
         )
         return edge.target
 
+    def _count(self, call: str, key: str) -> None:
+        """Add one to the per-call-type tally for a structured LLM call (reliability FR-5)."""
+        stats = self.usage["llm_by_call"].setdefault(
+            call, {"calls": 0, "retries": 0, "fallbacks": 0}
+        )
+        stats[key] += 1
+
     async def _structured(
         self,
         call: str,
@@ -409,14 +421,24 @@ class TextSession:
         schema: dict[str, Any],
         fallback: str,
     ) -> dict[str, Any] | None:
-        """One structured LLM call; None plus an "error" event when it fails (reliability FR-1)."""
-        self.usage["llm_calls"] += 1
-        try:
-            return await self.llm.json(messages, model=self._model(), schema=schema)
-        except LlmError as e:
-            failure = e.failure
-        except (ValueError, TypeError):
-            failure = "unparsable"
+        """A structured LLM call; retried once, then an "error" event and None (FR-1, FR-4)."""
+        failure = ""
+        retried = False
+        for attempt in range(2):
+            self.usage["llm_calls"] += 1
+            self._count(call, "calls")
+            try:
+                return await self.llm.json(messages, model=self._model(), schema=schema)
+            except LlmError as e:
+                failure = e.failure
+            except (ValueError, TypeError):
+                failure = "unparsable"
+            if attempt == 0 and failure in ("unparsable", "invalid"):
+                self._count(call, "retries")
+                retried = True
+                continue
+            break
+        self._count(call, "fallbacks")
         await self.emit(
             "error",
             {
@@ -424,7 +446,7 @@ class TextSession:
                 "call": call,
                 "node_id": self.current,
                 "failure": failure,
-                "retried": False,
+                "retried": retried,
                 "fallback": fallback,
             },
         )
