@@ -1104,6 +1104,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/settings/setup-check': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Setup Check */
+    post: operations['setup_check_v1_settings_setup_check_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/stt': {
     parameters: {
       query?: never
@@ -3287,6 +3304,22 @@ export interface components {
       turn: components['schemas']['TurnSettings-Output'] | null
       voice: components['schemas']['VoiceSettings-Output'] | null
     }
+    /** SetupCheck */
+    SetupCheck: {
+      /** Model */
+      model?: string | null
+      /**
+       * Models
+       * @default []
+       */
+      models: string[]
+      /** Ok */
+      ok: boolean
+      /** Stages */
+      stages: components['schemas']['Stage'][]
+      /** Total Ms */
+      total_ms: number
+    }
     /** SignIn */
     SignIn: {
       /**
@@ -3311,6 +3344,19 @@ export interface components {
       email: string
       /** Password */
       password: string
+    }
+    /** Stage */
+    Stage: {
+      /** Detail */
+      detail?: string | null
+      /** Id */
+      id: string
+      /** Label */
+      label: string
+      /** Ms */
+      ms?: number | null
+      /** Status */
+      status: string
     }
     /** Stale */
     Stale: {
@@ -4096,8 +4142,10 @@ export type SessionStarted = components['schemas']['SessionStarted']
 export type SessionSummary = components['schemas']['SessionSummary']
 export type SettingsOverrideInput = components['schemas']['SettingsOverride-Input']
 export type SettingsOverrideOutput = components['schemas']['SettingsOverride-Output']
+export type SetupCheck = components['schemas']['SetupCheck']
 export type SignIn = components['schemas']['SignIn']
 export type SignUp = components['schemas']['SignUp']
+export type Stage = components['schemas']['Stage']
 export type Stale = components['schemas']['Stale']
 export type StartDataInput = components['schemas']['StartData-Input']
 export type StartDataOutput = components['schemas']['StartData-Output']
@@ -6784,6 +6832,37 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['LlmTest']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  setup_check_v1_settings_setup_check_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SetupCheck']
         }
       }
       /** @description Validation Error */

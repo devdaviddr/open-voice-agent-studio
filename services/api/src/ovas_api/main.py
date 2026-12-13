@@ -26,6 +26,7 @@ from ovas_api.routes import (
     secrets,
     sessions,
     settings,
+    setup_check,
     stt,
     tools,
     tts,
@@ -71,6 +72,7 @@ app.include_router(obsidian.router)  # before connections: its paths are more sp
 app.include_router(connections.router)
 app.include_router(tools.router)
 app.include_router(llm.router)
+app.include_router(setup_check.router)
 app.include_router(sessions.router)
 app.include_router(internal.router)
 app.include_router(assistant.router)
