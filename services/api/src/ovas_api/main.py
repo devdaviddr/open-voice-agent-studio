@@ -16,11 +16,13 @@ from ovas_api.routes import (
     assistant_internal,
     auth,
     connections,
+    eval_runs,
     internal,
     knowledge,
     llm,
     memories,
     obsidian,
+    scenarios,
     secrets,
     sessions,
     settings,
@@ -62,6 +64,8 @@ app.include_router(agents.router)
 app.include_router(versions.router)
 app.include_router(knowledge.router)
 app.include_router(memories.router)
+app.include_router(scenarios.router)
+app.include_router(eval_runs.router)
 app.include_router(secrets.router)
 app.include_router(obsidian.router)  # before connections: its paths are more specific
 app.include_router(connections.router)

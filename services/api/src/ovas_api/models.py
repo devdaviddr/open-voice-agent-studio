@@ -390,3 +390,68 @@ class OAuthState(IdMixin, Base):
     # PKCE code verifier, AES-GCM encrypted; None for providers without PKCE (Notion).
     verifier_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Scenario(IdMixin, Base):
+    """A scripted caller behaviour a test run drives one agent through (voice/evals)."""
+
+    __tablename__ = "scenarios"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    # text | voice
+    mode: Mapped[str] = mapped_column(String(10), default="text")
+    caller: Mapped[dict] = mapped_column(JSONB)
+    checks: Mapped[list] = mapped_column(JSONB, default=list)
+    audio_presets: Mapped[list] = mapped_column(JSONB, default=list)
+    caller_voice_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+
+class EvalRun(IdMixin, Base):
+    """One execution of a set of scenarios against one agent version or draft."""
+
+    __tablename__ = "eval_runs"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), index=True
+    )
+    version_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    draft_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    scenario_ids: Mapped[list] = mapped_column(JSONB)
+    repeats: Mapped[int] = mapped_column(Integer)
+    # queued | running | done | cancelled | failed
+    status: Mapped[str] = mapped_column(String(12), default="queued")
+    started_by: Mapped[str] = mapped_column(String(200), default="")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class EvalResult(IdMixin, Base):
+    """One repeat of one scenario inside one run (voice/evals)."""
+
+    __tablename__ = "eval_results"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    eval_run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("eval_runs.id", ondelete="CASCADE"), index=True
+    )
+    scenario_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("scenarios.id", ondelete="CASCADE"), index=True
+    )
+    repeat: Mapped[int] = mapped_column(Integer)
+    preset: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    # passed | failed | errored
+    status: Mapped[str] = mapped_column(String(10), default="passed")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    checks: Mapped[list] = mapped_column(JSONB, default=list)
+    heard: Mapped[list | None] = mapped_column(JSONB, nullable=True)

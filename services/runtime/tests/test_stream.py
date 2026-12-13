@@ -221,3 +221,15 @@ def test_attached_tools_are_called_through_the_api(monkeypatch):  # tools AC-5, 
     assert next(e for e in events if e["type"] == "tool_result")["result"] == {"slots": ["14:00"]}
     stored = [e["type"] for e in FakeApi.stored]
     assert "tool_call" in stored and "tool_result" in stored
+
+
+def test_eval_run_plays_scripted_turns_and_closes_the_session(client):  # evals FR-7, AC-3
+    key = {"x-internal-key": get_settings().internal_key}
+    assert client.post("/v1/eval/sessions/s1/run", json={"turns": ["hi"]}).status_code == 403
+    res = client.post(
+        "/v1/eval/sessions/s1/run", json={"turns": ["What are your prices?"]}, headers=key
+    )
+    assert res.status_code == 200 and res.json()["error"] is None
+    kinds = [e["type"] for e in FakeApi.stored]
+    assert "user_message" in kinds and "assistant_message" in kinds
+    assert FakeApi.ended is not None  # the session is closed with its outcome and variables

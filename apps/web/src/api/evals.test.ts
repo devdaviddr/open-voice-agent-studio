@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest'
+import type { ScenarioSummary } from '@/gen/api'
+import { buildScenario, formatRate, hasActiveRun, latestRates, type EvalRun } from './evals'
+
+const run = (id: string, status: string, summary: ScenarioSummary[]): EvalRun => ({
+  id,
+  agent_id: 'agent-1',
+  status,
+  repeats: 3,
+  scenario_ids: summary.map((s) => s.scenario_id),
+  started_at: '2026-11-28T00:00:00Z',
+  started_by: 'ana',
+  created_at: '2026-11-28T00:00:00Z',
+  finished_at: status === 'completed' ? '2026-11-28T00:05:00Z' : null,
+  draft_revision: 4,
+  version_number: null,
+  summary,
+})
+
+/** A finished tally: three scenarios repeats, some passed, some failed. */
+const tally = (scenario_id: string, passed: number, failed: number, errored = 0): ScenarioSummary => ({
+  scenario_id,
+  name: 'Support call',
+  passed,
+  failed,
+  errored,
+  pass_rate: passed + failed ? passed / (passed + failed) : null,
+})
+
+/** A scenario whose repeats all errored, so the run has no rate for it yet. */
+const pending = (scenario_id: string): ScenarioSummary => tally(scenario_id, 0, 0, 1)
+
+describe('formatRate', () => {
+  it('shows a dash when there is no rate yet', () => {
+    // evals FR-6
+    expect(formatRate(null)).toBe('–')
+    expect(formatRate(undefined)).toBe('–')
+  })
+
+  it('rounds a fraction to a whole percent', () => {
+    // evals FR-6
+    expect(formatRate(1)).toBe('100%')
+    expect(formatRate(0.6667)).toBe('67%')
+    expect(formatRate(0)).toBe('0%')
+  })
+})
+
+describe('latestRates', () => {
+  it('keeps the newest run that has a rate for each scenario', () => {
+    // evals FR-8
+    const rates = latestRates([
+      run('r2', 'completed', [tally('s1', 3, 0)]),
+      run('r1', 'completed', [tally('s1', 1, 2)]),
+    ])
+    expect(rates.get('s1')?.passed).toBe(3)
+  })
+
+  it('falls back to an older run when the newest one has no rate yet', () => {
+    // evals FR-8
+    const rates = latestRates([
+      run('r3', 'running', [pending('s1')]),
+      run('r2', 'completed', [tally('s1', 2, 1), tally('s2', 1, 1)]),
+    ])
+    expect(rates.get('s1')?.pass_rate).toBe(2 / 3)
+    expect(rates.get('s2')?.pass_rate).toBe(0.5)
+  })
+
+  it('is empty when nothing has a rate', () => {
+    // evals FR-8
+    expect(latestRates([run('r1', 'queued', [pending('s1')])]).size).toBe(0)
+  })
+})
+
+describe('hasActiveRun', () => {
+  it('is true while a run is queued or running', () => {
+    // evals FR-8
+    expect(hasActiveRun([run('r1', 'queued', [])])).toBe(true)
+    expect(hasActiveRun([run('r1', 'completed', []), run('r2', 'running', [])])).toBe(true)
+  })
+
+  it('is false once every run is finished', () => {
+    // evals FR-8
+    expect(hasActiveRun([run('r1', 'completed', []), run('r2', 'failed', [])])).toBe(false)
+    expect(hasActiveRun([])).toBe(false)
+    expect(hasActiveRun(undefined)).toBe(false)
+  })
+})
+
+describe('buildScenario', () => {
+  it('turns the form into a scripted text scenario with both checks', () => {
+    // evals FR-2
+    const scenario = buildScenario({
+      name: 'Refund call',
+      turnsText: 'Hi, I want a refund.\nMy order is 42.',
+      outcome: 'refund_issued',
+      variableName: 'order_id',
+      variableValue: '42',
+    })
+    expect(scenario).toEqual({
+      name: 'Refund call',
+      mode: 'text',
+      caller: { kind: 'scripted', turns: ['Hi, I want a refund.', 'My order is 42.'] },
+      checks: [
+        { kind: 'exact', on: 'outcome', equals: 'refund_issued' },
+        { kind: 'exact', on: 'variable', name: 'order_id', equals: '42' },
+      ],
+      audio_presets: [],
+    })
+  })
+
+  it('drops blank lines, surrounding spaces and empty checks', () => {
+    // evals FR-2
+    const scenario = buildScenario({
+      name: 'Greeting',
+      turnsText: '  hello  \n\n   \n  world ',
+      outcome: '   ',
+      variableName: '',
+      variableValue: 'ignored',
+    })
+    expect(scenario.caller).toEqual({ kind: 'scripted', turns: ['hello', 'world'] })
+    expect(scenario.checks).toEqual([])
+  })
+})

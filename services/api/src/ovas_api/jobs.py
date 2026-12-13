@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ovas_api.evals.runner import run_eval_job
 from ovas_api.knowledge.service import index_source
 from ovas_api.memory.service import extract_for_session
 from ovas_api.models import Job
@@ -36,6 +37,7 @@ async def _extract_memory(db: AsyncSession, workspace_id: uuid.UUID, p: dict[str
 HANDLERS: dict[str, Handler] = {
     "index_knowledge": _index_knowledge,
     "extract_memory": _extract_memory,
+    "eval_run": run_eval_job,
 }
 
 _wake = asyncio.Event()

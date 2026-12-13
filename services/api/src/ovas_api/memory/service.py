@@ -19,7 +19,7 @@ TRANSCRIPT_TYPES = {"user_message": "Caller", "assistant_message": "Agent"}
 def wants_memory(session: Session) -> bool:
     """Memory runs only for agents with memory on and a known end user."""
     enabled = bool((session.spec.get("memory") or {}).get("enabled"))
-    return enabled and bool(session.end_user_id)
+    return enabled and bool(session.end_user_id) and session.channel != "eval"
 
 
 async def _transcript(db: AsyncSession, session: Session) -> str:
