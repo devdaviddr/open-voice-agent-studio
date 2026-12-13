@@ -10,6 +10,7 @@ import {
   latestRates,
   scenariosQuery,
   type Scenario,
+  useCancelEvalRun,
   useDeleteScenario,
   useSaveScenario,
   useStartEvalRun,
@@ -39,7 +40,10 @@ export function ScenariosButton({ agentId }: { agentId: string }) {
   const { data: runs = [] } = useQuery(evalRunsQuery(agentId))
   const rates = latestRates(runs)
   const running = hasActiveRun(runs)
+  // The run still in flight, newest first (evals FR-9).
+  const activeRun = runs.find((run) => run.status === 'queued' || run.status === 'running')
   const startRun = useStartEvalRun(agentId)
+  const cancelRun = useCancelEvalRun(agentId)
   const del = useDeleteScenario(agentId)
   const fail = (err: Error) => toast.error(err.message)
 
@@ -71,9 +75,25 @@ export function ScenariosButton({ agentId }: { agentId: string }) {
                 <FlaskConical className="size-3.5" /> Run all on the draft
               </Button>
               {running && (
-                <p className="text-muted-foreground text-xs" role="status">
-                  Running… results update here.
-                </p>
+                <div className="flex items-center gap-2">
+                  <p className="text-muted-foreground text-xs" role="status">
+                    Running… results update here.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={!activeRun || cancelRun.isPending}
+                    onClick={() => {
+                      if (!activeRun) return
+                      cancelRun.mutate(activeRun.id, {
+                        onSuccess: () => toast.success('Run cancelled'),
+                        onError: fail,
+                      })
+                    }}
+                  >
+                    Cancel run
+                  </Button>
+                </div>
               )}
             </div>
 
@@ -126,13 +146,28 @@ function ScenarioForm({ agentId }: { agentId: string }) {
   const [outcome, setOutcome] = useState('')
   const [variableName, setVariableName] = useState('')
   const [variableValue, setVariableValue] = useState('')
+  const [toolName, setToolName] = useState('')
+  const [nodeId, setNodeId] = useState('')
   const canAdd = Boolean(name.trim()) && turnsText.split('\n').some((turn) => turn.trim())
   const fail = (err: Error) => toast.error(err.message)
 
   function submit(e: FormEvent) {
     e.preventDefault()
     save.mutate(
-      { body: buildScenario({ name, turnsText, outcome, variableName, variableValue }) },
+      {
+        body: buildScenario({
+          name,
+          turnsText,
+          outcome,
+          variableName,
+          variableValue,
+          // A name filled in here always means "must happen" (evals FR-4).
+          toolName,
+          toolCalled: true,
+          nodeId,
+          nodeVisited: true,
+        }),
+      },
       {
         onSuccess: () => {
           setName('')
@@ -140,6 +175,8 @@ function ScenarioForm({ agentId }: { agentId: string }) {
           setOutcome('')
           setVariableName('')
           setVariableValue('')
+          setToolName('')
+          setNodeId('')
         },
         onError: fail,
       },
@@ -194,6 +231,24 @@ function ScenarioForm({ agentId }: { agentId: string }) {
             onChange={(event) => setVariableValue(event.target.value)}
           />
         </div>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="scenario-tool">Tool that must be called (optional)</Label>
+        <Input
+          id="scenario-tool"
+          value={toolName}
+          placeholder="issue_refund"
+          onChange={(event) => setToolName(event.target.value)}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="scenario-node">Node that must be visited (optional)</Label>
+        <Input
+          id="scenario-node"
+          value={nodeId}
+          placeholder="refund-desk"
+          onChange={(event) => setNodeId(event.target.value)}
+        />
       </div>
       <Button type="submit" size="sm" disabled={save.isPending || !canAdd}>
         Add scenario
