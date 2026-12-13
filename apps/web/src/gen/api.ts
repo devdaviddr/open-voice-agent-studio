@@ -396,6 +396,28 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/agents/{agent_id}/eval-runs/pass-rates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Pass Rates
+     * @description Each scenario's newest pass rate per version and for the draft (evals FR-8, AC-3).
+     *
+     *     Declared before "/{run_id}" so "pass-rates" is never read as a run id.
+     */
+    get: operations['pass_rates_v1_agents__agent_id__eval_runs_pass_rates_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/agents/{agent_id}/eval-runs/{run_id}': {
     parameters: {
       query?: never
@@ -2645,6 +2667,36 @@ export interface components {
       ok: boolean
     }
     /**
+     * PassRateOut
+     * @description One scenario's latest pass rate for a version, or for the draft (evals FR-8, AC-3).
+     */
+    PassRateOut: {
+      /** Errored */
+      errored: number
+      /** Failed */
+      failed: number
+      /** Finished At */
+      finished_at: string | null
+      /** Name */
+      name: string
+      /** Pass Rate */
+      pass_rate: number
+      /** Passed */
+      passed: number
+      /**
+       * Run Id
+       * Format: uuid
+       */
+      run_id: string
+      /**
+       * Scenario Id
+       * Format: uuid
+       */
+      scenario_id: string
+      /** Version Number */
+      version_number: number | null
+    }
+    /**
      * PersonaCaller
      * @description The workspace LLM improvises toward a goal (evals FR-2).
      */
@@ -4007,6 +4059,7 @@ export type OAuthAppOut = components['schemas']['OAuthAppOut']
 export type ObsidianIn = components['schemas']['ObsidianIn']
 export type ObsidianOut = components['schemas']['ObsidianOut']
 export type ObsidianTestOut = components['schemas']['ObsidianTestOut']
+export type PassRateOut = components['schemas']['PassRateOut']
 export type PersonaCaller = components['schemas']['PersonaCaller']
 export type Position = components['schemas']['Position']
 export type PronunciationEntry = components['schemas']['PronunciationEntry']
@@ -5010,6 +5063,39 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['EvalRunOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  pass_rates_v1_agents__agent_id__eval_runs_pass_rates_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PassRateOut'][]
         }
       }
       /** @description Validation Error */
