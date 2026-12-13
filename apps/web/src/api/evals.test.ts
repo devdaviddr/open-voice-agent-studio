@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { ScenarioSummary } from '@/gen/api'
-import { buildScenario, formatRate, hasActiveRun, latestRates, type EvalRun } from './evals'
+import {
+  buildScenario,
+  formatRate,
+  hasActiveRun,
+  latestRates,
+  versionRate,
+  type EvalRun,
+  type PassRate,
+} from './evals'
 
 const run = (id: string, status: string, summary: ScenarioSummary[]): EvalRun => ({
   id,
@@ -29,6 +37,25 @@ const tally = (scenario_id: string, passed: number, failed: number, errored = 0)
 
 /** A scenario whose repeats all errored, so the run has no rate for it yet. */
 const pending = (scenario_id: string): ScenarioSummary => tally(scenario_id, 0, 0, 1)
+
+/** One pass-rate row as the API returns it; `version_number` null means the draft. */
+const rate = (
+  version_number: number | null,
+  scenario_id: string,
+  passed: number,
+  failed: number,
+  errored = 0,
+): PassRate => ({
+  version_number,
+  scenario_id,
+  name: 'Support call',
+  passed,
+  failed,
+  errored,
+  pass_rate: passed + failed ? passed / (passed + failed) : 0,
+  run_id: 'run-1',
+  finished_at: '2026-11-28T00:05:00Z',
+})
 
 describe('formatRate', () => {
   it('shows a dash when there is no rate yet', () => {
@@ -68,6 +95,32 @@ describe('latestRates', () => {
   it('is empty when nothing has a rate', () => {
     // evals FR-8
     expect(latestRates([run('r1', 'queued', [pending('s1')])]).size).toBe(0)
+  })
+})
+
+describe('versionRate', () => {
+  it('has nothing to show when no run covered the version', () => {
+    // evals FR-8
+    expect(versionRate([], 2)).toEqual({ rate: null, scenarios: 0 })
+  })
+
+  it('adds up the repeats of every scenario for that version', () => {
+    // evals FR-8
+    const rates = [rate(2, 's1', 3, 0), rate(2, 's2', 1, 2)]
+    expect(versionRate(rates, 2)).toEqual({ rate: 4 / 6, scenarios: 2 })
+  })
+
+  it('counts the draft separately from published versions', () => {
+    // evals FR-8
+    const rates = [rate(2, 's1', 3, 0), rate(1, 's1', 0, 4), rate(null, 's1', 1, 1)]
+    expect(versionRate(rates, 2)).toEqual({ rate: 1, scenarios: 1 })
+    expect(versionRate(rates, null)).toEqual({ rate: 0.5, scenarios: 1 })
+    expect(versionRate(rates, 3)).toEqual({ rate: null, scenarios: 0 })
+  })
+
+  it('has no rate when the repeats were all errored', () => {
+    // evals FR-8
+    expect(versionRate([rate(2, 's1', 0, 0, 3)], 2)).toEqual({ rate: null, scenarios: 1 })
   })
 })
 

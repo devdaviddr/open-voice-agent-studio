@@ -19,6 +19,7 @@ router = APIRouter(prefix="/v1/agents/{agent_id}/eval-runs", tags=["evals"])
 DEFAULT_REPEATS = 3  # scripted callers (evals FR-6, OQ-1)
 PERSONA_REPEATS = 5  # personas improvise, so they need more samples (evals FR-6, OQ-1)
 MAX_RUNS_LISTED = 50
+MAX_PASS_RATE_RUNS = 100  # only the newest runs can be the latest per version (evals FR-8)
 
 
 class EvalRunStart(BaseModel):
@@ -38,6 +39,20 @@ class ScenarioSummary(BaseModel):
     failed: int
     errored: int
     pass_rate: float | None
+
+
+class PassRateOut(BaseModel):
+    """One scenario's latest pass rate for a version, or for the draft (evals FR-8, AC-3)."""
+
+    version_number: int | None
+    scenario_id: uuid.UUID
+    name: str
+    passed: int
+    failed: int
+    errored: int
+    pass_rate: float
+    run_id: uuid.UUID
+    finished_at: datetime | None
 
 
 class ResultOut(BaseModel):
@@ -242,6 +257,51 @@ async def list_eval_runs(agent_id: uuid.UUID, principal: CurrentUser, db: Db) ->
         )
     )
     return [await run_out(db, run) for run in runs]
+
+
+def _pass_rate_key(item: PassRateOut) -> tuple[int, int, str]:
+    """Versions first, ascending, with the draft (None) last; then the scenario's name."""
+    return (item.version_number is None, item.version_number or 0, item.name)
+
+
+@router.get("/pass-rates")
+async def pass_rates(agent_id: uuid.UUID, principal: CurrentUser, db: Db) -> list[PassRateOut]:
+    """Each scenario's newest pass rate per version and for the draft (evals FR-8, AC-3).
+
+    Declared before "/{run_id}" so "pass-rates" is never read as a run id.
+    """
+    await get_agent(db, principal, agent_id)
+    runs = list(
+        await db.scalars(
+            select(EvalRun)
+            .where(
+                EvalRun.workspace_id == principal.workspace_id,
+                EvalRun.agent_id == agent_id,
+                EvalRun.status == "done",
+            )
+            .order_by(EvalRun.created_at.desc())
+            .limit(MAX_PASS_RATE_RUNS)
+        )
+    )
+    latest: dict[tuple[int | None, uuid.UUID], PassRateOut] = {}
+    for run in runs:  # newest first, so the first hit per version and scenario wins
+        summary = _summary(await _scenarios(db, run), await _results(db, run))
+        for item in summary:
+            key = (run.version_number, item.scenario_id)
+            if item.pass_rate is None or key in latest:
+                continue
+            latest[key] = PassRateOut(
+                version_number=run.version_number,
+                scenario_id=item.scenario_id,
+                name=item.name,
+                passed=item.passed,
+                failed=item.failed,
+                errored=item.errored,
+                pass_rate=item.pass_rate,
+                run_id=run.id,
+                finished_at=run.finished_at,
+            )
+    return sorted(latest.values(), key=_pass_rate_key)
 
 
 async def run_detail(db: AsyncSession, run: EvalRun) -> EvalRunDetail:
