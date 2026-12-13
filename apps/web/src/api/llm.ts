@@ -18,3 +18,8 @@ export function useUpdateLlm() {
 export function useTestLlm() {
   return useMutation({ mutationFn: () => unwrap(api.POST('/v1/settings/llm/test')) })
 }
+
+/** One canned voice turn through Kokoro, Whisper and the LLM, timed per stage (reference-stack FR-1). */
+export function useSetupCheck() {
+  return useMutation({ mutationFn: () => unwrap(api.POST('/v1/settings/setup-check')) })
+}
