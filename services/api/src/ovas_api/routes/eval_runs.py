@@ -1,7 +1,7 @@
-"""Start, list and read an agent's eval runs (evals FR-6, FR-7, FR-8, FR-9, NFR-4)."""
+"""Start, list, read and cancel an agent's eval runs (evals FR-6..FR-9, NFR-4)."""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
@@ -244,11 +244,8 @@ async def list_eval_runs(agent_id: uuid.UUID, principal: CurrentUser, db: Db) ->
     return [await run_out(db, run) for run in runs]
 
 
-@router.get("/{run_id}")
-async def read_eval_run(
-    agent_id: uuid.UUID, run_id: uuid.UUID, principal: CurrentUser, db: Db
-) -> EvalRunDetail:
-    run = await get_run(db, principal, agent_id, run_id)
+async def run_detail(db: AsyncSession, run: EvalRun) -> EvalRunDetail:
+    """One run with its summary and its results, ordered by scenario then repeat."""
     scenarios = await _scenarios(db, run)
     results = await _results(db, run)
     rank = {scenario.id: index for index, scenario in enumerate(scenarios)}
@@ -260,3 +257,23 @@ async def read_eval_run(
             "results": [_to_result(result) for result in ordered],
         }
     )
+
+
+@router.get("/{run_id}")
+async def read_eval_run(
+    agent_id: uuid.UUID, run_id: uuid.UUID, principal: CurrentUser, db: Db
+) -> EvalRunDetail:
+    run = await get_run(db, principal, agent_id, run_id)
+    return await run_detail(db, run)
+
+
+@router.post("/{run_id}/cancel")
+async def cancel_eval_run(
+    agent_id: uuid.UUID, run_id: uuid.UUID, principal: CurrentUser, db: Db
+) -> EvalRunDetail:
+    """Stop a queued or running run (evals FR-9); a finished run is left as it is."""
+    run = await get_run(db, principal, agent_id, run_id)
+    if run.status in ("queued", "running"):
+        run.status, run.finished_at = "cancelled", datetime.now(UTC)
+        await db.commit()
+    return await run_detail(db, run)

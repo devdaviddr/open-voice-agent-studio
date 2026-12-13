@@ -160,6 +160,9 @@ async def run_eval_job(db: AsyncSession, workspace_id: uuid.UUID, payload: dict[
             if scenario is None:
                 continue  # the scenario was deleted after the run was queued
             for repeat in range(1, run.repeats + 1):
+                await db.refresh(run)  # the cancel endpoint may have stopped us (evals FR-9)
+                if run.status == "cancelled":
+                    return  # finished_at was already set; a repeat in flight keeps its result
                 await _run_repeat(db, run, scenario, target, repeat)  # one at a time (FR-7)
     except Exception:  # a half-run is not worth retrying: it would duplicate results
         log.exception("eval run %s failed", run.id)
@@ -167,5 +170,8 @@ async def run_eval_job(db: AsyncSession, workspace_id: uuid.UUID, payload: dict[
         await db.commit()
         return
 
+    await db.refresh(run)  # do not stamp "done" over a cancellation (evals FR-9)
+    if run.status == "cancelled":
+        return
     run.status, run.finished_at = "done", datetime.now(UTC)
     await db.commit()
