@@ -63,6 +63,9 @@ class ResultOut(BaseModel):
     error: str | None
     session_id: uuid.UUID | None
     checks: list[dict[str, Any]]
+    preset: str | None = None
+    # Voice repeats: per caller line, {line, heard, latency_ms} (evals FR-12).
+    heard: list[dict[str, Any]] | None = None
 
 
 class EvalRunOut(BaseModel):
@@ -161,6 +164,8 @@ def _to_result(result: EvalResult) -> ResultOut:
         error=result.error,
         session_id=result.session_id,
         checks=list(result.checks or []),
+        preset=result.preset,
+        heard=list(result.heard) if result.heard is not None else None,
     )
 
 

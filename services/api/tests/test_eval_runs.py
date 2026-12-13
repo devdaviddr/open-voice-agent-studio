@@ -94,6 +94,7 @@ class CancellingRuntime:
         turns: list[str],
         persona: dict[str, Any] | None = None,
         judge: list[dict[str, Any]] | None = None,
+        voice: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         reply = await self.inner(session_id, turns)
         if not self.done_once:
@@ -443,3 +444,23 @@ async def test_another_workspace_cannot_see_pass_rates(owner, make_client, signu
     assert (await other.get(rates_url(agent_id))).status_code == 404
     assert await pass_rates(other, await new_agent(other)) == []
     await other.aclose()
+
+
+async def test_run_detail_shows_what_a_voice_repeat_heard(owner, monkeypatch):  # evals FR-12
+    agent_id = await new_agent(owner)
+    await owner.post(f"/v1/agents/{agent_id}/versions", json={"message": "v1"})
+    body = {
+        "name": "Phone call",
+        "mode": "voice",
+        "caller": {"kind": "scripted", "turns": ["Hello there"]},
+        "checks": [DAY_CHECK],
+        "audio_presets": ["clean"],
+    }
+    scenario = await create_scenario(owner, agent_id, body)
+    heard = [{"line": "Hello there", "heard": "hello there", "latency_ms": 700}]
+    monkeypatch.setattr(runner, "call_runtime", FakeRuntime(heard=heard))
+    run = await start_run(owner, agent_id, [scenario["id"]], repeats=1, target=1)
+    await jobs.run_pending(get_sessionmaker())
+    detail = (await owner.get(f"/v1/agents/{agent_id}/eval-runs/{run['id']}")).json()
+    [result] = detail["results"]
+    assert result["preset"] == "clean" and result["heard"] == heard

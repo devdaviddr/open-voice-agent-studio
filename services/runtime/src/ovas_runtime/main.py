@@ -16,7 +16,7 @@ from ovas_core.evals import judge, next_caller_line, transcript
 from ovas_core.spec import AgentSpec
 from ovas_core.tokens import verify_session
 from ovas_core.tools import WebhookTool
-from ovas_runtime import __version__
+from ovas_runtime import __version__, eval_voice
 from ovas_runtime.api_client import ApiClient
 from ovas_runtime.assistant import run_turn
 from ovas_runtime.config import get_settings
@@ -260,6 +260,41 @@ async def _judge_all(
     return out
 
 
+async def _run_voice_eval(session_id: str, body: dict[str, Any], turns: list[str]) -> JSONResponse:
+    """A voice repeat: the scripted lines are spoken into the real voice pipeline (evals FR-10).
+
+    The voice session stores its own events and ends its own session, so unlike a text repeat
+    there is nothing to flush here. `heard` carries scripted text, Whisper's transcript and the
+    turn latency for each line (FR-12).
+    """
+    options: dict[str, Any] = body["voice"]
+    api = eval_voice.TapApi()
+    heard: list[dict[str, Any]] = []
+    judged: list[dict[str, Any]] = []
+    error: str | None = None
+    try:
+        data = await api.session(session_id)
+        if data["ended"]:
+            await api.aclose()
+            return JSONResponse({"detail": "Session already ended"}, status_code=409)
+        agent_voice = AgentSpec.model_validate(data["spec"]).settings.voice.voice_id
+        synth = await eval_voice.make_synth(agent_voice, options.get("caller_voice"))
+        heard, error = await eval_voice.play_voice_call(
+            voice, api, session_id, data, turns, synth, str(options.get("preset") or "clean")
+        )
+        criteria: list[dict[str, Any]] = body.get("judge") or []
+        if error is None and criteria:
+            judged = await _judge_all(data, criteria, api.seen)
+    except eval_voice.VoiceEvalError as e:
+        await api.aclose()
+        error = str(e)
+    except Exception as e:  # provider down, bad spec: the repeat is recorded as errored
+        log.exception("voice eval failed in %s", session_id)
+        await api.aclose()
+        error = f"{type(e).__name__}: {e}"
+    return JSONResponse({"outcome": None, "error": error, "judged": judged, "heard": heard})
+
+
 @app.post("/v1/eval/sessions/{session_id}/run")
 async def run_eval_session(
     session_id: str, body: dict[str, Any], x_internal_key: str | None = Header(default=None)
@@ -275,6 +310,8 @@ async def run_eval_session(
     if not hmac.compare_digest(x_internal_key or "", get_settings().internal_key):
         return JSONResponse({"detail": "Forbidden"}, status_code=403)
     turns = [str(t) for t in body.get("turns", []) if str(t).strip()]
+    if body.get("voice") is not None:
+        return await _run_voice_eval(session_id, body, turns)
     persona: dict[str, Any] | None = body.get("persona")
     criteria: list[dict[str, Any]] = body.get("judge") or []
     judged: list[dict[str, Any]] = []

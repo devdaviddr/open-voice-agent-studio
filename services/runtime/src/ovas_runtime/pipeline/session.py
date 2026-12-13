@@ -56,7 +56,7 @@ from pipecat.turns.user_stop.speech_timeout_user_turn_stop_strategy import (
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
-from ovas_core.engine import TextSession
+from ovas_core.engine import Emit, TextSession
 from ovas_core.spec import AgentSpec
 from ovas_core.tools import WebhookTool
 from ovas_runtime.api_client import ApiClient
@@ -125,6 +125,9 @@ class VoiceEvents:
         self._streamed_tokens = False
         self.ended = False
         self.last_user_activity = time.monotonic()
+        # Sees every event as it happens, before it is batched for the API: the eval player
+        # (evals FR-10) waits on the agent's speaking state without polling stored events.
+        self.listener: Emit | None = None
 
     def bind(self, bridge: EngineLLMService) -> None:
         self._bridge = bridge
@@ -181,6 +184,11 @@ class VoiceEvents:
                 log.exception("could not re-apply turn strategies for node %s", node_id)
 
     async def emit(self, kind: str, payload: dict[str, Any]) -> None:
+        if self.listener is not None and kind != "token":
+            try:
+                await self.listener(kind, payload)
+            except Exception:  # an observer must never break the call
+                log.exception("event listener failed for %s", self.session_id)
         if kind == "token":
             self._streamed_tokens = True
             if self._bridge is not None:
@@ -253,6 +261,7 @@ class VoiceSessionManager:
         api: ApiClient,
         services: VoiceServices | None = None,
         user_turn_stop_timeout: float | None = None,
+        listener: Emit | None = None,
     ) -> dict[str, str]:
         """Create transport+engine+pipeline for one call and answer the SDP offer.
 
@@ -264,7 +273,7 @@ class VoiceSessionManager:
         """
         try:
             return await self._offer(
-                session_id, data, sdp, sdp_type, api, services, user_turn_stop_timeout
+                session_id, data, sdp, sdp_type, api, services, user_turn_stop_timeout, listener
             )
         except Exception:
             await api.aclose()  # never leak the client when the call failed to start
@@ -279,6 +288,7 @@ class VoiceSessionManager:
         api: ApiClient,
         services: VoiceServices | None,
         user_turn_stop_timeout: float | None,
+        listener: Emit | None = None,
     ) -> dict[str, str]:
         ice = [s.strip() for s in get_settings().ice_servers.split(",") if s.strip()]
         conn = SmallWebRTCConnection(ice_servers=ice or None)
@@ -291,6 +301,7 @@ class VoiceSessionManager:
 
         spec = AgentSpec.model_validate(data["spec"])
         events = VoiceEvents(session_id, api)
+        events.listener = listener
         prod_stt, prod_tts = production_services()
         stt = services.stt if services else prod_stt
         tts = services.tts if services else prod_tts
@@ -502,6 +513,10 @@ class VoiceSessionManager:
         """The live worker for a pc_id (ops/tests: frame injection, metrics)."""
         vs = self._sessions.get(pc_id)
         return None if vs is None else vs.worker
+
+    async def hang_up(self, pc_id: str, reason: str) -> None:
+        """End a call from our side at once: store the end, upload the recording, disconnect."""
+        await self._close(pc_id, reason)
 
     async def finish(self, pc_id: str, reason: str) -> None:
         """Engine said 'ended': close the OVAS session, then hang up after audio drain."""

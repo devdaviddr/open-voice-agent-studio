@@ -31,7 +31,10 @@ class FakeRuntime:
         variables: dict[str, Any] | None = None,
         down: bool = False,
         judged_passed: bool | None = False,
+        heard: list[dict[str, Any]] | None = None,
     ) -> None:
+        self.heard = heard
+        self.voices: list[dict[str, Any] | None] = []
         self.variables = variables or {"day": "tuesday"}
         self.down = down
         self.judged_passed = judged_passed
@@ -47,7 +50,9 @@ class FakeRuntime:
         turns: list[str],
         persona: dict[str, Any] | None = None,
         judge: list[dict[str, Any]] | None = None,
+        voice: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        self.voices.append(voice) if voice else None
         self.running += 1
         self.max_running = max(self.max_running, self.running)
         self.personas.append(persona)
@@ -88,7 +93,7 @@ class FakeRuntime:
                 }
                 for item in judge or []
             ]
-            return {"outcome": "booked", "error": None, "judged": judged}
+            return {"outcome": "booked", "error": None, "judged": judged, "heard": self.heard}
         finally:
             self.running -= 1
 
@@ -257,20 +262,62 @@ async def test_a_down_runtime_errors_repeats_without_failing_them(owner, monkeyp
     assert scored == []  # errored repeats are excluded from the pass rate (FR-9)
 
 
-async def test_voice_scenarios_error_without_running(owner, monkeypatch):  # evals FR-10
+async def test_a_voice_scenario_plays_through_the_runtime_and_stores_what_was_heard(
+    owner, monkeypatch
+):  # evals FR-10, FR-12
+    agent_id = await new_agent(owner)
+    await owner.post(f"/v1/agents/{agent_id}/versions", json={"message": "v1"})
+    fake = FakeRuntime(heard=[{"line": "Hi", "heard": "Hi there", "latency_ms": 640}])
+    monkeypatch.setattr(runner, "call_runtime", fake)
+    scenario = scripted("Phone call", [DAY_CHECK], mode="voice")
+    scenario.audio_presets = ["clean"]
+    scenario.caller_voice_id = "am_adam"
+    run_id = await start_run(agent_id, [scenario], version=1, repeats=2)
+    await jobs.run_pending(get_sessionmaker())
+    run, results, sessions = await load_run(run_id)
+    assert run.status == "done" and [r.status for r in results] == ["passed", "passed"]
+    assert all(r.preset == "clean" for r in results)
+    assert results[0].heard == [{"line": "Hi", "heard": "Hi there", "latency_ms": 640}]
+    assert fake.voices == [
+        {"preset": "clean", "caller_voice": "am_adam"},
+        {"preset": "clean", "caller_voice": "am_adam"},
+    ]
+    assert all(s.mode == "voice" and s.channel == "eval" for s in sessions)
+
+
+async def test_presets_not_built_yet_are_errored_without_running(owner, monkeypatch):
+    # evals FR-11 (T-7 adds the other presets)
     agent_id = await new_agent(owner)
     await owner.post(f"/v1/agents/{agent_id}/versions", json={"message": "v1"})
     fake = FakeRuntime()
     monkeypatch.setattr(runner, "call_runtime", fake)
-    run_id = await start_run(
-        agent_id, [scripted("Phone call", [DAY_CHECK], mode="voice")], version=1, repeats=1
-    )
+    scenario = scripted("Noisy call", [DAY_CHECK], mode="voice")
+    scenario.audio_presets = ["noisy"]
+    run_id = await start_run(agent_id, [scenario], version=1, repeats=1)
     await jobs.run_pending(get_sessionmaker())
-    run, results, sessions = await load_run(run_id)
-    assert run.status == "done"
+    _, results, sessions = await load_run(run_id)
     assert [r.status for r in results] == ["errored"]
-    assert all(r.error == runner.UNSUPPORTED and r.session_id is None for r in results)
-    assert fake.calls == [] and sessions == []
+    assert results[0].error == "The noisy audio preset is not supported yet."
+    assert results[0].preset == "noisy" and fake.calls == [] and sessions == []
+
+
+async def test_a_persona_in_a_voice_scenario_is_refused(owner, monkeypatch):  # evals FR-10
+    agent_id = await new_agent(owner)
+    await owner.post(f"/v1/agents/{agent_id}/versions", json={"message": "v1"})
+    fake = FakeRuntime()
+    monkeypatch.setattr(runner, "call_runtime", fake)
+    scenario = scripted(
+        "Voice persona",
+        [DAY_CHECK],
+        mode="voice",
+        caller={"kind": "persona", "goal": "a callback", "max_turns": 4},
+    )
+    scenario.audio_presets = ["clean"]
+    run_id = await start_run(agent_id, [scenario], version=1, repeats=1)
+    await jobs.run_pending(get_sessionmaker())
+    _, results, _ = await load_run(run_id)
+    assert results[0].status == "errored" and results[0].error == runner.PERSONA_VOICE
+    assert fake.calls == []
 
 
 async def test_persona_scenario_hands_the_persona_to_the_runtime(owner, monkeypatch):
