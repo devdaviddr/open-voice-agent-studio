@@ -413,6 +413,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/agents/{agent_id}/eval-runs/{run_id}/cancel': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Cancel Eval Run
+     * @description Stop a queued or running run (evals FR-9); a finished run is left as it is.
+     */
+    post: operations['cancel_eval_run_v1_agents__agent_id__eval_runs__run_id__cancel_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/agents/{agent_id}/live': {
     parameters: {
       query?: never
@@ -4970,6 +4990,40 @@ export interface operations {
     }
   }
   read_eval_run_v1_agents__agent_id__eval_runs__run_id__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+        run_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['EvalRunDetail']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  cancel_eval_run_v1_agents__agent_id__eval_runs__run_id__cancel_post: {
     parameters: {
       query?: never
       header?: never
