@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { ScenarioSummary } from '@/gen/api'
 import {
   buildScenario,
+  evalRunQuery,
   formatRate,
   hasActiveRun,
+  judgedVerdicts,
   latestRates,
   versionRate,
   type EvalRun,
@@ -265,5 +267,187 @@ describe('buildScenario', () => {
       'tool',
       'node',
     ])
+  })
+
+  it('defaults to the scripted caller when no caller kind is given', () => {
+    // evals FR-2
+    const scenario = buildScenario({
+      name: 'Greeting',
+      turnsText: 'hello\nworld',
+      outcome: '',
+      variableName: '',
+      variableValue: '',
+      toolName: '',
+      toolCalled: false,
+      nodeId: '',
+      nodeVisited: false,
+    })
+    expect(scenario.caller).toEqual({ kind: 'scripted', turns: ['hello', 'world'] })
+  })
+
+  it('builds a persona caller that improvises toward the goal', () => {
+    // evals FR-2
+    const scenario = buildScenario({
+      name: 'Refund call',
+      turnsText: 'ignored turns',
+      outcome: 'refund_issued',
+      variableName: '',
+      variableValue: '',
+      toolName: '',
+      toolCalled: false,
+      nodeId: '',
+      nodeVisited: false,
+      callerKind: 'persona',
+      goal: '  get a refund for order 42  ',
+    })
+    expect(scenario.caller).toEqual({
+      kind: 'persona',
+      goal: 'get a refund for order 42',
+      description: '',
+      max_turns: 8,
+    })
+  })
+
+  it('uses the given persona description and max turns', () => {
+    // evals FR-2
+    const scenario = buildScenario({
+      name: 'Refund call',
+      turnsText: '',
+      outcome: '',
+      variableName: '',
+      variableValue: '',
+      toolName: '',
+      toolCalled: false,
+      nodeId: '',
+      nodeVisited: false,
+      callerKind: 'persona',
+      goal: 'upsell the plan',
+      description: '  a hesitant caller  ',
+      maxTurns: 12,
+    })
+    expect(scenario.caller).toEqual({
+      kind: 'persona',
+      goal: 'upsell the plan',
+      description: 'a hesitant caller',
+      max_turns: 12,
+    })
+  })
+
+  it('falls back to eight turns when max turns is out of range or not a whole number', () => {
+    // evals FR-2
+    const base = {
+      name: 'Refund call',
+      turnsText: '',
+      outcome: '',
+      variableName: '',
+      variableValue: '',
+      toolName: '',
+      toolCalled: false,
+      nodeId: '',
+      nodeVisited: false,
+      callerKind: 'persona' as const,
+      goal: 'get a refund',
+    }
+    for (const maxTurns of [0, 31, 2.5, undefined]) {
+      expect(buildScenario({ ...base, maxTurns }).caller).toEqual({
+        kind: 'persona',
+        goal: 'get a refund',
+        description: '',
+        max_turns: 8,
+      })
+    }
+    expect(buildScenario({ ...base, maxTurns: 1 }).caller).toMatchObject({ max_turns: 1 })
+    expect(buildScenario({ ...base, maxTurns: 30 }).caller).toMatchObject({ max_turns: 30 })
+  })
+
+  it('appends judged checks after the exact ones and drops blank lines', () => {
+    // evals FR-2
+    const scenario = buildScenario({
+      name: 'Refund call',
+      turnsText: 'I want a refund.',
+      outcome: 'refund_issued',
+      variableName: '',
+      variableValue: '',
+      toolName: 'issue_refund',
+      toolCalled: true,
+      nodeId: '',
+      nodeVisited: false,
+      judgedText: '  stayed on topic  \n\n   \nasked for the order number',
+    })
+    expect(scenario.checks).toEqual([
+      { kind: 'exact', on: 'outcome', equals: 'refund_issued' },
+      { kind: 'exact', on: 'tool', name: 'issue_refund', called: true },
+      { kind: 'judged', text: 'stayed on topic' },
+      { kind: 'judged', text: 'asked for the order number' },
+    ])
+  })
+
+  it('has no judged checks when the judged text is absent or blank', () => {
+    // evals FR-2
+    const scenario = buildScenario({
+      name: 'Greeting',
+      turnsText: 'hello',
+      outcome: '',
+      variableName: '',
+      variableValue: '',
+      toolName: '',
+      toolCalled: false,
+      nodeId: '',
+      nodeVisited: false,
+      judgedText: '   \n  ',
+    })
+    expect(scenario.checks).toEqual([])
+  })
+})
+
+describe('judgedVerdicts', () => {
+  it('lists only the judged checks, in scenario order', () => {
+    // evals FR-5
+    const scenario = {
+      checks: [
+        { kind: 'exact', on: 'outcome', equals: 'refund_issued' },
+        { kind: 'judged', text: 'stayed on topic' },
+        { kind: 'judged', text: 'offered a refund' },
+      ],
+    }
+    const result = {
+      checks: [
+        { check_index: 0, passed: true, reasoning: null, judged: false },
+        { check_index: 1, passed: true, reasoning: 'the caller never strayed', judged: true },
+        { check_index: 2, passed: false, reasoning: 'it hung up first', judged: true },
+      ],
+    }
+    expect(judgedVerdicts(result, scenario)).toEqual([
+      { text: 'stayed on topic', passed: true, reasoning: 'the caller never strayed' },
+      { text: 'offered a refund', passed: false, reasoning: 'it hung up first' },
+    ])
+  })
+
+  it('maps a null verdict to null and a missing reasoning to an empty string', () => {
+    // evals FR-5
+    const scenario = { checks: [{ kind: 'judged', text: 'was polite' }] }
+    expect(
+      judgedVerdicts({ checks: [{ check_index: 0, passed: null, reasoning: null, judged: true }] }, scenario),
+    ).toEqual([{ text: 'was polite', passed: null, reasoning: '' }])
+  })
+
+  it('skips judged entries whose scenario check has no text', () => {
+    // evals FR-5
+    expect(
+      judgedVerdicts(
+        { checks: [{ check_index: 0, passed: true, reasoning: 'ok', judged: true }] },
+        { checks: [{ kind: 'exact', on: 'outcome', equals: 'refund_issued' }] },
+      ),
+    ).toEqual([])
+    expect(
+      judgedVerdicts({ checks: [{ check_index: 5, passed: true, judged: true }] }, { checks: null }),
+    ).toEqual([])
+  })
+})
+
+describe('evalRunQuery', () => {
+  it('is keyed by agent and run so the detail page can refetch it', () => {
+    // evals FR-5
+    expect(evalRunQuery('agent-1', 'run-1').queryKey).toEqual(['eval-run', 'agent-1', 'run-1'])
   })
 })

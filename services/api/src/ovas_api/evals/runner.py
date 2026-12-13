@@ -114,6 +114,7 @@ async def _run_repeat(
         for index, check in enumerate(scenario.checks)
         if check.get("kind") == "judged"
     ]
+    reply: dict[str, Any]
     try:
         reply = await call_runtime(
             session.id, list(caller.get("turns") or []), persona=persona, judge=judge
