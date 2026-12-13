@@ -42,6 +42,21 @@ export function useSaveScenario(agentId: string) {
   })
 }
 
+/** Turn a finished console session into a scripted scenario (evals FR-3, AC-2). */
+export function useSaveSessionAsScenario(agentId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ sessionId, name }: { sessionId: string; name?: string }) =>
+      unwrap(
+        api.POST('/v1/agents/{agent_id}/scenarios/from-session', {
+          params: { path: { agent_id: agentId } },
+          body: { session_id: sessionId, name: name ?? null },
+        }),
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['scenarios', agentId] }),
+  })
+}
+
 export function useDeleteScenario(agentId: string) {
   const qc = useQueryClient()
   return useMutation({
