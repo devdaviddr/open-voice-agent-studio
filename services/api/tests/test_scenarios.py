@@ -1,11 +1,14 @@
 import uuid
+from datetime import datetime
+from typing import Any
 
+import httpx
 from sqlalchemy import update
 
 from ovas_api.db import get_sessionmaker
 from ovas_api.models import Membership, UserSession, Workspace
 
-from .test_sessions import new_agent
+from .test_sessions import internal_headers, new_agent
 
 
 async def second_workspace(client, signup, email: str) -> str:
@@ -35,10 +38,38 @@ def scripted(name: str, turns: list[str], **extra) -> dict:
     return {**body, **extra}
 
 
-async def create_scenario(c, agent_id: str, body: dict) -> dict:
+async def create_scenario(c: httpx.AsyncClient, agent_id: str, body: dict) -> dict:
     res = await c.post(f"/v1/agents/{agent_id}/scenarios", json=body)
     assert res.status_code == 201, res.text
     return res.json()
+
+
+def stored_checks(scenario: dict) -> list[dict[str, Any]]:
+    """The API echoes an unset optional check field as null; drop it for comparison."""
+    return [{k: v for k, v in check.items() if v is not None} for check in scenario["checks"]]
+
+
+async def finished_session(
+    c: httpx.AsyncClient,
+    agent_id: str,
+    lines: list[str],
+    outcome: str | None = None,
+    variables: dict[str, Any] | None = None,
+) -> str:
+    """Drive a test-console session the way the runtime does, then end it."""
+    session_id = (await c.post("/v1/sessions", json={"agent_id": agent_id})).json()["session_id"]
+    res = await c.post(
+        f"/internal/sessions/{session_id}/events",
+        json=[{"type": "user_message", "payload": {"text": line}} for line in lines],
+        headers=internal_headers(),
+    )
+    assert res.status_code == 204, res.text
+    await c.post(
+        f"/internal/sessions/{session_id}/end",
+        json={"outcome": outcome, "variables": variables or {}, "usage": {"turns": len(lines)}},
+        headers=internal_headers(),
+    )
+    return session_id
 
 
 async def test_create_list_and_reload_scenarios(owner):  # evals AC-1, FR-1, FR-2
@@ -279,3 +310,112 @@ async def test_a_scenario_is_scoped_to_its_agent(owner):  # evals NFR-4
             json={"name": "Stolen", "caller": {"kind": "scripted", "turns": ["Hi"]}},
         )
     ).status_code == 404
+
+
+async def test_a_finished_session_is_saved_as_a_scenario(owner: httpx.AsyncClient) -> None:
+    """evals AC-2, FR-3"""
+    agent_id = await new_agent(owner)
+    session_id = await finished_session(
+        owner,
+        agent_id,
+        ["Hi, I need a vet for my dog.", "Tuesday morning is fine."],
+        outcome="booked",
+        variables={"day": "tuesday", "tool.ok": True},
+    )
+    res = await owner.post(
+        f"/v1/agents/{agent_id}/scenarios/from-session", json={"session_id": session_id}
+    )
+    assert res.status_code == 201, res.text
+    scenario = res.json()
+    assert scenario["agent_id"] == agent_id and scenario["mode"] == "text"
+    assert scenario["caller"] == {
+        "kind": "scripted",
+        "turns": ["Hi, I need a vet for my dog.", "Tuesday morning is fine."],
+    }
+    assert stored_checks(scenario) == [
+        {"kind": "exact", "on": "outcome", "equals": "booked"},
+        {"kind": "exact", "on": "variable", "name": "day", "equals": "tuesday"},
+    ]
+    assert scenario["audio_presets"] == [] and scenario["caller_voice_id"] is None
+    started_at = (await owner.get(f"/v1/sessions/{session_id}")).json()["started_at"]
+    assert scenario["name"] == f"Session of {datetime.fromisoformat(started_at):%Y-%m-%d %H:%M}"
+
+    listed = (await owner.get(f"/v1/agents/{agent_id}/scenarios")).json()
+    assert [s["id"] for s in listed] == [scenario["id"]]
+    assert (await owner.get(f"/v1/agents/{agent_id}/scenarios/{scenario['id']}")).json() == scenario
+
+
+async def test_a_session_scenario_can_be_given_a_name(owner: httpx.AsyncClient) -> None:
+    """evals AC-2, FR-3"""
+    agent_id = await new_agent(owner)
+    session_id = await finished_session(owner, agent_id, ["Ask for a quote."], outcome=None)
+    res = await owner.post(
+        f"/v1/agents/{agent_id}/scenarios/from-session",
+        json={"session_id": session_id, "name": "Quote call"},
+    )
+    assert res.status_code == 201, res.text
+    assert res.json()["name"] == "Quote call"
+    assert res.json()["checks"] == []
+
+
+async def test_an_unfinished_session_is_rejected(owner: httpx.AsyncClient) -> None:
+    """evals AC-2, FR-3"""
+    agent_id = await new_agent(owner)
+    session_id = (await owner.post("/v1/sessions", json={"agent_id": agent_id})).json()[
+        "session_id"
+    ]
+    res = await owner.post(
+        f"/v1/agents/{agent_id}/scenarios/from-session", json={"session_id": session_id}
+    )
+    assert res.status_code == 422
+    assert "End the session first." in res.text
+    assert (await owner.get(f"/v1/agents/{agent_id}/scenarios")).json() == []
+
+
+async def test_a_session_with_no_caller_lines_is_rejected(owner: httpx.AsyncClient) -> None:
+    """evals AC-2, FR-3"""
+    agent_id = await new_agent(owner)
+    session_id = (await owner.post("/v1/sessions", json={"agent_id": agent_id})).json()[
+        "session_id"
+    ]
+    await owner.post(
+        f"/internal/sessions/{session_id}/events",
+        json=[
+            {"type": "assistant_message", "payload": {"text": "Hello!"}},
+            {"type": "user_message", "payload": {"text": "   "}},
+        ],
+        headers=internal_headers(),
+    )
+    await owner.post(
+        f"/internal/sessions/{session_id}/end",
+        json={"outcome": "chat", "variables": {}, "usage": {"turns": 1}},
+        headers=internal_headers(),
+    )
+    res = await owner.post(
+        f"/v1/agents/{agent_id}/scenarios/from-session", json={"session_id": session_id}
+    )
+    assert res.status_code == 422
+    assert "The session has no caller lines." in res.text
+
+
+async def test_another_workspaces_session_is_not_visible(
+    owner: httpx.AsyncClient, make_client, signup
+) -> None:
+    """evals AC-2, NFR-4"""
+    agent_id = await new_agent(owner)
+    other = make_client()
+    await second_workspace(other, signup, "other2@example.com")
+    other_agent = await new_agent(other)
+    other_session = await finished_session(
+        other, other_agent, ["Their line."], outcome="done", variables={"day": "friday"}
+    )
+    url = f"/v1/agents/{agent_id}/scenarios/from-session"
+    assert (await owner.post(url, json={"session_id": str(uuid.uuid4())})).status_code == 404
+    assert (await owner.post(url, json={"session_id": other_session})).status_code == 404
+    assert (
+        await owner.post(
+            f"/v1/agents/{other_agent}/scenarios/from-session", json={"session_id": other_session}
+        )
+    ).status_code == 404
+    assert (await owner.get(f"/v1/agents/{agent_id}/scenarios")).json() == []
+    await other.aclose()

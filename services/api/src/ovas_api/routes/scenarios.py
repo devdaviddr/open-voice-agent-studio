@@ -1,4 +1,5 @@
-"""Create, read, edit, duplicate and delete an agent's eval scenarios (evals FR-1, FR-2, NFR-4)."""
+"""Create, read, edit, duplicate and delete an agent's eval scenarios, and turn a finished
+test-console session into one (evals FR-1, FR-2, FR-3, NFR-4)."""
 
 import uuid
 from datetime import datetime
@@ -9,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from ovas_api.auth import CurrentUser, Db
-from ovas_api.models import Scenario
+from ovas_api.models import Scenario, Session, SessionEvent
 from ovas_api.routes.agents import get_agent
 
 router = APIRouter(prefix="/v1/agents/{agent_id}/scenarios", tags=["scenarios"])
@@ -109,6 +110,13 @@ class ScenarioOut(ScenarioIn):
     created_at: datetime
 
 
+class FromSession(BaseModel):
+    """Save a finished test-console session as a scripted scenario (evals FR-3, AC-2)."""
+
+    session_id: uuid.UUID
+    name: str | None = Field(default=None, max_length=120)
+
+
 def to_out(scenario: Scenario) -> ScenarioOut:
     return ScenarioOut.model_validate(
         {
@@ -166,6 +174,60 @@ async def create_scenario(
         checks=[check.model_dump(mode="json", exclude_none=True) for check in body.checks],
         audio_presets=list(body.audio_presets),
         caller_voice_id=body.caller_voice_id,
+    )
+    db.add(scenario)
+    await db.commit()
+    await db.refresh(scenario)
+    return to_out(scenario)
+
+
+@router.post("/from-session", status_code=201)
+async def scenario_from_session(
+    agent_id: uuid.UUID, body: FromSession, principal: CurrentUser, db: Db
+) -> ScenarioOut:
+    """Replay a finished console session as a scripted scenario (evals FR-3, AC-2)."""
+    await get_agent(db, principal, agent_id)  # 404 for an agent in another workspace
+    session = await db.scalar(
+        select(Session).where(
+            Session.id == body.session_id,
+            Session.agent_id == agent_id,
+            Session.workspace_id == principal.workspace_id,
+        )
+    )
+    if session is None:
+        raise HTTPException(404, "Session not found.")
+    if session.ended_at is None:
+        raise HTTPException(422, "End the session first.")
+
+    events = await db.scalars(
+        select(SessionEvent).where(SessionEvent.session_id == session.id).order_by(SessionEvent.seq)
+    )
+    turns = [
+        text
+        for event in events
+        if event.type == "user_message" and (text := str(event.payload.get("text", "")).strip())
+    ]
+    if not turns:
+        raise HTTPException(422, "The session has no caller lines.")
+
+    checks: list[dict[str, Any]] = []
+    if session.outcome is not None:
+        checks.append({"kind": "exact", "on": "outcome", "equals": session.outcome})
+    for name, value in session.variables.items():
+        # tool.* variables are bookkeeping, not something an eval should assert.
+        if name.startswith("tool.") or value is None:
+            continue
+        checks.append({"kind": "exact", "on": "variable", "name": name, "equals": value})
+
+    scenario = Scenario(
+        workspace_id=principal.workspace_id,
+        agent_id=agent_id,
+        name=body.name or f"Session of {session.created_at:%Y-%m-%d %H:%M}"[:120],
+        mode="text",
+        caller={"kind": "scripted", "turns": turns},
+        checks=checks,
+        audio_presets=[],
+        caller_voice_id=None,
     )
     db.add(scenario)
     await db.commit()

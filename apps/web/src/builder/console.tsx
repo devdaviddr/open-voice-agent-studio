@@ -16,7 +16,9 @@ import {
   Wrench,
   X,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { cn } from 'cn'
+import { useSaveSessionAsScenario } from '@/api/evals'
 import { NotRunnableError, sessionQuery, startSession, type SessionTarget } from '@/api/sessions'
 import { SttError, transcribe as speechToText } from '@/api/stt'
 import { synthesize } from '@/api/tts'
@@ -148,6 +150,7 @@ function ToolRow({ item }: { item: ToolItem }) {
 
 export function TestConsole({ agentId, onClose }: { agentId: string; onClose: () => void }) {
   const { data: versions } = useQuery(versionsQuery(agentId))
+  const saveScenario = useSaveSessionAsScenario(agentId)
   const saveState = useBuilder((s) => s.saveState)
   const issues = useBuilder((s) => s.issues.length)
   const [target, setTarget] = useState<string>('draft')
@@ -769,12 +772,33 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
       {/* Agent's live audio leg; attached by onRemoteStream during a voice call. */}
       <audio ref={out} autoPlay playsInline className="hidden" aria-label="Agent voice" />
       {sessionId && (
-        <p className="text-muted-foreground border-t px-4 py-2 text-[11px]">
-          Saved to{' '}
-          <Link to="/sessions/$sessionId" params={{ sessionId }} className="underline underline-offset-2">
-            Sessions
-          </Link>
-        </p>
+        <div className="flex items-center justify-between gap-2 border-t px-4 py-2 text-[11px] text-muted-foreground">
+          <p>
+            Saved to{' '}
+            <Link to="/sessions/$sessionId" params={{ sessionId }} className="underline underline-offset-2">
+              Sessions
+            </Link>
+          </p>
+          {status === 'ended' && (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={saveScenario.isPending}
+              onClick={() =>
+                saveScenario.mutate(
+                  { sessionId },
+                  {
+                    onSuccess: (s) => toast.success(`Saved scenario "${s.name}"`),
+                    onError: (e) => toast.error(e.message),
+                  },
+                )
+              }
+            >
+              Save as scenario
+            </Button>
+          )}
+        </div>
       )}
     </div>
   )

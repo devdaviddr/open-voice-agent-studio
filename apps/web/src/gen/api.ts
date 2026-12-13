@@ -506,6 +506,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/agents/{agent_id}/scenarios/from-session': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Scenario From Session
+     * @description Replay a finished console session as a scripted scenario (evals FR-3, AC-2).
+     */
+    post: operations['scenario_from_session_v1_agents__agent_id__scenarios_from_session_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/agents/{agent_id}/scenarios/{scenario_id}': {
     parameters: {
       query?: never
@@ -2070,6 +2090,19 @@ export interface components {
       lines?: string[] | null
       /** Path */
       path: string
+    }
+    /**
+     * FromSession
+     * @description Save a finished test-console session as a scripted scenario (evals FR-3, AC-2).
+     */
+    FromSession: {
+      /** Name */
+      name?: string | null
+      /**
+       * Session Id
+       * Format: uuid
+       */
+      session_id: string
     }
     /** FromTemplate */
     FromTemplate: {
@@ -3931,6 +3964,7 @@ export type ExtractDataOutput = components['schemas']['ExtractData-Output']
 export type ExtractNodeInput = components['schemas']['ExtractNode-Input']
 export type ExtractNodeOutput = components['schemas']['ExtractNode-Output']
 export type FieldChange = components['schemas']['FieldChange']
+export type FromSession = components['schemas']['FromSession']
 export type FromTemplate = components['schemas']['FromTemplate']
 export type GraphInput = components['schemas']['Graph-Input']
 export type GraphOutput = components['schemas']['Graph-Output']
@@ -5241,6 +5275,43 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': components['schemas']['ScenarioIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScenarioOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  scenario_from_session_v1_agents__agent_id__scenarios_from_session_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FromSession']
       }
     }
     responses: {
