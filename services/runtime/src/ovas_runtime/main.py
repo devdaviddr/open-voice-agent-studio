@@ -29,6 +29,7 @@ voice = VoiceSessionManager()
 
 # Streamed tokens go to the browser but are not stored; the full message is.
 NOT_STORED = {"token"}
+PROVIDER_FAILURES = {"http", "connection", "timeout"}  # LlmError.failure values: provider is down
 
 
 def make_llm(llm: dict[str, Any]) -> OpenAICompatibleLlm:
@@ -235,6 +236,13 @@ async def run_eval_session(
             await session.user_message(text)
         if not session.ended:
             await session.end("script_finished")
+        # Since reliability T-1 a provider outage falls back and emits an error event instead of
+        # raising: that is an errored repeat, not a failed one (evals FR-9, AC-5).
+        for event in stored:
+            payload = event["payload"]
+            if event["type"] == "error" and payload.get("failure") in PROVIDER_FAILURES:
+                error = str(payload.get("message") or payload["failure"])
+                break
     except Exception as e:  # provider down, bad spec: the repeat is recorded as errored
         log.exception("eval run failed in %s", session_id)
         error = f"{type(e).__name__}: {e}"
