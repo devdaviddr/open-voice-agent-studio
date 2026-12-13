@@ -233,3 +233,19 @@ def test_eval_run_plays_scripted_turns_and_closes_the_session(client):  # evals 
     kinds = [e["type"] for e in FakeApi.stored]
     assert "user_message" in kinds and "assistant_message" in kinds
     assert FakeApi.ended is not None  # the session is closed with its outcome and variables
+
+
+def test_eval_run_reports_a_provider_outage_as_an_error(monkeypatch, client):  # evals FR-9, AC-5
+    from ovas_core.engine import LlmError
+
+    llm = FakeLlm(
+        replies=["Happy to help."],
+        fail=lambda props: LlmError("connection") if "choice" in props else None,
+    )
+    monkeypatch.setattr(main, "make_llm", lambda _: llm)
+    key = {"x-internal-key": get_settings().internal_key}
+    res = client.post(
+        "/v1/eval/sessions/s1/run", json={"turns": ["What are your prices?"]}, headers=key
+    )
+    assert res.status_code == 200 and "connection" in (res.json()["error"] or "")
+    assert FakeApi.ended is not None  # the session is still closed

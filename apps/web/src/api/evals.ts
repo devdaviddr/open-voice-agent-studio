@@ -67,6 +67,20 @@ export function useStartEvalRun(agentId: string) {
   })
 }
 
+/** Stop a run that is still queued or running (evals FR-9). */
+export function useCancelEvalRun(agentId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (runId: string) =>
+      unwrap(
+        api.POST('/v1/agents/{agent_id}/eval-runs/{run_id}/cancel', {
+          params: { path: { agent_id: agentId, run_id: runId } },
+        }),
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['eval-runs', agentId] }),
+  })
+}
+
 /** Pass rate as a whole percent, or an en dash when the run has not tallied it yet (evals FR-6). */
 export function formatRate(rate: number | null | undefined): string {
   if (rate === null || rate === undefined) return '–'
@@ -91,6 +105,10 @@ export function buildScenario(input: {
   outcome: string
   variableName: string
   variableValue: string
+  toolName: string
+  toolCalled: boolean
+  nodeId: string
+  nodeVisited: boolean
 }): ScenarioIn {
   const checks: ScenarioIn['checks'] = []
   if (input.outcome.trim()) checks.push({ kind: 'exact', on: 'outcome', equals: input.outcome.trim() })
@@ -101,6 +119,11 @@ export function buildScenario(input: {
       name: input.variableName.trim(),
       equals: input.variableValue.trim(),
     })
+  // evals FR-4
+  if (input.toolName.trim())
+    checks.push({ kind: 'exact', on: 'tool', name: input.toolName.trim(), called: input.toolCalled })
+  if (input.nodeId.trim())
+    checks.push({ kind: 'exact', on: 'node', node_id: input.nodeId.trim(), visited: input.nodeVisited })
   return {
     name: input.name,
     mode: 'text',

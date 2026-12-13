@@ -1,8 +1,11 @@
-"""Start, list and read an agent's eval runs through the API (evals FR-6, FR-8, FR-9, NFR-4).
+"""Start, list, read and cancel an agent's eval runs (evals FR-6, FR-8, FR-9, NFR-4).
 
 The runtime is replaced with the fake from test_eval_runner, so no test reaches a model, the
 runtime or the network (evals NFR-2).
 """
+
+import uuid
+from typing import Any
 
 import httpx
 from sqlalchemy import select
@@ -25,6 +28,11 @@ def runs_url(agent_id: str, run_id: str | None = None) -> str:
     """The agent's run collection, or one run inside it."""
     base = f"/v1/agents/{agent_id}/eval-runs"
     return f"{base}/{run_id}" if run_id else base
+
+
+def cancel_url(agent_id: str, run_id: str) -> str:
+    """Cancel one run (evals FR-9)."""
+    return f"{runs_url(agent_id, run_id)}/cancel"
 
 
 async def post_run(c: httpx.AsyncClient, agent_id: str, body: dict) -> httpx.Response:
@@ -57,6 +65,25 @@ async def eval_sessions(agent_id: str) -> list[Session]:
                 .order_by(Session.id)
             )
         )
+
+
+class CancellingRuntime:
+    """The fake runtime, whose first call cancels the run through the API (evals FR-9)."""
+
+    def __init__(self, client: httpx.AsyncClient, agent_id: str, run_id: str) -> None:
+        self.inner = FakeRuntime(variables={"day": "tuesday"})
+        self.client = client
+        self.agent_id = agent_id
+        self.run_id = run_id
+        self.done_once = False
+
+    async def __call__(self, session_id: uuid.UUID, turns: list[str]) -> dict[str, Any]:
+        reply = await self.inner(session_id, turns)
+        if not self.done_once:
+            self.done_once = True
+            res = await self.client.post(cancel_url(self.agent_id, self.run_id))
+            assert res.status_code == 200, res.text
+        return reply
 
 
 def entry(scenario: dict, passed: int, failed: int, errored: int, rate: float | None) -> dict:
@@ -182,6 +209,80 @@ async def test_errored_repeats_are_excluded_from_the_pass_rate(owner, monkeypatc
     assert all("runtime is down" in r["error"] for r in done["results"])
     assert all(r["checks"] == [] for r in done["results"])
     assert len(await eval_sessions(agent_id)) == 2  # the repeat still ran as a stored session
+
+
+async def test_a_queued_run_can_be_cancelled_before_it_starts(owner, monkeypatch):
+    # evals FR-9
+    agent_id = await new_agent(owner)
+    scenario = await create_scenario(
+        owner, agent_id, scripted("Books a vet appointment", TURNS, checks=[DAY_CHECK])
+    )
+    fake = FakeRuntime(variables={"day": "tuesday"})
+    monkeypatch.setattr(runner, "call_runtime", fake)
+    run = await start_run(owner, agent_id, [scenario["id"]], repeats=3)
+
+    res = await owner.post(cancel_url(agent_id, run["id"]))
+    assert res.status_code == 200, res.text
+    cancelled = res.json()
+    assert cancelled["id"] == run["id"] and cancelled["status"] == "cancelled"
+    assert cancelled["started_at"] is None and cancelled["finished_at"]
+    assert cancelled["results"] == []
+    assert cancelled["summary"] == [entry(scenario, 0, 0, 0, None)]
+
+    assert await drain_jobs() == 1  # the queued job runs, but stops before the first repeat
+    after = await read_run(owner, agent_id, run["id"])
+    assert after["status"] == "cancelled"
+    assert after["finished_at"] == cancelled["finished_at"]  # the worker left it alone
+    assert after["results"] == []
+    assert fake.calls == [] and await eval_sessions(agent_id) == []
+
+
+async def test_a_running_run_stops_after_the_repeat_in_flight(owner, monkeypatch):
+    # evals FR-9
+    agent_id = await new_agent(owner)
+    scenario = await create_scenario(
+        owner, agent_id, scripted("Books a vet appointment", TURNS, checks=[DAY_CHECK])
+    )
+    run = await start_run(owner, agent_id, [scenario["id"]], repeats=3)
+    monkeypatch.setattr(runner, "call_runtime", CancellingRuntime(owner, agent_id, run["id"]))
+    assert await drain_jobs() == 1
+
+    detail = await read_run(owner, agent_id, run["id"])
+    assert detail["status"] == "cancelled" and detail["started_at"] and detail["finished_at"]
+    assert len(detail["results"]) == 1  # the repeat already running is kept (FR-7)
+    assert detail["results"][0]["repeat"] == 1 and detail["results"][0]["status"] == "passed"
+    assert detail["summary"] == [entry(scenario, 1, 0, 0, 1.0)]
+    assert len(await eval_sessions(agent_id)) == 1
+
+
+async def test_cancelling_a_finished_run_is_a_no_op(owner, monkeypatch):  # evals FR-9
+    agent_id = await new_agent(owner)
+    scenario = await create_scenario(
+        owner, agent_id, scripted("Books a vet appointment", TURNS, checks=[DAY_CHECK])
+    )
+    monkeypatch.setattr(runner, "call_runtime", FakeRuntime(variables={"day": "tuesday"}))
+    run = await start_run(owner, agent_id, [scenario["id"]], repeats=2)
+    await drain_jobs()
+    done = await read_run(owner, agent_id, run["id"])
+
+    res = await owner.post(cancel_url(agent_id, run["id"]))
+    assert res.status_code == 200, res.text
+    assert res.json() == done
+
+
+async def test_another_workspace_cannot_cancel_a_run(owner, make_client, signup):  # evals NFR-4
+    agent_id = await new_agent(owner)
+    scenario = await create_scenario(owner, agent_id, scripted("Private", ["Secret line."]))
+    run = await start_run(owner, agent_id, [scenario["id"]])
+
+    other = make_client()
+    workspace_id = await second_workspace(other, signup, "other@example.com")
+    assert workspace_id
+    assert (await other.post(cancel_url(agent_id, run["id"]))).status_code == 404
+    assert (await owner.post(cancel_url(agent_id, ZERO_UUID))).status_code == 404
+    assert (await owner.post(cancel_url(agent_id, run["id"]))).status_code == 200
+    assert (await read_run(owner, agent_id, run["id"]))["status"] == "cancelled"
+    await other.aclose()
 
 
 async def test_another_workspace_cannot_see_a_run(owner, make_client, signup):  # evals NFR-4

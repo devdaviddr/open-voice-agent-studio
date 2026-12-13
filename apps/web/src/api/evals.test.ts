@@ -95,6 +95,10 @@ describe('buildScenario', () => {
       outcome: 'refund_issued',
       variableName: 'order_id',
       variableValue: '42',
+      toolName: '',
+      toolCalled: false,
+      nodeId: '',
+      nodeVisited: false,
     })
     expect(scenario).toEqual({
       name: 'Refund call',
@@ -109,15 +113,104 @@ describe('buildScenario', () => {
   })
 
   it('drops blank lines, surrounding spaces and empty checks', () => {
-    // evals FR-2
+    // evals FR-2, evals FR-4
     const scenario = buildScenario({
       name: 'Greeting',
       turnsText: '  hello  \n\n   \n  world ',
       outcome: '   ',
       variableName: '',
       variableValue: 'ignored',
+      toolName: '   ',
+      toolCalled: false,
+      nodeId: '',
+      nodeVisited: false,
     })
     expect(scenario.caller).toEqual({ kind: 'scripted', turns: ['hello', 'world'] })
     expect(scenario.checks).toEqual([])
+  })
+
+  it('adds a tool check that the tool was called', () => {
+    // evals FR-4
+    const scenario = buildScenario({
+      name: 'Refund call',
+      turnsText: 'I want a refund.',
+      outcome: '',
+      variableName: '',
+      variableValue: '',
+      toolName: 'issue_refund',
+      toolCalled: true,
+      nodeId: '',
+      nodeVisited: false,
+    })
+    expect(scenario.checks).toEqual([{ kind: 'exact', on: 'tool', name: 'issue_refund', called: true }])
+  })
+
+  it('adds a tool check asserting the tool was not called', () => {
+    // evals FR-4
+    const scenario = buildScenario({
+      name: 'Greeting',
+      turnsText: 'hello',
+      outcome: '',
+      variableName: '',
+      variableValue: '',
+      toolName: '  issue_refund  ',
+      toolCalled: false,
+      nodeId: '',
+      nodeVisited: false,
+    })
+    expect(scenario.checks).toEqual([{ kind: 'exact', on: 'tool', name: 'issue_refund', called: false }])
+  })
+
+  it('adds a node check that the node was visited', () => {
+    // evals FR-4
+    const scenario = buildScenario({
+      name: 'Refund call',
+      turnsText: 'I want a refund.',
+      outcome: '',
+      variableName: '',
+      variableValue: '',
+      toolName: '',
+      toolCalled: false,
+      nodeId: 'refund-desk',
+      nodeVisited: true,
+    })
+    expect(scenario.checks).toEqual([{ kind: 'exact', on: 'node', node_id: 'refund-desk', visited: true }])
+  })
+
+  it('adds a node check asserting the node was not visited', () => {
+    // evals FR-4
+    const scenario = buildScenario({
+      name: 'Greeting',
+      turnsText: 'hello',
+      outcome: '',
+      variableName: '',
+      variableValue: '',
+      toolName: '',
+      toolCalled: false,
+      nodeId: 'escalation',
+      nodeVisited: false,
+    })
+    expect(scenario.checks).toEqual([{ kind: 'exact', on: 'node', node_id: 'escalation', visited: false }])
+  })
+
+  it('orders the checks outcome, variable, tool then node', () => {
+    // evals FR-4
+    const scenario = buildScenario({
+      name: 'Refund call',
+      turnsText: 'I want a refund.',
+      outcome: 'refund_issued',
+      variableName: 'order_id',
+      variableValue: '42',
+      toolName: 'issue_refund',
+      toolCalled: true,
+      nodeId: 'refund-desk',
+      nodeVisited: true,
+    })
+    expect((scenario.checks ?? []).map((check) => ('on' in check ? check.on : 'judged'))).toEqual([
+      'outcome',
+      'variable',
+      'tool',
+      'node',
+    ])
   })
 })
