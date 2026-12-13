@@ -21,7 +21,12 @@ from ovas_api.routes.sessions import RunTarget, resolve_run_target
 
 log = logging.getLogger(__name__)
 
-UNSUPPORTED = "Voice scenarios are not supported yet."
+PERSONA_VOICE = "Persona callers are text-only; a voice scenario needs scripted lines."
+SUPPORTED_PRESETS = {"clean"}  # evals T-7 adds noisy, phone_band and hesitant
+
+
+def unsupported_preset(preset: str) -> str:
+    return f"The {preset} audio preset is not supported yet."
 
 
 async def call_runtime(
@@ -29,18 +34,21 @@ async def call_runtime(
     turns: list[str],
     persona: dict[str, Any] | None = None,
     judge: list[dict[str, Any]] | None = None,
+    voice: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Play the caller (scripted `turns` or a `persona`) into a stored session, then judge it.
 
-    Returns the runtime's {"outcome", "error", "judged": [{check_index, passed, reasoning}]};
-    raises on an HTTP error (evals FR-2, FR-5, FR-7).
+    With `voice` ({"preset", "caller_voice"}) the turns are spoken into the real voice pipeline.
+    Returns the runtime's {"outcome", "error", "judged": [{check_index, passed, reasoning}]} and,
+    for voice, "heard": [{line, heard, latency_ms}]; raises on an HTTP error (evals FR-2, FR-5,
+    FR-7, FR-10, FR-12).
     """
     settings = get_settings()
     url = f"{settings.runtime_url}/v1/eval/sessions/{session_id}/run"
     async with httpx.AsyncClient(timeout=300) as client:
         response = await client.post(
             url,
-            json={"turns": turns, "persona": persona, "judge": judge or []},
+            json={"turns": turns, "persona": persona, "judge": judge or [], "voice": voice},
             headers={"x-internal-key": settings.internal_key},
         )
         response.raise_for_status()
@@ -63,17 +71,20 @@ def _result(
     checks: list[dict[str, Any]],
     session_id: uuid.UUID | None,
     error: str | None,
+    preset: str | None = None,
+    heard: list[dict[str, Any]] | None = None,
 ) -> EvalResult:
     return EvalResult(
         workspace_id=run.workspace_id,
         eval_run_id=run.id,
         scenario_id=scenario.id,
         repeat=repeat,
-        preset=None,
+        preset=preset,
         session_id=session_id,
         status=status,
         error=error,
         checks=checks,
+        heard=heard,
     )
 
 
@@ -83,10 +94,17 @@ async def _run_repeat(
     scenario: Scenario,
     target: RunTarget,
     repeat: int,
+    preset: str | None = None,
 ) -> None:
     """One repeat: a stored session, the runtime plays the turns, the checks decide the status."""
-    if scenario.mode == "voice":
-        db.add(_result(run, scenario, repeat, "errored", [], None, UNSUPPORTED))
+    is_voice = scenario.mode == "voice"
+    refusal = None
+    if is_voice and scenario.caller.get("kind") != "scripted":
+        refusal = PERSONA_VOICE  # evals FR-10
+    elif is_voice and (preset or "clean") not in SUPPORTED_PRESETS:
+        refusal = unsupported_preset(preset or "clean")
+    if refusal:
+        db.add(_result(run, scenario, repeat, "errored", [], None, refusal, preset))
         await db.commit()
         return
 
@@ -95,7 +113,7 @@ async def _run_repeat(
         agent_id=run.agent_id,
         version_number=run.version_number,
         draft_revision=target.draft_revision,
-        mode="text",
+        mode="voice" if is_voice else "text",
         channel="eval",
         end_user_id=None,
         spec=target.spec,
@@ -117,12 +135,30 @@ async def _run_repeat(
     reply: dict[str, Any]
     try:
         reply = await call_runtime(
-            session.id, list(caller.get("turns") or []), persona=persona, judge=judge
+            session.id,
+            list(caller.get("turns") or []),
+            persona=persona,
+            judge=judge,
+            voice={"preset": preset or "clean", "caller_voice": scenario.caller_voice_id}
+            if is_voice
+            else None,
         )
     except Exception as exc:  # provider down, timeout: errored, not failed (evals FR-9)
         reply = {"error": str(exc)}
     if reply.get("error"):
-        db.add(_result(run, scenario, repeat, "errored", [], session.id, str(reply["error"])))
+        db.add(
+            _result(
+                run,
+                scenario,
+                repeat,
+                "errored",
+                [],
+                session.id,
+                str(reply["error"]),
+                preset,
+                reply.get("heard"),
+            )
+        )
         await db.commit()
         return
 
@@ -137,7 +173,11 @@ async def _run_repeat(
             results[index]["passed"] = verdict.get("passed")
             results[index]["reasoning"] = verdict.get("reasoning")
     status = "passed" if repeat_passed(results) else "failed"
-    db.add(_result(run, scenario, repeat, status, results, session.id, None))
+    db.add(
+        _result(
+            run, scenario, repeat, status, results, session.id, None, preset, reply.get("heard")
+        )
+    )
     await db.commit()
 
 
@@ -180,11 +220,15 @@ async def run_eval_job(db: AsyncSession, workspace_id: uuid.UUID, payload: dict[
             )
             if scenario is None:
                 continue  # the scenario was deleted after the run was queued
+            presets: list[str | None] = (
+                list(scenario.audio_presets) or ["clean"] if scenario.mode == "voice" else [None]
+            )
             for repeat in range(1, run.repeats + 1):
-                await db.refresh(run)  # the cancel endpoint may have stopped us (evals FR-9)
-                if run.status == "cancelled":
-                    return  # finished_at was already set; a repeat in flight keeps its result
-                await _run_repeat(db, run, scenario, target, repeat)  # one at a time (FR-7)
+                for preset in presets:  # one repeat per preset (FR-10)
+                    await db.refresh(run)  # the cancel endpoint may have stopped us (FR-9)
+                    if run.status == "cancelled":
+                        return  # finished_at was already set; a repeat in flight keeps its result
+                    await _run_repeat(db, run, scenario, target, repeat, preset)  # one at a time
     except Exception:  # a half-run is not worth retrying: it would duplicate results
         log.exception("eval run %s failed", run.id)
         run.status, run.finished_at = "failed", datetime.now(UTC)

@@ -2884,11 +2884,19 @@ export interface components {
       }[]
       /** Error */
       error: string | null
+      /** Heard */
+      heard?:
+        | {
+            [key: string]: unknown
+          }[]
+        | null
       /**
        * Id
        * Format: uuid
        */
       id: string
+      /** Preset */
+      preset?: string | null
       /** Repeat */
       repeat: number
       /**
