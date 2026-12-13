@@ -34,6 +34,18 @@ export const evalRunsQuery = (agentId: string) =>
     refetchInterval: (query) => (hasActiveRun(query.state.data) ? 2000 : false),
   })
 
+/** One run with its per-repeat results, for the run detail page (evals FR-5). */
+export const evalRunQuery = (agentId: string, runId: string) =>
+  queryOptions({
+    queryKey: ['eval-run', agentId, runId],
+    queryFn: () =>
+      unwrap(
+        api.GET('/v1/agents/{agent_id}/eval-runs/{run_id}', {
+          params: { path: { agent_id: agentId, run_id: runId } },
+        }),
+      ),
+  })
+
 /** Latest pass rate per scenario per version, the draft being `null` (evals FR-8, AC-3). */
 export const passRatesQuery = (agentId: string, polling = false) =>
   queryOptions({
@@ -157,6 +169,11 @@ export function buildScenario(input: {
   toolCalled: boolean
   nodeId: string
   nodeVisited: boolean
+  callerKind?: 'scripted' | 'persona'
+  goal?: string
+  description?: string
+  maxTurns?: number
+  judgedText?: string
 }): ScenarioIn {
   const checks: ScenarioIn['checks'] = []
   if (input.outcome.trim()) checks.push({ kind: 'exact', on: 'outcome', equals: input.outcome.trim() })
@@ -172,17 +189,57 @@ export function buildScenario(input: {
     checks.push({ kind: 'exact', on: 'tool', name: input.toolName.trim(), called: input.toolCalled })
   if (input.nodeId.trim())
     checks.push({ kind: 'exact', on: 'node', node_id: input.nodeId.trim(), visited: input.nodeVisited })
+  // evals FR-2 judged checks sit after every exact one, one plain-language criterion per line.
+  for (const line of (input.judgedText ?? '').split('\n')) {
+    const text = line.trim()
+    if (text) checks.push({ kind: 'judged', text })
+  }
+  const maxTurns = input.maxTurns
   return {
     name: input.name,
     mode: 'text',
-    caller: {
-      kind: 'scripted',
-      turns: input.turnsText
-        .split('\n')
-        .map((turn) => turn.trim())
-        .filter(Boolean),
-    },
+    caller:
+      input.callerKind === 'persona'
+        ? {
+            kind: 'persona',
+            goal: (input.goal ?? '').trim(),
+            description: (input.description ?? '').trim(),
+            max_turns:
+              typeof maxTurns === 'number' && Number.isInteger(maxTurns) && maxTurns >= 1 && maxTurns <= 30
+                ? maxTurns
+                : 8,
+          }
+        : {
+            kind: 'scripted',
+            turns: input.turnsText
+              .split('\n')
+              .map((turn) => turn.trim())
+              .filter(Boolean),
+          },
     checks,
     audio_presets: [],
   }
+}
+
+/** The judge's verdicts for a repeat, in the order the scenario lists its judged checks (evals FR-5). */
+export function judgedVerdicts(
+  result: { checks: { [key: string]: unknown }[] },
+  scenario: { checks?: unknown[] | null },
+): { text: string; passed: boolean | null; reasoning: string }[] {
+  const verdicts: { text: string; passed: boolean | null; reasoning: string }[] = []
+  for (const entry of result.checks) {
+    if (entry.judged !== true) continue
+    const index = entry.check_index
+    if (typeof index !== 'number') continue
+    const check = scenario.checks?.[index]
+    if (!check || typeof check !== 'object') continue
+    const text = (check as { text?: unknown }).text
+    if (typeof text !== 'string') continue
+    verdicts.push({
+      text,
+      passed: typeof entry.passed === 'boolean' ? entry.passed : null,
+      reasoning: typeof entry.reasoning === 'string' ? entry.reasoning : '',
+    })
+  }
+  return verdicts
 }

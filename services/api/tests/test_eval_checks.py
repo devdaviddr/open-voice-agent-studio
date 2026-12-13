@@ -35,7 +35,7 @@ def test_outcome_check_passes_and_fails():
     passed = evaluate_checks(
         [{"kind": "exact", "on": "outcome", "equals": "booked"}], "booked", {}, []
     )
-    assert passed == [{"check_index": 0, "passed": True, "reasoning": None}]
+    assert passed == [{"check_index": 0, "passed": True, "reasoning": None, "judged": False}]
     failed = evaluate_checks([{"kind": "exact", "on": "outcome", "equals": "booked"}], None, {}, [])
     assert failed[0]["passed"] is False
 
@@ -148,7 +148,7 @@ def test_judged_check_is_undecided_and_does_not_fail_the_repeat():
         {},
         BOOKED_EVENTS,
     )
-    assert results[1] == {"check_index": 1, "passed": None, "reasoning": None}
+    assert results[1] == {"check_index": 1, "passed": None, "reasoning": None, "judged": True}
     assert repeat_passed(results) is True
 
 
@@ -184,3 +184,11 @@ def test_a_variable_present_check_as_the_api_stores_it():  # evals FR-4
     assert "equals" not in stored
     [result] = evaluate_checks([stored], None, {"day": "tuesday"}, [])
     assert result["passed"] is True
+
+
+def test_a_failed_judged_result_does_not_fail_the_repeat():  # evals FR-5, AC-4
+    results = [
+        {"check_index": 0, "passed": True, "reasoning": None, "judged": False},
+        {"check_index": 1, "passed": False, "reasoning": "Rude.", "judged": True},
+    ]
+    assert repeat_passed(results) is True

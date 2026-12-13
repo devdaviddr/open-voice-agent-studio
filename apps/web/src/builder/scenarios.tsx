@@ -4,9 +4,11 @@ import { FlaskConical, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   buildScenario,
+  evalRunQuery,
   evalRunsQuery,
   formatRate,
   hasActiveRun,
+  judgedVerdicts,
   latestRates,
   scenariosQuery,
   type Scenario,
@@ -42,6 +44,8 @@ export function ScenariosButton({ agentId }: { agentId: string }) {
   const running = hasActiveRun(runs)
   // The run still in flight, newest first (evals FR-9).
   const activeRun = runs.find((run) => run.status === 'queued' || run.status === 'running')
+  // The newest run that has finished, the one whose judge verdicts we can read (evals FR-5).
+  const finishedRun = runs.find((run) => run.status === 'done' || run.status === 'cancelled')
   const startRun = useStartEvalRun(agentId)
   const cancelRun = useCancelEvalRun(agentId)
   const del = useDeleteScenario(agentId)
@@ -131,6 +135,8 @@ export function ScenariosButton({ agentId }: { agentId: string }) {
               })}
             </ul>
 
+            {finishedRun && <RunResults agentId={agentId} runId={finishedRun.id} scenarios={scenarios} />}
+
             <ScenarioForm agentId={agentId} />
           </div>
         </ScrollArea>
@@ -139,16 +145,77 @@ export function ScenariosButton({ agentId }: { agentId: string }) {
   )
 }
 
-function ScenarioForm({ agentId }: { agentId: string }) {
+/** How a repeat's judged check reads in plain words (evals FR-5). */
+function verdictLabel(passed: boolean | null): string {
+  if (passed === null) return 'Unclear'
+  return passed ? 'Met' : 'Not met'
+}
+
+/** The judge's verdicts for the finished repeats of a run; silent when nothing was judged (evals FR-5). */
+export function RunResults({
+  agentId,
+  runId,
+  scenarios,
+}: {
+  agentId: string
+  runId: string
+  scenarios: Scenario[]
+}) {
+  const { data: run } = useQuery(evalRunQuery(agentId, runId))
+  if (!run) return null
+
+  const rows: { name: string; repeat: number; verdicts: ReturnType<typeof judgedVerdicts> }[] = []
+  for (const result of run.results) {
+    const scenario = scenarios.find((s) => s.id === result.scenario_id)
+    if (!scenario) continue
+    const verdicts = judgedVerdicts(result, scenario)
+    if (verdicts.length > 0) rows.push({ name: scenario.name, repeat: result.repeat, verdicts })
+  }
+  if (rows.length === 0) return null
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h3 className="text-sm font-medium">Judged checks in the latest run</h3>
+      {rows.map((row) => (
+        <div key={`${row.name}-${row.repeat}`} className="flex flex-col gap-1">
+          <p className="text-muted-foreground text-xs">
+            {row.name} · repeat {row.repeat}
+          </p>
+          <ul className="flex flex-col gap-1.5">
+            {row.verdicts.map((verdict, index) => (
+              <li key={index} className="bg-muted rounded-md px-2.5 py-2">
+                <span className="block text-sm">{verdict.text}</span>
+                <span className="block text-[11px] font-medium">{verdictLabel(verdict.passed)}</span>
+                {verdict.reasoning && (
+                  <span className="text-muted-foreground block text-[11px]">{verdict.reasoning}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function ScenarioForm({ agentId }: { agentId: string }) {
   const save = useSaveScenario(agentId)
   const [name, setName] = useState('')
+  // A persona caller is invented by the LLM from a goal, so there are no lines to type (evals FR-2).
+  const [callerKind, setCallerKind] = useState<'scripted' | 'persona'>('scripted')
   const [turnsText, setTurnsText] = useState('')
+  const [goal, setGoal] = useState('')
+  const [description, setDescription] = useState('')
+  const [maxTurns, setMaxTurns] = useState('8')
+  const [judgedText, setJudgedText] = useState('')
   const [outcome, setOutcome] = useState('')
   const [variableName, setVariableName] = useState('')
   const [variableValue, setVariableValue] = useState('')
   const [toolName, setToolName] = useState('')
   const [nodeId, setNodeId] = useState('')
-  const canAdd = Boolean(name.trim()) && turnsText.split('\n').some((turn) => turn.trim())
+  const canAdd =
+    Boolean(name.trim()) &&
+    (callerKind === 'scripted' ? turnsText.split('\n').some((turn) => turn.trim()) : Boolean(goal.trim()))
   const fail = (err: Error) => toast.error(err.message)
 
   function submit(e: FormEvent) {
@@ -166,12 +233,22 @@ function ScenarioForm({ agentId }: { agentId: string }) {
           toolCalled: true,
           nodeId,
           nodeVisited: true,
+          callerKind,
+          goal,
+          description,
+          maxTurns: Number(maxTurns),
+          judgedText,
         }),
       },
       {
         onSuccess: () => {
           setName('')
+          setCallerKind('scripted')
           setTurnsText('')
+          setGoal('')
+          setDescription('')
+          setMaxTurns('8')
+          setJudgedText('')
           setOutcome('')
           setVariableName('')
           setVariableValue('')
@@ -197,13 +274,71 @@ function ScenarioForm({ agentId }: { agentId: string }) {
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="scenario-turns">What the caller says, one line per turn</Label>
+        <Label htmlFor="scenario-caller">Caller</Label>
+        <select
+          id="scenario-caller"
+          value={callerKind}
+          onChange={(event) => setCallerKind(event.target.value as 'scripted' | 'persona')}
+          className="rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm"
+        >
+          <option value="scripted">Scripted lines</option>
+          <option value="persona">Persona played by the LLM</option>
+        </select>
+      </div>
+      {callerKind === 'scripted' ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="scenario-turns">What the caller says, one line per turn</Label>
+          <Textarea
+            id="scenario-turns"
+            value={turnsText}
+            placeholder={'I booked a table for two on Friday\nIt was the wrong date, I want a refund'}
+            onChange={(event) => setTurnsText(event.target.value)}
+          />
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="scenario-goal">Goal</Label>
+            <Input
+              id="scenario-goal"
+              value={goal}
+              placeholder="Get a refund for the wrong booking"
+              onChange={(event) => setGoal(event.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="scenario-description">About the caller (optional)</Label>
+            <Textarea
+              id="scenario-description"
+              value={description}
+              placeholder="A busy parent who is late for the appointment"
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="scenario-max-turns">Max turns</Label>
+            <Input
+              id="scenario-max-turns"
+              type="number"
+              min={1}
+              max={30}
+              value={maxTurns}
+              onChange={(event) => setMaxTurns(event.target.value)}
+            />
+          </div>
+        </>
+      )}
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="scenario-judged">Judged criteria (optional, one per line)</Label>
         <Textarea
-          id="scenario-turns"
-          value={turnsText}
-          placeholder={'I booked a table for two on Friday\nIt was the wrong date, I want a refund'}
-          onChange={(event) => setTurnsText(event.target.value)}
+          id="scenario-judged"
+          value={judgedText}
+          placeholder={'The agent apologised\nThe agent offered a replacement date'}
+          onChange={(event) => setJudgedText(event.target.value)}
         />
+        <p className="text-muted-foreground text-[11px]">
+          A judge scores these and explains why. They never decide pass or fail.
+        </p>
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="scenario-outcome">Expected outcome (optional)</Label>

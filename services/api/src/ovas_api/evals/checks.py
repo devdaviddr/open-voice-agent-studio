@@ -62,11 +62,19 @@ def evaluate_checks(
             "check_index": index,
             "passed": _check_passed(check, outcome, variables, events),
             "reasoning": None,  # exact checks need no explanation; judges fill this in later
+            "judged": check.get("kind") == "judged",
         }
         for index, check in enumerate(checks)
     ]
 
 
 def repeat_passed(results: list[dict[str, Any]]) -> bool:
-    """A repeat passes when every exact check passed (FR-8); undecided checks are ignored."""
-    return all(bool(result["passed"]) for result in results if result.get("passed") is not None)
+    """A repeat passes when every exact check passed (FR-8, AC-4).
+
+    Judged checks never count, whatever the judge said (FR-5); undecided checks are ignored too.
+    """
+    return all(
+        bool(result["passed"])
+        for result in results
+        if result.get("passed") is not None and not result.get("judged")
+    )

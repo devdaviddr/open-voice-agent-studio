@@ -26,16 +26,32 @@ DAY_CHECK = {"kind": "exact", "on": "variable", "name": "day", "equals": "tuesda
 class FakeRuntime:
     """Stands in for the runtime's /v1/eval/sessions/{id}/run, counting concurrent calls."""
 
-    def __init__(self, variables: dict[str, Any] | None = None, down: bool = False) -> None:
+    def __init__(
+        self,
+        variables: dict[str, Any] | None = None,
+        down: bool = False,
+        judged_passed: bool | None = False,
+    ) -> None:
         self.variables = variables or {"day": "tuesday"}
         self.down = down
+        self.judged_passed = judged_passed
+        self.personas: list[dict[str, Any] | None] = []
+        self.judges: list[list[dict[str, Any]]] = []
         self.calls: list[uuid.UUID] = []
         self.running = 0
         self.max_running = 0
 
-    async def __call__(self, session_id: uuid.UUID, turns: list[str]) -> dict[str, Any]:
+    async def __call__(
+        self,
+        session_id: uuid.UUID,
+        turns: list[str],
+        persona: dict[str, Any] | None = None,
+        judge: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         self.running += 1
         self.max_running = max(self.max_running, self.running)
+        self.personas.append(persona)
+        self.judges.append(judge or [])
         try:
             await asyncio.sleep(0)  # yield, so overlapping repeats would show up in max_running
             if self.down:
@@ -64,7 +80,15 @@ class FakeRuntime:
                 session.ended_at = datetime.now(UTC)
                 await db.commit()
             self.calls.append(session_id)
-            return {"outcome": "booked", "error": None}
+            judged = [
+                {
+                    "check_index": item["check_index"],
+                    "passed": self.judged_passed,
+                    "reasoning": "The agent never said sorry.",
+                }
+                for item in judge or []
+            ]
+            return {"outcome": "booked", "error": None, "judged": judged}
         finally:
             self.running -= 1
 
@@ -156,8 +180,8 @@ async def test_eval_run_scores_three_repeats_of_a_scripted_scenario(
     assert run.status == "done" and run.started_at and run.finished_at
     assert [(r.repeat, r.status) for r in results] == [(1, "passed"), (2, "passed"), (3, "passed")]
     assert results[0].checks == [
-        {"check_index": 0, "passed": True, "reasoning": None},
-        {"check_index": 1, "passed": True, "reasoning": None},
+        {"check_index": 0, "passed": True, "reasoning": None, "judged": False},
+        {"check_index": 1, "passed": True, "reasoning": None, "judged": False},
     ]
     assert [r.preset for r in results] == [None, None, None]
     assert len(sessions) == 3 and all(s.version_number == 1 for s in sessions)
@@ -233,27 +257,66 @@ async def test_a_down_runtime_errors_repeats_without_failing_them(owner, monkeyp
     assert scored == []  # errored repeats are excluded from the pass rate (FR-9)
 
 
-async def test_voice_and_persona_scenarios_error_without_running(owner, monkeypatch):  # evals FR-10
+async def test_voice_scenarios_error_without_running(owner, monkeypatch):  # evals FR-10
     agent_id = await new_agent(owner)
     await owner.post(f"/v1/agents/{agent_id}/versions", json={"message": "v1"})
     fake = FakeRuntime()
     monkeypatch.setattr(runner, "call_runtime", fake)
     run_id = await start_run(
-        agent_id,
-        [
-            scripted("Phone call", [DAY_CHECK], mode="voice"),
-            scripted(
-                "Impatient caller",
-                [DAY_CHECK],
-                caller={"kind": "persona", "goal": "a callback", "max_turns": 4},
-            ),
-        ],
-        version=1,
-        repeats=1,
+        agent_id, [scripted("Phone call", [DAY_CHECK], mode="voice")], version=1, repeats=1
     )
     await jobs.run_pending(get_sessionmaker())
     run, results, sessions = await load_run(run_id)
     assert run.status == "done"
-    assert [r.status for r in results] == ["errored", "errored"]
+    assert [r.status for r in results] == ["errored"]
     assert all(r.error == runner.UNSUPPORTED and r.session_id is None for r in results)
     assert fake.calls == [] and sessions == []
+
+
+async def test_persona_scenario_hands_the_persona_to_the_runtime(owner, monkeypatch):
+    # evals FR-2, AC-3
+    agent_id = await new_agent(owner)
+    await owner.post(f"/v1/agents/{agent_id}/versions", json={"message": "v1"})
+    fake = FakeRuntime()
+    monkeypatch.setattr(runner, "call_runtime", fake)
+    persona = {"kind": "persona", "goal": "a callback", "description": "rushed", "max_turns": 4}
+    run_id = await start_run(
+        agent_id, [scripted("Impatient", [DAY_CHECK], caller=persona)], version=1, repeats=2
+    )
+    await jobs.run_pending(get_sessionmaker())
+    run, results, sessions = await load_run(run_id)
+    assert [r.status for r in results] == ["passed", "passed"]
+    assert fake.personas == [persona, persona] and len(sessions) == 2
+
+
+async def test_a_failing_judged_check_leaves_the_repeat_passed(owner, monkeypatch):
+    # evals FR-5, AC-4
+    agent_id = await new_agent(owner)
+    await owner.post(f"/v1/agents/{agent_id}/versions", json={"message": "v1"})
+    fake = FakeRuntime(judged_passed=False)
+    monkeypatch.setattr(runner, "call_runtime", fake)
+    judged = {"kind": "judged", "text": "The agent apologised"}
+    run_id = await start_run(
+        agent_id, [scripted("Polite", [DAY_CHECK, judged])], version=1, repeats=1
+    )
+    await jobs.run_pending(get_sessionmaker())
+    _, results, _ = await load_run(run_id)
+    assert results[0].status == "passed"  # the exact check passed; the judge is advisory
+    assert fake.judges == [[{"check_index": 1, "text": "The agent apologised"}]]
+    exact, verdict = results[0].checks
+    assert exact["passed"] is True and exact["judged"] is False
+    assert verdict["passed"] is False and verdict["judged"] is True
+    assert verdict["reasoning"] == "The agent never said sorry."
+
+
+async def test_a_failing_exact_check_still_fails_next_to_a_passing_judge(owner, monkeypatch):
+    # evals FR-8, AC-4
+    agent_id = await new_agent(owner)
+    await owner.post(f"/v1/agents/{agent_id}/versions", json={"message": "v1"})
+    monkeypatch.setattr(runner, "call_runtime", FakeRuntime(judged_passed=True))
+    judged = {"kind": "judged", "text": "Friendly"}
+    wrong = {"kind": "exact", "on": "variable", "name": "day", "equals": "friday"}
+    run_id = await start_run(agent_id, [scripted("Mixed", [wrong, judged])], version=1, repeats=1)
+    await jobs.run_pending(get_sessionmaker())
+    _, results, _ = await load_run(run_id)
+    assert results[0].status == "failed"
