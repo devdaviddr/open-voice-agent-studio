@@ -23,6 +23,7 @@ from celpy.adapter import json_to_cel
 from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
 from jsonpath_ng.parser import parse as jsonpath
 
+from ovas_core.caps import cap_for
 from ovas_core.spec import (
     AgentSpec,
     AgentStepNode,
@@ -82,10 +83,16 @@ class Llm(Protocol):
         model: str | None,
         temperature: float,
         tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
     ) -> AsyncIterator[LlmChunk]: ...
 
     async def json(
-        self, messages: list[dict[str, Any]], *, model: str | None, schema: dict[str, Any]
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        model: str | None,
+        schema: dict[str, Any],
+        max_tokens: int | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -428,7 +435,9 @@ class TextSession:
             self.usage["llm_calls"] += 1
             self._count(call, "calls")
             try:
-                return await self.llm.json(messages, model=self._model(), schema=schema)
+                return await self.llm.json(
+                    messages, model=self._model(), schema=schema, max_tokens=cap_for(call)
+                )
             except LlmError as e:
                 failure = e.failure
             except (ValueError, TypeError):
@@ -507,7 +516,11 @@ class TextSession:
             calls: list[ToolCall] = []
             self.usage["llm_calls"] += 1
             async for chunk in self.llm.stream(
-                messages, model=self._model(node), temperature=self._temperature(node), tools=tools
+                messages,
+                model=self._model(node),
+                temperature=self._temperature(node),
+                tools=tools,
+                max_tokens=cap_for("reply"),
             ):
                 if chunk.text:
                     if first_token is None:
@@ -997,7 +1010,9 @@ class TextSession:
         first: float | None = None
         text = ""
         self.usage["llm_calls"] += 1
-        async for chunk in self.llm.stream(messages, model=self._model(), temperature=0.4):
+        async for chunk in self.llm.stream(
+            messages, model=self._model(), temperature=0.4, max_tokens=cap_for("ask")
+        ):
             if chunk.text:
                 first = first or time.monotonic()
                 text += chunk.text

@@ -6,6 +6,7 @@ from typing import Any
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
 
+from ovas_core.caps import with_reasoning
 from ovas_core.engine import LlmChunk, LlmError, ToolCall
 
 
@@ -20,6 +21,7 @@ class OpenAICompatibleLlm:
         self.client = AsyncOpenAI(base_url=base_url, api_key=api_key or "not-needed", max_retries=1)
         self.default_model = default_model
         self.extra = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
+        self.reasoning_effort = reasoning_effort
 
     async def stream(
         self,
@@ -28,8 +30,11 @@ class OpenAICompatibleLlm:
         model: str | None,
         temperature: float,
         tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
     ) -> AsyncIterator[LlmChunk]:
         kwargs: dict[str, Any] = {"tools": tools} if tools else {}
+        if max_tokens:
+            kwargs["max_tokens"] = with_reasoning(max_tokens, self.reasoning_effort)
         stream = await self.client.chat.completions.create(
             model=model or self.default_model,
             messages=messages,  # type: ignore[arg-type]
@@ -67,7 +72,12 @@ class OpenAICompatibleLlm:
             )
 
     async def json(
-        self, messages: list[dict[str, Any]], *, model: str | None, schema: dict[str, Any]
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        model: str | None,
+        schema: dict[str, Any],
+        max_tokens: int | None = None,
     ) -> dict[str, Any]:
         """Structured output, trying looser modes when a server cannot do the strict one.
 
@@ -89,6 +99,8 @@ class OpenAICompatibleLlm:
         last: Exception | None = None
         for response_format, msgs in modes:
             extra: dict[str, Any] = {"response_format": response_format} if response_format else {}
+            if max_tokens:
+                extra["max_tokens"] = with_reasoning(max_tokens, self.reasoning_effort)
             try:
                 res = await self.client.chat.completions.create(
                     model=model or self.default_model,

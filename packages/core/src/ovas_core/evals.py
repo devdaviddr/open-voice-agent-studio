@@ -7,6 +7,7 @@ check only stores a verdict and its reasoning.
 
 from typing import Any
 
+from ovas_core.caps import cap_for
 from ovas_core.engine import Llm
 
 CALLER_SCHEMA: dict[str, Any] = {
@@ -60,7 +61,9 @@ async def next_caller_line(
         {"role": "system", "content": system},
         {"role": "user", "content": f"The call so far:\n{_render(lines)}\n\nYour next line?"},
     ]
-    result = await llm.json(messages, model=model, schema=CALLER_SCHEMA)
+    result = await llm.json(
+        messages, model=model, schema=CALLER_SCHEMA, max_tokens=cap_for("caller")
+    )
     return str(result.get("say") or "").strip()[:MAX_LINE], bool(result.get("done"))
 
 
@@ -80,5 +83,5 @@ async def judge(
         {"role": "system", "content": system},
         {"role": "user", "content": f"Criterion: {criterion}\n\nTranscript:\n{_render(lines)}"},
     ]
-    result = await llm.json(messages, model=model, schema=JUDGE_SCHEMA)
+    result = await llm.json(messages, model=model, schema=JUDGE_SCHEMA, max_tokens=cap_for("judge"))
     return bool(result.get("passed")), str(result.get("reasoning") or "").strip()
