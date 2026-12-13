@@ -88,7 +88,13 @@ class CancellingRuntime:
         self.run_id = run_id
         self.done_once = False
 
-    async def __call__(self, session_id: uuid.UUID, turns: list[str]) -> dict[str, Any]:
+    async def __call__(
+        self,
+        session_id: uuid.UUID,
+        turns: list[str],
+        persona: dict[str, Any] | None = None,
+        judge: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         reply = await self.inner(session_id, turns)
         if not self.done_once:
             self.done_once = True
@@ -138,7 +144,7 @@ async def test_three_repeats_of_a_scripted_scenario_pass(owner, monkeypatch):
     ]
     assert all(r["error"] is None and r["session_id"] for r in done["results"])
     assert all(
-        r["checks"] == [{"check_index": 0, "passed": True, "reasoning": None}]
+        r["checks"] == [{"check_index": 0, "passed": True, "reasoning": None, "judged": False}]
         for r in done["results"]
     )
     assert len(fake.calls) == 3  # one repeat at a time (FR-7)

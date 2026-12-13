@@ -21,20 +21,26 @@ from ovas_api.routes.sessions import RunTarget, resolve_run_target
 
 log = logging.getLogger(__name__)
 
-UNSUPPORTED = "Only scripted text scenarios are supported yet."
+UNSUPPORTED = "Voice scenarios are not supported yet."
 
 
-async def call_runtime(session_id: uuid.UUID, turns: list[str]) -> dict[str, Any]:
-    """Play the scripted caller turns into a stored session (evals FR-7, FR-10).
+async def call_runtime(
+    session_id: uuid.UUID,
+    turns: list[str],
+    persona: dict[str, Any] | None = None,
+    judge: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Play the caller (scripted `turns` or a `persona`) into a stored session, then judge it.
 
-    Returns the runtime's {"outcome": str | None, "error": str | None}; raises on an HTTP error.
+    Returns the runtime's {"outcome", "error", "judged": [{check_index, passed, reasoning}]};
+    raises on an HTTP error (evals FR-2, FR-5, FR-7).
     """
     settings = get_settings()
     url = f"{settings.runtime_url}/v1/eval/sessions/{session_id}/run"
     async with httpx.AsyncClient(timeout=300) as client:
         response = await client.post(
             url,
-            json={"turns": turns},
+            json={"turns": turns, "persona": persona, "judge": judge or []},
             headers={"x-internal-key": settings.internal_key},
         )
         response.raise_for_status()
@@ -79,7 +85,7 @@ async def _run_repeat(
     repeat: int,
 ) -> None:
     """One repeat: a stored session, the runtime plays the turns, the checks decide the status."""
-    if scenario.mode == "voice" or scenario.caller.get("kind") != "scripted":
+    if scenario.mode == "voice":
         db.add(_result(run, scenario, repeat, "errored", [], None, UNSUPPORTED))
         await db.commit()
         return
@@ -101,8 +107,17 @@ async def _run_repeat(
     await db.commit()
     await db.refresh(session)
 
+    caller = scenario.caller
+    persona = caller if caller.get("kind") == "persona" else None
+    judge = [
+        {"check_index": index, "text": check["text"]}
+        for index, check in enumerate(scenario.checks)
+        if check.get("kind") == "judged"
+    ]
     try:
-        reply = await call_runtime(session.id, list(scenario.caller["turns"]))
+        reply = await call_runtime(
+            session.id, list(caller.get("turns") or []), persona=persona, judge=judge
+        )
     except Exception as exc:  # provider down, timeout: errored, not failed (evals FR-9)
         reply = {"error": str(exc)}
     if reply.get("error"):
@@ -115,6 +130,11 @@ async def _run_repeat(
     results = evaluate_checks(
         list(scenario.checks), session.outcome, session.variables or {}, events
     )
+    for verdict in reply.get("judged") or []:  # advisory: stored, never scored (FR-5)
+        index = int(verdict["check_index"])
+        if 0 <= index < len(results) and results[index]["judged"]:
+            results[index]["passed"] = verdict.get("passed")
+            results[index]["reasoning"] = verdict.get("reasoning")
     status = "passed" if repeat_passed(results) else "failed"
     db.add(_result(run, scenario, repeat, status, results, session.id, None))
     await db.commit()
