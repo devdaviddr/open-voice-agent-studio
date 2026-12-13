@@ -22,7 +22,7 @@ from ovas_api.routes.sessions import RunTarget, resolve_run_target
 log = logging.getLogger(__name__)
 
 PERSONA_VOICE = "Persona callers are text-only; a voice scenario needs scripted lines."
-SUPPORTED_PRESETS = {"clean"}  # evals T-7 adds noisy, phone_band and hesitant
+SUPPORTED_PRESETS = {"clean", "noisy", "phone_band", "hesitant"}  # evals FR-11
 
 
 def unsupported_preset(preset: str) -> str:

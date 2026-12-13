@@ -24,6 +24,7 @@ from av import AudioFrame
 
 from ovas_runtime.api_client import ApiClient
 from ovas_runtime.config import get_settings
+from ovas_runtime.eval_audio import apply_preset
 from ovas_runtime.pipeline.session import VoiceSessionManager
 
 RATE = 48_000
@@ -64,13 +65,6 @@ def wav_to_pcm48(wav: bytes) -> bytes:
         n = int(len(samples) * RATE / rate)
         samples = np.interp(np.linspace(0, len(samples) - 1, n), np.arange(len(samples)), samples)
     return samples.astype("<i2").tobytes()
-
-
-def apply_preset(pcm48: bytes, preset: str) -> bytes:
-    """The audio the caller plays for a preset; only `clean` exists yet (evals T-7 adds more)."""
-    if preset != "clean":
-        raise VoiceEvalError(f"The {preset} audio preset is not supported yet.")
-    return pcm48
 
 
 class CallerTrack(AudioStreamTrack):
@@ -198,7 +192,10 @@ async def play_voice_call(
         for number, line in enumerate(lines, start=1):
             if timeline.count("ended"):
                 break  # the agent hung up: nothing left to say
-            audio = apply_preset(await synth(line), preset)
+            try:
+                audio = apply_preset(await synth(line), preset)
+            except ValueError:
+                raise VoiceEvalError(f"The {preset} audio preset is not supported.") from None
             users = timeline.count("user_message")
             turns = timeline.count("turn_latency")
             stops = timeline.count("speaking_stopped")
