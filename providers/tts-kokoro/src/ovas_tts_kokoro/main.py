@@ -1,4 +1,7 @@
+import asyncio
 import io
+import logging
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 import soundfile as sf
@@ -8,9 +11,36 @@ from pydantic import BaseModel, Field
 from ovas_tts_kokoro import __version__
 from ovas_tts_kokoro.engine import SAMPLE_RATE, Engine, get_engine, models_present
 
+log = logging.getLogger(__name__)
+
 DEFAULT_VOICE = "af_heart"
 
-app = FastAPI(title="Open Voice Agent Studio: tts", version=__version__)
+STATE = {"warm": False}
+
+
+def warm_up() -> bool:
+    """Load the model and run one tiny request so the first real one is not cold.
+
+    Reference-stack FR-3.
+    """
+    if not models_present():
+        log.warning("Kokoro model files are missing; skipping warmup")
+        return False
+    try:
+        get_engine().synthesize("Ready.", DEFAULT_VOICE, 1.0, "en-us")
+    except Exception:
+        log.exception("Kokoro warmup failed")
+        return False
+    return True
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    STATE["warm"] = await asyncio.to_thread(warm_up)
+    yield
+
+
+app = FastAPI(title="Open Voice Agent Studio: tts", version=__version__, lifespan=lifespan)
 
 
 class SpeakRequest(BaseModel):
@@ -32,7 +62,12 @@ EngineDep = Annotated[Engine, Depends(engine)]
 @app.get("/health")
 def health() -> dict:
     status = "ok" if models_present() else "models missing"
-    return {"status": status, "version": __version__, "model": "kokoro-82m-v1.0-onnx"}
+    return {
+        "status": status,
+        "version": __version__,
+        "model": "kokoro-82m-v1.0-onnx",
+        "warm": STATE["warm"],
+    }
 
 
 @app.get("/voices")

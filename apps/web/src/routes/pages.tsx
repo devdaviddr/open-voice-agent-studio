@@ -11,6 +11,7 @@ import { healthQuery, settingsQuery, useUpdateSettings } from '@/api/workspace'
 import { PageHeader } from '@/components/layout/app-shell'
 import { SpeakCard } from '@/components/speak-card'
 import { SecretsCard } from './secrets-card'
+import { SetupCheckCard } from './setup-check'
 import { ConnectionsCard } from './connections-card'
 import { PROVIDER_TITLES, connectionsQuery } from '@/api/connections'
 import type { ConnectionNotice } from '@/lib/connections'
@@ -270,6 +271,7 @@ export function SettingsPage({ notice }: { notice?: ConnectionNotice }) {
           </CardContent>
         </Card>
         <LlmCard isOwner={isOwner} />
+        <SetupCheckCard isOwner={isOwner} />
         <ConnectionsCard isOwner={isOwner} notice={notice} />
         <SecretsCard isOwner={isOwner} />
       </div>

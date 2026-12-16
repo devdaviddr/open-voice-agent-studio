@@ -22,11 +22,11 @@ canvas. Code name and prefix: `ovas`. MIT.
 | --- | --- | --- |
 | `apps/web` | Studio UI | React 19, TS, Vite, TanStack Router/Query, Zustand, React Flow, shadcn (Base UI) |
 | `services/api` | Control plane: auth, agents, versions, knowledge, sessions | FastAPI, SQLAlchemy 2 async, Alembic, Postgres + pgvector |
-| `services/runtime` | Runs sessions (text now, voice in M2) | FastAPI, WebSocket |
+| `services/runtime` | Runs sessions: text over WebSocket, real-time voice over WebRTC (Pipecat) | FastAPI, WebSocket, Pipecat |
 | `packages/core` | `ovas_core`: AgentSpec schema, validation, workflow engine | Pydantic v2 |
 | `providers/tts-kokoro` | Kokoro-82M text-to-speech | FastAPI, kokoro-onnx |
-| `providers/stt-whisper` | Whisper speech-to-text (console push-to-talk) | FastAPI, faster-whisper |
-| `spec/` | Versioned specs (product, mvp, m0-foundation) | Markdown |
+| `providers/stt-whisper` | Whisper speech-to-text (push-to-talk and real-time voice) | FastAPI, faster-whisper |
+| `spec/` | Versioned specs, one directory per feature (index in `spec/README.md`) | Markdown |
 | `docs/` | Architecture, concepts, ADRs | Markdown |
 
 ## Commands
@@ -48,7 +48,8 @@ New Python dependency: `uv add --package <ovas-api|ovas-core|…> <dep>`. New JS
 
 - Path-scoped rules: `.claude/rules/` (loaded automatically for matching files).
 - Package notes: the `CLAUDE.md` inside each package.
-- Current work: `spec/mvp/` (highest version) → `tasks.md`.
+- Roadmap and current work: `spec/product/` (highest version) → `tasks.md`; open capability issues on GitHub.
+- Releasing: see the Releasing note in `spec/product/` (highest version) → `plan.md`.
 
 ## Agent skills
 

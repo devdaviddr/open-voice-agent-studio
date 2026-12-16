@@ -157,4 +157,5 @@ a note (confirm first).
 
 Replies can be read aloud with Kokoro, in the agent's or step's voice. **Push-to-talk** records a
 clip in the browser, transcribes it with Whisper and sends the text as the caller's turn.
-Real-time, interruptible voice for callers is planned (product milestone M2).
+**Voice mode** runs a real-time, interruptible conversation over WebRTC: turn-taking and barge-in
+follow the agent's settings, and each turn's latency is stored with the session.

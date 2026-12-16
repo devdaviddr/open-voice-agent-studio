@@ -2,18 +2,21 @@
 
 import asyncio
 import contextlib
+import hmac
 import json
 import logging
+import time
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Header, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from ovas_core.engine import TextSession
+from ovas_core.evals import judge, next_caller_line, transcript
 from ovas_core.spec import AgentSpec
 from ovas_core.tokens import verify_session
 from ovas_core.tools import WebhookTool
-from ovas_runtime import __version__
+from ovas_runtime import __version__, eval_voice
 from ovas_runtime.api_client import ApiClient
 from ovas_runtime.assistant import run_turn
 from ovas_runtime.config import get_settings
@@ -28,6 +31,7 @@ voice = VoiceSessionManager()
 
 # Streamed tokens go to the browser but are not stored; the full message is.
 NOT_STORED = {"token"}
+PROVIDER_FAILURES = {"http", "connection", "timeout"}  # LlmError.failure values: provider is down
 
 
 def make_llm(llm: dict[str, Any]) -> OpenAICompatibleLlm:
@@ -82,41 +86,8 @@ async def voice_ice(body: dict[str, Any]) -> JSONResponse:
     return JSONResponse({"ok": True})
 
 
-@app.websocket("/v1/sessions/{session_id}/stream")
-async def stream(ws: WebSocket, session_id: str, token: str = "") -> None:
-    if verify_session(token, get_settings().internal_key) != session_id:
-        await ws.close(code=4401, reason="Invalid or expired session token")
-        return
-    api = ApiClient()
-    try:
-        data = await api.session(session_id)
-    except Exception:
-        await api.aclose()
-        await ws.close(code=4404, reason="Session not found")
-        return
-    if data["ended"]:
-        await api.aclose()
-        await ws.close(code=4409, reason="Session already ended")
-        return
-    await ws.accept()
-
-    stored: list[dict[str, Any]] = []
-    lock = asyncio.Lock()
-
-    async def emit(kind: str, payload: dict[str, Any]) -> None:
-        await ws.send_text(json.dumps({"type": kind, **payload}, default=str))
-        if kind not in NOT_STORED:
-            async with lock:
-                stored.append({"type": kind, "payload": payload})
-
-    async def flush() -> None:
-        async with lock:
-            batch, stored[:] = list(stored), []
-        try:
-            await api.events(session_id, batch)
-        except Exception:  # keep the conversation going; the events are logged instead
-            log.exception("could not store %d events for %s", len(batch), session_id)
-
+def build_session(api: ApiClient, session_id: str, data: dict[str, Any], emit: Any) -> TextSession:
+    """The engine session for one stored session: the same setup for the console and for evals."""
     spec = AgentSpec.model_validate(data["spec"])
 
     async def search_knowledge(
@@ -157,6 +128,45 @@ async def stream(ws: WebSocket, session_id: str, token: str = "") -> None:
         default_model=data["llm"]["model"],
         variables=dict(data["variables"]),
     )
+    return session
+
+
+@app.websocket("/v1/sessions/{session_id}/stream")
+async def stream(ws: WebSocket, session_id: str, token: str = "") -> None:
+    if verify_session(token, get_settings().internal_key) != session_id:
+        await ws.close(code=4401, reason="Invalid or expired session token")
+        return
+    api = ApiClient()
+    try:
+        data = await api.session(session_id)
+    except Exception:
+        await api.aclose()
+        await ws.close(code=4404, reason="Session not found")
+        return
+    if data["ended"]:
+        await api.aclose()
+        await ws.close(code=4409, reason="Session already ended")
+        return
+    await ws.accept()
+
+    stored: list[dict[str, Any]] = []
+    lock = asyncio.Lock()
+
+    async def emit(kind: str, payload: dict[str, Any]) -> None:
+        await ws.send_text(json.dumps({"type": kind, **payload}, default=str))
+        if kind not in NOT_STORED:
+            async with lock:
+                stored.append({"type": kind, "payload": payload})
+
+    async def flush() -> None:
+        async with lock:
+            batch, stored[:] = list(stored), []
+        try:
+            await api.events(session_id, batch)
+        except Exception:  # keep the conversation going; the events are logged instead
+            log.exception("could not store %d events for %s", len(batch), session_id)
+
+    session = build_session(api, session_id, data, emit)
     try:
         await session.start()
         await flush()
@@ -192,6 +202,169 @@ async def stream(ws: WebSocket, session_id: str, token: str = "") -> None:
         await api.aclose()
         with contextlib.suppress(RuntimeError):  # already closed by the client
             await ws.close()
+
+
+def _provider_error(stored: list[dict[str, Any]]) -> str | None:
+    """The first provider outage in the stored events, as an errored-repeat message (FR-9)."""
+    for event in stored:
+        payload = event["payload"]
+        if event["type"] == "error" and payload.get("failure") in PROVIDER_FAILURES:
+            return str(payload.get("message") or payload["failure"])
+    return None
+
+
+async def _play_persona(
+    session: TextSession,
+    data: dict[str, Any],
+    persona: dict[str, Any],
+    stored: list[dict[str, Any]],
+    emit: Any,
+) -> None:
+    """Let the workspace LLM play the caller until End, max turns or the session limit (FR-2)."""
+    llm, model = make_llm(data["llm"]), data["llm"]["model"]
+    deadline = time.monotonic() + session.spec.settings.limits.max_session_seconds
+    for _ in range(max(1, int(persona.get("max_turns") or 8))):
+        if session.ended or time.monotonic() > deadline or _provider_error(stored):
+            return
+        say, done = await next_caller_line(llm, model, persona, transcript(stored))
+        if not say:
+            return
+        await emit("user_message", {"text": say})
+        await session.user_message(say)
+        if done:
+            return
+
+
+async def _judge_all(
+    data: dict[str, Any], criteria: list[dict[str, Any]], stored: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Score each judged check; a failing judge leaves the verdict open, never errors (FR-5)."""
+    llm, model = make_llm(data["llm"]), data["llm"]["model"]
+    lines = transcript(stored)
+    out: list[dict[str, Any]] = []
+    for item in criteria:
+        try:
+            passed, reasoning = await judge(llm, model, str(item["text"]), lines)
+            out.append(
+                {"check_index": item["check_index"], "passed": passed, "reasoning": reasoning}
+            )
+        except Exception as e:  # the judge is advisory: say it could not judge
+            log.warning("judge failed: %s", e)
+            out.append(
+                {
+                    "check_index": item["check_index"],
+                    "passed": None,
+                    "reasoning": f"The judge could not run: {type(e).__name__}.",
+                }
+            )
+    return out
+
+
+async def _run_voice_eval(session_id: str, body: dict[str, Any], turns: list[str]) -> JSONResponse:
+    """A voice repeat: the scripted lines are spoken into the real voice pipeline (evals FR-10).
+
+    The voice session stores its own events and ends its own session, so unlike a text repeat
+    there is nothing to flush here. `heard` carries scripted text, Whisper's transcript and the
+    turn latency for each line (FR-12).
+    """
+    options: dict[str, Any] = body["voice"]
+    api = eval_voice.TapApi()
+    heard: list[dict[str, Any]] = []
+    judged: list[dict[str, Any]] = []
+    error: str | None = None
+    try:
+        data = await api.session(session_id)
+        if data["ended"]:
+            await api.aclose()
+            return JSONResponse({"detail": "Session already ended"}, status_code=409)
+        agent_voice = AgentSpec.model_validate(data["spec"]).settings.voice.voice_id
+        synth = await eval_voice.make_synth(agent_voice, options.get("caller_voice"))
+        heard, error = await eval_voice.play_voice_call(
+            voice, api, session_id, data, turns, synth, str(options.get("preset") or "clean")
+        )
+        criteria: list[dict[str, Any]] = body.get("judge") or []
+        if error is None and criteria:
+            judged = await _judge_all(data, criteria, api.seen)
+    except eval_voice.VoiceEvalError as e:
+        await api.aclose()
+        error = str(e)
+    except Exception as e:  # provider down, bad spec: the repeat is recorded as errored
+        log.exception("voice eval failed in %s", session_id)
+        await api.aclose()
+        error = f"{type(e).__name__}: {e}"
+    return JSONResponse({"outcome": None, "error": error, "judged": judged, "heard": heard})
+
+
+@app.post("/v1/eval/sessions/{session_id}/run")
+async def run_eval_session(
+    session_id: str, body: dict[str, Any], x_internal_key: str | None = Header(default=None)
+) -> JSONResponse:
+    """Play a caller into a stored session, then close it and judge it (evals FR-2, FR-5, FR-7).
+
+    Called by the API's eval worker, never by browsers: the internal key guards it. The caller is
+    scripted `turns` or a `persona` the workspace LLM plays until End, its max turns or the
+    session's time limit. The turns go through the same engine as a console session; `error` is
+    set when a turn could not be played. `judge` lists {check_index, text} criteria, each scored
+    by the workspace LLM against the transcript; a judge that fails is reported, not raised.
+    """
+    if not hmac.compare_digest(x_internal_key or "", get_settings().internal_key):
+        return JSONResponse({"detail": "Forbidden"}, status_code=403)
+    turns = [str(t) for t in body.get("turns", []) if str(t).strip()]
+    if body.get("voice") is not None:
+        return await _run_voice_eval(session_id, body, turns)
+    persona: dict[str, Any] | None = body.get("persona")
+    criteria: list[dict[str, Any]] = body.get("judge") or []
+    judged: list[dict[str, Any]] = []
+    api = ApiClient()
+    stored: list[dict[str, Any]] = []
+
+    async def emit(kind: str, payload: dict[str, Any]) -> None:
+        if kind not in NOT_STORED:
+            stored.append({"type": kind, "payload": payload})
+
+    error: str | None = None
+    session: TextSession | None = None
+    try:
+        data = await api.session(session_id)
+        if data["ended"]:
+            return JSONResponse({"detail": "Session already ended"}, status_code=409)
+        session = build_session(api, session_id, data, emit)
+        await session.start()
+        if persona is not None:
+            await _play_persona(session, data, persona, stored, emit)
+        else:
+            for text in turns:
+                if session.ended:
+                    break
+                await emit("user_message", {"text": text})
+                await session.user_message(text)
+        if not session.ended:
+            await session.end("script_finished")
+        # Since reliability T-1 a provider outage falls back and emits an error event instead of
+        # raising: that is an errored repeat, not a failed one (evals FR-9, AC-5).
+        error = _provider_error(stored)
+        if error is None and criteria:
+            judged = await _judge_all(data, criteria, stored)
+    except Exception as e:  # provider down, bad spec: the repeat is recorded as errored
+        log.exception("eval run failed in %s", session_id)
+        error = f"{type(e).__name__}: {e}"
+    finally:
+        outcome = session.outcome if session else None
+        try:
+            await api.events(session_id, stored)
+            await api.end(
+                session_id,
+                {
+                    "outcome": outcome,
+                    "variables": session.variables if session else {},
+                    "usage": session.usage if session else {},
+                },
+            )
+        except Exception as e:
+            log.exception("could not close eval session %s", session_id)
+            error = error or f"{type(e).__name__}: {e}"
+        await api.aclose()
+    return JSONResponse({"outcome": outcome, "error": error, "judged": judged})
 
 
 @app.websocket("/v1/assistant/{thread_id}/stream")

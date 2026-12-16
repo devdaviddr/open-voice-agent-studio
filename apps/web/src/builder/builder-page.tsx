@@ -48,6 +48,7 @@ import { assistantIntent } from '@/api/assistant'
 import { AssistantPanel } from './assistant-panel'
 import { TestConsole } from './console'
 import { withGhosts } from './proposal-ghosts'
+import { ScenariosButton } from './scenarios'
 import { PublishButton, VersionsButton } from './versions'
 import { contentKey, isValidConnection, redo, undo, useBuilder } from './store'
 
@@ -322,6 +323,7 @@ function TopBar({
           </span>
         )}
         <VersionsButton agentId={agentId} />
+        <ScenariosButton agentId={agentId} />
         <Button
           variant={testing ? 'secondary' : 'outline'}
           size="sm"

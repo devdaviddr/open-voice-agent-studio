@@ -7,7 +7,7 @@ import httpx
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from ovas_api import __version__, jobs, retention
+from ovas_api import __version__, jobs, retention, warmup
 from ovas_api.config import get_settings
 from ovas_api.db import get_engine, get_sessionmaker
 from ovas_api.routes import (
@@ -16,14 +16,17 @@ from ovas_api.routes import (
     assistant_internal,
     auth,
     connections,
+    eval_runs,
     internal,
     knowledge,
     llm,
     memories,
     obsidian,
+    scenarios,
     secrets,
     sessions,
     settings,
+    setup_check,
     stt,
     tools,
     tts,
@@ -39,11 +42,17 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         tasks.append(asyncio.create_task(jobs.worker(get_sessionmaker())))
         # Voice FR-7 (T-7): hourly expiry of recordings, transcripts kept.
         tasks.append(asyncio.create_task(retention.retention_loop(get_sessionmaker())))
+    if get_settings().llm_warmup:
+        tasks.append(asyncio.create_task(_warm(), name="llm-warmup"))
     yield
     for task in tasks:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
+
+
+async def _warm() -> None:
+    await warmup.warm_llm(get_sessionmaker())
 
 
 app = FastAPI(title="Open Voice Agent Studio API", version=__version__, lifespan=lifespan)
@@ -56,11 +65,14 @@ app.include_router(agents.router)
 app.include_router(versions.router)
 app.include_router(knowledge.router)
 app.include_router(memories.router)
+app.include_router(scenarios.router)
+app.include_router(eval_runs.router)
 app.include_router(secrets.router)
 app.include_router(obsidian.router)  # before connections: its paths are more specific
 app.include_router(connections.router)
 app.include_router(tools.router)
 app.include_router(llm.router)
+app.include_router(setup_check.router)
 app.include_router(sessions.router)
 app.include_router(internal.router)
 app.include_router(assistant.router)

@@ -596,3 +596,21 @@ async def test_tool_node_with_missing_arguments_never_calls():  # tools AC-6
     )
     await session.start()
     assert caller.calls == [] and session.outcome == "tool_failed"
+
+
+async def test_every_llm_call_carries_an_output_cap():  # reliability AC-4, FR-3
+    from ovas_core.caps import OUTPUT_CAPS, cap_for, with_reasoning
+
+    llm = FakeLlm(replies=["A fairly long answer " * 10] * 60, choices=[0] * 60)
+    spec = blank_spec()
+    spec.settings.history_token_budget = 500  # forces history summaries too
+    session, _ = await run(spec, llm)
+    for i in range(30):
+        await session.user_message(f"Question number {i}: " + "tell me more about that " * 8)
+    assert llm.stream_calls and llm.json_calls
+    assert all(c["max_tokens"] == cap_for("reply") for c in llm.stream_calls)
+    assert all(isinstance(c["max_tokens"], int) and c["max_tokens"] > 0 for c in llm.json_calls)
+    assert {c["max_tokens"] for c in llm.json_calls} <= set(OUTPUT_CAPS.values())
+    assert cap_for("never-measured") == 300
+    assert with_reasoning(100, None) == with_reasoning(100, "none") == 100
+    assert with_reasoning(100, "low") == 1100

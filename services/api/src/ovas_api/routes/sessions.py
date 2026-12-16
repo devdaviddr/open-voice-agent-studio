@@ -3,13 +3,14 @@
 import logging
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ovas_api import retention
 from ovas_api.auth import CurrentUser, Db
@@ -94,6 +95,43 @@ class SessionDetail(SessionSummary):
     events: list[Event]
 
 
+class RunTarget(NamedTuple):
+    """The exact spec and tools a session runs with, for the draft or one version."""
+
+    spec: dict[str, Any]
+    tools: dict[str, Any]
+    version_number: int | None
+    draft_revision: int | None
+    issues: list[Any]
+
+
+async def resolve_run_target(
+    db: AsyncSession, workspace_id: uuid.UUID, agent: Agent, target: int | Literal["draft", "live"]
+) -> RunTarget:
+    """Resolve "draft", "live" or a version number; raises HTTPException when not runnable."""
+    if target == "draft":
+        spec = agent.draft
+        known = await knowledge_ids(db, workspace_id)
+        tools_known = await tool_ids(db, workspace_id)
+        issues = [
+            i
+            for i in validate(AgentSpec.model_validate(spec), known, tools_known)
+            if i.severity == "error"
+        ]
+        return RunTarget(
+            spec, await snapshot(db, workspace_id, spec), None, agent.draft_revision, issues
+        )
+    number = agent.live_version if target == "live" else target
+    if number is None:
+        raise HTTPException(422, "This agent has no live version yet. Publish it first.")
+    version = await db.scalar(
+        select(AgentVersion).where(AgentVersion.agent_id == agent.id, AgentVersion.number == number)
+    )
+    if version is None:
+        raise HTTPException(404, f"Version {number} not found.")
+    return RunTarget(version.spec, version.tool_snapshot or {}, number, None, [])
+
+
 @router.post(
     "",
     status_code=201,
@@ -102,37 +140,14 @@ class SessionDetail(SessionSummary):
 )
 async def start_session(body: SessionStart, principal: CurrentUser, db: Db):
     agent = await get_agent(db, principal, body.agent_id)
-    version_number: int | None = None
-    draft_revision: int | None = None
-    if body.target == "draft":
-        spec = agent.draft
-        draft_revision = agent.draft_revision
-        known = await knowledge_ids(db, principal.workspace_id)
-        tools_known = await tool_ids(db, principal.workspace_id)
-        issues = [
-            i
-            for i in validate(AgentSpec.model_validate(spec), known, tools_known)
-            if i.severity == "error"
-        ]
-        tools = await snapshot(db, principal.workspace_id, spec)
-        if issues:
-            problem = SessionNotRunnable(
-                detail="Fix the problems in the draft first.", issues=issues
-            )
-            return JSONResponse(problem.model_dump(), status_code=422)
-    else:
-        number = agent.live_version if body.target == "live" else body.target
-        if number is None:
-            raise HTTPException(422, "This agent has no live version yet. Publish it first.")
-        version = await db.scalar(
-            select(AgentVersion).where(
-                AgentVersion.agent_id == agent.id, AgentVersion.number == number
-            )
+    run = await resolve_run_target(db, principal.workspace_id, agent, body.target)
+    if run.issues:
+        problem = SessionNotRunnable(
+            detail="Fix the problems in the draft first.", issues=run.issues
         )
-        if version is None:
-            raise HTTPException(404, f"Version {number} not found.")
-        spec, version_number = version.spec, number
-        tools = version.tool_snapshot or {}
+        return JSONResponse(problem.model_dump(), status_code=422)
+    spec, tools = run.spec, run.tools
+    version_number, draft_revision = run.version_number, run.draft_revision
     session = Session(
         workspace_id=principal.workspace_id,
         agent_id=agent.id,

@@ -221,3 +221,92 @@ def test_attached_tools_are_called_through_the_api(monkeypatch):  # tools AC-5, 
     assert next(e for e in events if e["type"] == "tool_result")["result"] == {"slots": ["14:00"]}
     stored = [e["type"] for e in FakeApi.stored]
     assert "tool_call" in stored and "tool_result" in stored
+
+
+def test_eval_run_plays_scripted_turns_and_closes_the_session(client):  # evals FR-7, AC-3
+    key = {"x-internal-key": get_settings().internal_key}
+    assert client.post("/v1/eval/sessions/s1/run", json={"turns": ["hi"]}).status_code == 403
+    res = client.post(
+        "/v1/eval/sessions/s1/run", json={"turns": ["What are your prices?"]}, headers=key
+    )
+    assert res.status_code == 200 and res.json()["error"] is None
+    kinds = [e["type"] for e in FakeApi.stored]
+    assert "user_message" in kinds and "assistant_message" in kinds
+    assert FakeApi.ended is not None  # the session is closed with its outcome and variables
+
+
+def test_eval_run_reports_a_provider_outage_as_an_error(monkeypatch, client):  # evals FR-9, AC-5
+    from ovas_core.engine import LlmError
+
+    llm = FakeLlm(
+        replies=["Happy to help."],
+        fail=lambda props: LlmError("connection") if "choice" in props else None,
+    )
+    monkeypatch.setattr(main, "make_llm", lambda _: llm)
+    key = {"x-internal-key": get_settings().internal_key}
+    res = client.post(
+        "/v1/eval/sessions/s1/run", json={"turns": ["What are your prices?"]}, headers=key
+    )
+    assert res.status_code == 200 and "connection" in (res.json()["error"] or "")
+    assert FakeApi.ended is not None  # the session is still closed
+
+
+def _persona_llm(lines: list[tuple[str, bool]], verdict: bool = False) -> FakeLlm:
+    queue = list(lines)
+
+    def extract(props):
+        if "say" in props:
+            say, done = queue.pop(0)
+            return {"say": say, "done": done}
+        if "passed" in props:
+            return {"passed": verdict, "reasoning": "Looked at the transcript."}
+        return {k: None for k in props}
+
+    return FakeLlm(replies=["Sure.", "Done."], choices=[2], extract=extract)
+
+
+def test_eval_run_plays_a_persona_until_it_is_done_and_judges(monkeypatch, client):
+    # evals FR-2, FR-5, AC-4
+    llm = _persona_llm([("Hi, I want a cleaning.", False), ("Thanks, bye.", True)])
+    monkeypatch.setattr(main, "make_llm", lambda _: llm)
+    key = {"x-internal-key": get_settings().internal_key}
+    body = {
+        "persona": {"goal": "book a cleaning", "description": "polite", "max_turns": 5},
+        "judge": [{"check_index": 2, "text": "The agent was polite"}],
+    }
+    res = client.post("/v1/eval/sessions/s1/run", json=body, headers=key)
+    data = res.json()
+    assert res.status_code == 200 and data["error"] is None
+    said = [e["payload"]["text"] for e in FakeApi.stored if e["type"] == "user_message"]
+    assert said == ["Hi, I want a cleaning.", "Thanks, bye."]  # stopped when the caller was done
+    assert data["judged"] == [
+        {"check_index": 2, "passed": False, "reasoning": "Looked at the transcript."}
+    ]
+    assert FakeApi.ended is not None
+
+
+def test_eval_run_persona_stops_at_max_turns(monkeypatch, client):  # evals FR-2
+    llm = _persona_llm([("one", False), ("two", False), ("three", False)])
+    monkeypatch.setattr(main, "make_llm", lambda _: llm)
+    key = {"x-internal-key": get_settings().internal_key}
+    body = {"persona": {"goal": "chat", "max_turns": 2}}
+    res = client.post("/v1/eval/sessions/s1/run", json=body, headers=key)
+    assert res.json()["judged"] == []
+    said = [e["payload"]["text"] for e in FakeApi.stored if e["type"] == "user_message"]
+    assert said == ["one", "two"]
+
+
+def test_a_failing_judge_is_reported_not_raised(monkeypatch, client):  # evals FR-5
+    from ovas_core.engine import LlmError
+
+    llm = FakeLlm(
+        replies=["Sure."],
+        choices=[2],
+        fail=lambda props: LlmError("http") if "passed" in props else None,
+    )
+    monkeypatch.setattr(main, "make_llm", lambda _: llm)
+    key = {"x-internal-key": get_settings().internal_key}
+    body = {"turns": ["hello"], "judge": [{"check_index": 0, "text": "Polite"}]}
+    data = client.post("/v1/eval/sessions/s1/run", json=body, headers=key).json()
+    assert data["error"] is None
+    assert data["judged"][0]["passed"] is None and "could not run" in data["judged"][0]["reasoning"]

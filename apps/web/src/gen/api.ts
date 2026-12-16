@@ -378,6 +378,83 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/agents/{agent_id}/eval-runs': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Eval Runs */
+    get: operations['list_eval_runs_v1_agents__agent_id__eval_runs_get']
+    put?: never
+    /** Start Eval Run */
+    post: operations['start_eval_run_v1_agents__agent_id__eval_runs_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/agents/{agent_id}/eval-runs/pass-rates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Pass Rates
+     * @description Each scenario's newest pass rate per version and for the draft (evals FR-8, AC-3).
+     *
+     *     Declared before "/{run_id}" so "pass-rates" is never read as a run id.
+     */
+    get: operations['pass_rates_v1_agents__agent_id__eval_runs_pass_rates_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/agents/{agent_id}/eval-runs/{run_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read Eval Run */
+    get: operations['read_eval_run_v1_agents__agent_id__eval_runs__run_id__get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/agents/{agent_id}/eval-runs/{run_id}/cancel': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Cancel Eval Run
+     * @description Stop a queued or running run (evals FR-9); a finished run is left as it is.
+     */
+    post: operations['cancel_eval_run_v1_agents__agent_id__eval_runs__run_id__cancel_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/agents/{agent_id}/live': {
     parameters: {
       query?: never
@@ -428,6 +505,80 @@ export interface paths {
     post?: never
     /** Delete Memory */
     delete: operations['delete_memory_v1_agents__agent_id__memories__memory_id__delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/agents/{agent_id}/scenarios': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Scenarios */
+    get: operations['list_scenarios_v1_agents__agent_id__scenarios_get']
+    put?: never
+    /** Create Scenario */
+    post: operations['create_scenario_v1_agents__agent_id__scenarios_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/agents/{agent_id}/scenarios/from-session': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Scenario From Session
+     * @description Replay a finished console session as a scripted scenario (evals FR-3, AC-2).
+     */
+    post: operations['scenario_from_session_v1_agents__agent_id__scenarios_from_session_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/agents/{agent_id}/scenarios/{scenario_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read Scenario */
+    get: operations['read_scenario_v1_agents__agent_id__scenarios__scenario_id__get']
+    /** Replace Scenario */
+    put: operations['replace_scenario_v1_agents__agent_id__scenarios__scenario_id__put']
+    post?: never
+    /** Delete Scenario */
+    delete: operations['delete_scenario_v1_agents__agent_id__scenarios__scenario_id__delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/agents/{agent_id}/scenarios/{scenario_id}/duplicate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Duplicate Scenario */
+    post: operations['duplicate_scenario_v1_agents__agent_id__scenarios__scenario_id__duplicate_post']
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -947,6 +1098,23 @@ export interface paths {
     put?: never
     /** Test Llm */
     post: operations['test_llm_v1_settings_llm_test_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/settings/setup-check': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Setup Check */
+    post: operations['setup_check_v1_settings_setup_check_post']
     delete?: never
     options?: never
     head?: never
@@ -1711,6 +1879,95 @@ export interface components {
        */
       type: 'end'
     }
+    /** EvalRunDetail */
+    EvalRunDetail: {
+      /**
+       * Agent Id
+       * Format: uuid
+       */
+      agent_id: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Draft Revision */
+      draft_revision: number | null
+      /** Finished At */
+      finished_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Repeats */
+      repeats: number
+      /** Results */
+      results: components['schemas']['ResultOut'][]
+      /** Scenario Ids */
+      scenario_ids: string[]
+      /** Started At */
+      started_at: string | null
+      /** Started By */
+      started_by: string
+      /** Status */
+      status: string
+      /** Summary */
+      summary: components['schemas']['ScenarioSummary'][]
+      /** Version Number */
+      version_number: number | null
+    }
+    /** EvalRunOut */
+    EvalRunOut: {
+      /**
+       * Agent Id
+       * Format: uuid
+       */
+      agent_id: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Draft Revision */
+      draft_revision: number | null
+      /** Finished At */
+      finished_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Repeats */
+      repeats: number
+      /** Scenario Ids */
+      scenario_ids: string[]
+      /** Started At */
+      started_at: string | null
+      /** Started By */
+      started_by: string
+      /** Status */
+      status: string
+      /** Summary */
+      summary: components['schemas']['ScenarioSummary'][]
+      /** Version Number */
+      version_number: number | null
+    }
+    /**
+     * EvalRunStart
+     * @description Which scenarios to run, how many times, and against the draft or a published version.
+     */
+    EvalRunStart: {
+      /** Repeats */
+      repeats?: number | null
+      /** Scenario Ids */
+      scenario_ids: string[]
+      /**
+       * Target
+       * @default draft
+       */
+      target: 'draft' | number
+    }
     /** Event */
     Event: {
       /**
@@ -1735,6 +1992,78 @@ export interface components {
       }
       /** Type */
       type: string
+    }
+    /** ExactNode */
+    ExactNode: {
+      /**
+       * Kind
+       * @default exact
+       * @constant
+       */
+      kind: 'exact'
+      /** Node Id */
+      node_id: string
+      /**
+       * On
+       * @constant
+       */
+      on: 'node'
+      /** Visited */
+      visited: boolean
+    }
+    /** ExactOutcome */
+    ExactOutcome: {
+      /** Equals */
+      equals: string
+      /**
+       * Kind
+       * @default exact
+       * @constant
+       */
+      kind: 'exact'
+      /**
+       * On
+       * @constant
+       */
+      on: 'outcome'
+    }
+    /** ExactTool */
+    ExactTool: {
+      /** Called */
+      called: boolean
+      /**
+       * Kind
+       * @default exact
+       * @constant
+       */
+      kind: 'exact'
+      /** Name */
+      name: string
+      /**
+       * On
+       * @constant
+       */
+      on: 'tool'
+    }
+    /** ExactVariable */
+    ExactVariable: {
+      /** Equals */
+      equals?: unknown
+      /**
+       * Kind
+       * @default exact
+       * @constant
+       */
+      kind: 'exact'
+      /** Name */
+      name: string
+      /**
+       * On
+       * @constant
+       */
+      on: 'variable'
+      /** Present */
+      present?: boolean | null
     }
     /** ExtractData */
     'ExtractData-Input': {
@@ -1800,6 +2129,19 @@ export interface components {
       lines?: string[] | null
       /** Path */
       path: string
+    }
+    /**
+     * FromSession
+     * @description Save a finished test-console session as a scripted scenario (evals FR-3, AC-2).
+     */
+    FromSession: {
+      /** Name */
+      name?: string | null
+      /**
+       * Session Id
+       * Format: uuid
+       */
+      session_id: string
     }
     /** FromTemplate */
     FromTemplate: {
@@ -1925,6 +2267,16 @@ export interface components {
        * @enum {string}
        */
       severity: 'error' | 'warning'
+    }
+    /** JudgedCheck */
+    JudgedCheck: {
+      /**
+       * Kind
+       * @constant
+       */
+      kind: 'judged'
+      /** Text */
+      text: string
     }
     /** KnowledgeQuery */
     KnowledgeQuery: {
@@ -2331,6 +2683,59 @@ export interface components {
       /** Ok */
       ok: boolean
     }
+    /**
+     * PassRateOut
+     * @description One scenario's latest pass rate for a version, or for the draft (evals FR-8, AC-3).
+     */
+    PassRateOut: {
+      /** Errored */
+      errored: number
+      /** Failed */
+      failed: number
+      /** Finished At */
+      finished_at: string | null
+      /** Name */
+      name: string
+      /** Pass Rate */
+      pass_rate: number
+      /** Passed */
+      passed: number
+      /**
+       * Run Id
+       * Format: uuid
+       */
+      run_id: string
+      /**
+       * Scenario Id
+       * Format: uuid
+       */
+      scenario_id: string
+      /** Version Number */
+      version_number: number | null
+    }
+    /**
+     * PersonaCaller
+     * @description The workspace LLM improvises toward a goal (evals FR-2).
+     */
+    PersonaCaller: {
+      /**
+       * Description
+       * @default
+       */
+      description: string
+      /** Goal */
+      goal: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: 'persona'
+      /**
+       * Max Turns
+       * @default 8
+       */
+      max_turns: number
+    }
     /** Position */
     Position: {
       /** X */
@@ -2471,6 +2876,39 @@ export interface components {
       /** Reasoning Effort */
       reasoning_effort: string | null
     }
+    /** ResultOut */
+    ResultOut: {
+      /** Checks */
+      checks: {
+        [key: string]: unknown
+      }[]
+      /** Error */
+      error: string | null
+      /** Heard */
+      heard?:
+        | {
+            [key: string]: unknown
+          }[]
+        | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Preset */
+      preset?: string | null
+      /** Repeat */
+      repeat: number
+      /**
+       * Scenario Id
+       * Format: uuid
+       */
+      scenario_id: string
+      /** Session Id */
+      session_id: string | null
+      /** Status */
+      status: string
+    }
     /** RouterData */
     RouterData: {
       /** Label */
@@ -2546,6 +2984,105 @@ export interface components {
       body?: unknown
       /** Status */
       status: number
+    }
+    /** ScenarioIn */
+    ScenarioIn: {
+      /** Audio Presets */
+      audio_presets?: ('clean' | 'noisy' | 'phone_band' | 'hesitant')[]
+      /** Caller */
+      caller: components['schemas']['ScriptedCaller'] | components['schemas']['PersonaCaller']
+      /** Caller Voice Id */
+      caller_voice_id?: string | null
+      /** Checks */
+      checks?: (
+        | components['schemas']['ExactOutcome']
+        | components['schemas']['ExactVariable']
+        | components['schemas']['ExactTool']
+        | components['schemas']['ExactNode']
+        | components['schemas']['JudgedCheck']
+      )[]
+      /**
+       * Mode
+       * @default text
+       * @enum {string}
+       */
+      mode: 'text' | 'voice'
+      /** Name */
+      name: string
+    }
+    /** ScenarioOut */
+    ScenarioOut: {
+      /**
+       * Agent Id
+       * Format: uuid
+       */
+      agent_id: string
+      /** Audio Presets */
+      audio_presets?: ('clean' | 'noisy' | 'phone_band' | 'hesitant')[]
+      /** Caller */
+      caller: components['schemas']['ScriptedCaller'] | components['schemas']['PersonaCaller']
+      /** Caller Voice Id */
+      caller_voice_id?: string | null
+      /** Checks */
+      checks?: (
+        | components['schemas']['ExactOutcome']
+        | components['schemas']['ExactVariable']
+        | components['schemas']['ExactTool']
+        | components['schemas']['ExactNode']
+        | components['schemas']['JudgedCheck']
+      )[]
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Mode
+       * @default text
+       * @enum {string}
+       */
+      mode: 'text' | 'voice'
+      /** Name */
+      name: string
+    }
+    /**
+     * ScenarioSummary
+     * @description One scenario's tally inside a run; errored repeats are left out of the rate (FR-9).
+     */
+    ScenarioSummary: {
+      /** Errored */
+      errored: number
+      /** Failed */
+      failed: number
+      /** Name */
+      name: string
+      /** Pass Rate */
+      pass_rate: number | null
+      /** Passed */
+      passed: number
+      /**
+       * Scenario Id
+       * Format: uuid
+       */
+      scenario_id: string
+    }
+    /**
+     * ScriptedCaller
+     * @description The caller says these lines in order (evals FR-2).
+     */
+    ScriptedCaller: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: 'scripted'
+      /** Turns */
+      turns: string[]
     }
     /** SecretCreate */
     SecretCreate: {
@@ -2775,6 +3312,22 @@ export interface components {
       turn: components['schemas']['TurnSettings-Output'] | null
       voice: components['schemas']['VoiceSettings-Output'] | null
     }
+    /** SetupCheck */
+    SetupCheck: {
+      /** Model */
+      model?: string | null
+      /**
+       * Models
+       * @default []
+       */
+      models: string[]
+      /** Ok */
+      ok: boolean
+      /** Stages */
+      stages: components['schemas']['Stage'][]
+      /** Total Ms */
+      total_ms: number
+    }
     /** SignIn */
     SignIn: {
       /**
@@ -2799,6 +3352,19 @@ export interface components {
       email: string
       /** Password */
       password: string
+    }
+    /** Stage */
+    Stage: {
+      /** Detail */
+      detail?: string | null
+      /** Id */
+      id: string
+      /** Label */
+      label: string
+      /** Ms */
+      ms?: number | null
+      /** Status */
+      status: string
     }
     /** Stale */
     Stale: {
@@ -3490,13 +4056,21 @@ export type EndDataInput = components['schemas']['EndData-Input']
 export type EndDataOutput = components['schemas']['EndData-Output']
 export type EndNodeInput = components['schemas']['EndNode-Input']
 export type EndNodeOutput = components['schemas']['EndNode-Output']
+export type EvalRunDetail = components['schemas']['EvalRunDetail']
+export type EvalRunOut = components['schemas']['EvalRunOut']
+export type EvalRunStart = components['schemas']['EvalRunStart']
 export type Event = components['schemas']['Event']
 export type EventIn = components['schemas']['EventIn']
+export type ExactNode = components['schemas']['ExactNode']
+export type ExactOutcome = components['schemas']['ExactOutcome']
+export type ExactTool = components['schemas']['ExactTool']
+export type ExactVariable = components['schemas']['ExactVariable']
 export type ExtractDataInput = components['schemas']['ExtractData-Input']
 export type ExtractDataOutput = components['schemas']['ExtractData-Output']
 export type ExtractNodeInput = components['schemas']['ExtractNode-Input']
 export type ExtractNodeOutput = components['schemas']['ExtractNode-Output']
 export type FieldChange = components['schemas']['FieldChange']
+export type FromSession = components['schemas']['FromSession']
 export type FromTemplate = components['schemas']['FromTemplate']
 export type GraphInput = components['schemas']['Graph-Input']
 export type GraphOutput = components['schemas']['Graph-Output']
@@ -3507,6 +4081,7 @@ export type HandoffNodeInput = components['schemas']['HandoffNode-Input']
 export type HandoffNodeOutput = components['schemas']['HandoffNode-Output']
 export type Hit = components['schemas']['Hit']
 export type Issue = components['schemas']['Issue']
+export type JudgedCheck = components['schemas']['JudgedCheck']
 export type KnowledgeQuery = components['schemas']['KnowledgeQuery']
 export type KnowledgeRef = components['schemas']['KnowledgeRef']
 export type KnowledgeSourceOut = components['schemas']['KnowledgeSourceOut']
@@ -3538,6 +4113,8 @@ export type OAuthAppOut = components['schemas']['OAuthAppOut']
 export type ObsidianIn = components['schemas']['ObsidianIn']
 export type ObsidianOut = components['schemas']['ObsidianOut']
 export type ObsidianTestOut = components['schemas']['ObsidianTestOut']
+export type PassRateOut = components['schemas']['PassRateOut']
+export type PersonaCaller = components['schemas']['PersonaCaller']
 export type Position = components['schemas']['Position']
 export type PronunciationEntry = components['schemas']['PronunciationEntry']
 export type ProposalOut = components['schemas']['ProposalOut']
@@ -3549,11 +4126,16 @@ export type RecordingOut = components['schemas']['RecordingOut']
 export type RecordingSettingsInput = components['schemas']['RecordingSettings-Input']
 export type RecordingSettingsOutput = components['schemas']['RecordingSettings-Output']
 export type ResolvedLlm = components['schemas']['ResolvedLlm']
+export type ResultOut = components['schemas']['ResultOut']
 export type RouterData = components['schemas']['RouterData']
 export type RouterNodeInput = components['schemas']['RouterNode-Input']
 export type RouterNodeOutput = components['schemas']['RouterNode-Output']
 export type RuntimeSession = components['schemas']['RuntimeSession']
 export type SampleResponse = components['schemas']['SampleResponse']
+export type ScenarioIn = components['schemas']['ScenarioIn']
+export type ScenarioOut = components['schemas']['ScenarioOut']
+export type ScenarioSummary = components['schemas']['ScenarioSummary']
+export type ScriptedCaller = components['schemas']['ScriptedCaller']
 export type SecretCreate = components['schemas']['SecretCreate']
 export type SecretFlag = components['schemas']['SecretFlag']
 export type SecretOut = components['schemas']['SecretOut']
@@ -3568,8 +4150,10 @@ export type SessionStarted = components['schemas']['SessionStarted']
 export type SessionSummary = components['schemas']['SessionSummary']
 export type SettingsOverrideInput = components['schemas']['SettingsOverride-Input']
 export type SettingsOverrideOutput = components['schemas']['SettingsOverride-Output']
+export type SetupCheck = components['schemas']['SetupCheck']
 export type SignIn = components['schemas']['SignIn']
 export type SignUp = components['schemas']['SignUp']
+export type Stage = components['schemas']['Stage']
 export type Stale = components['schemas']['Stale']
 export type StartDataInput = components['schemas']['StartData-Input']
 export type StartDataOutput = components['schemas']['StartData-Output']
@@ -4478,6 +5062,177 @@ export interface operations {
       }
     }
   }
+  list_eval_runs_v1_agents__agent_id__eval_runs_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['EvalRunOut'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  start_eval_run_v1_agents__agent_id__eval_runs_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EvalRunStart']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['EvalRunOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  pass_rates_v1_agents__agent_id__eval_runs_pass_rates_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PassRateOut'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_eval_run_v1_agents__agent_id__eval_runs__run_id__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+        run_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['EvalRunDetail']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  cancel_eval_run_v1_agents__agent_id__eval_runs__run_id__cancel_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+        run_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['EvalRunDetail']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   set_live_v1_agents__agent_id__live_put: {
     parameters: {
       query?: never
@@ -4603,6 +5358,251 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_scenarios_v1_agents__agent_id__scenarios_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScenarioOut'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  create_scenario_v1_agents__agent_id__scenarios_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ScenarioIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScenarioOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  scenario_from_session_v1_agents__agent_id__scenarios_from_session_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FromSession']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScenarioOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_scenario_v1_agents__agent_id__scenarios__scenario_id__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+        scenario_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScenarioOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  replace_scenario_v1_agents__agent_id__scenarios__scenario_id__put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+        scenario_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ScenarioIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScenarioOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  delete_scenario_v1_agents__agent_id__scenarios__scenario_id__delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+        scenario_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  duplicate_scenario_v1_agents__agent_id__scenarios__scenario_id__duplicate_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+        scenario_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScenarioOut']
+        }
       }
       /** @description Validation Error */
       422: {
@@ -5840,6 +6840,37 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['LlmTest']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  setup_check_v1_settings_setup_check_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SetupCheck']
         }
       }
       /** @description Validation Error */
