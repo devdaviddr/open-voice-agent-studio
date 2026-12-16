@@ -4,6 +4,55 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-16
+
+Scenario evals (E1 and E2, `spec/evals`, capability #134) and engine reliability on small
+local models (R1, `spec/reliability`, capability #137): test an agent version against saved
+scenarios, typed or spoken by synthetic callers, and keep conversations on track when a small
+model returns something unusable. Also startup warmup and a setup check for the reference stack.
+
+### Added
+- Scenario evals: scripted scenarios run against the draft or any published version, with
+  checks on the outcome, variables, tools called and nodes visited, several repeats per
+  scenario and a pass rate. Errored repeats are kept apart from failures and excluded from
+  the rate, and a run can be cancelled.
+- Persona callers played by the workspace LLM, and judged checks: plain-language criteria the
+  LLM scores against the transcript, with its reasoning shown. Judged checks never decide pass
+  or fail.
+- Save a finished test console session as a scenario: the caller's lines become its turns, and
+  the outcome and extracted variables become its checks.
+- Eval pass rates per version: a Run evals button and the latest rate in the version list, and
+  the version's and draft's rates side by side in the diff.
+- Voice scenarios: each scripted line is spoken by Kokoro in a voice other than the agent's and
+  streamed through the real voice pipeline. Results keep what Whisper heard and the latency of
+  each turn. Audio presets: clean, noisy, phone_band and hesitant.
+- Setup check in Settings (workspace owners): checks the LLM endpoint, key and model, then times
+  one canned voice turn stage by stage within 10 seconds. Failures are reported in plain words,
+  and the key never appears in a response or a log.
+- Startup warmup: Kokoro and Whisper warm up when they start and report `warm` on `/health`,
+  and the API warms the workspace LLM in the background (`OVAS_LLM_WARMUP`, on by default).
+- CI: an `offline` job runs the text and voice e2e with all outbound network blocked (AC-18).
+
+### Changed
+- Every LLM call the engine makes now has an output cap for its call type (reply 300, ask 100,
+  router 50, extract 300, confirm 50, summary 250 tokens), measured on the reference stack, plus
+  1,000 tokens of headroom when reasoning is on. Builder assistant calls are not capped.
+- Session usage counts calls, retries and fallbacks per call type in `usage.llm_by_call`;
+  `llm_calls` is still the total.
+- `make e2e` is split into `e2e-up`, `e2e-run` and `e2e-down`; `make e2e` works as before.
+
+### Fixed
+- A model failure or unusable output in a router, extract, confirm or summary call no longer
+  derails the session: the engine retries once, then falls back safely (no judged edge fires,
+  missing fields are asked for again, a confirmation counts as no, history is kept) and records
+  an `error` event.
+- `/health` reported a stale version (0.6.0 on 0.7.1); the API and runtime now read it from
+  package metadata (#139).
+
+### Upgrading
+- Migration 0013 adds the `scenarios`, `eval_runs` and `eval_results` tables. The API applies
+  it when it starts.
+
 ## [0.7.1] - 2026-12-10
 
 ### Fixed
