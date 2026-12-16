@@ -20,8 +20,8 @@ The highest version is current; older ones are frozen history.
 | `builder-assistant/` | Build and edit agents by chatting (FR-36): implemented, 0.5.0 |
 | `integrations/` | Google (Gmail, Calendar), Notion and Obsidian connections (FR-37): 1.0 and 1.1 implemented (0.6.0) |
 | `skills/` | Reusable instruction packs for agents (product FR-38, S1; #123): approved 1.0.0 |
-| `evals/` | Scenario evals with synthetic callers, text and voice (product FR-39; #134): approved 1.0.1 (preset parameters), tickets #142–#148 |
-| `reliability/` | Engine fallbacks, output caps and failure events on small local models (product FR-40; #137): approved 1.0.3 (measured output caps), tickets #149–#151 |
+| `evals/` | Scenario evals with synthetic callers, text and voice (product FR-39; #134): implemented, 1.0.2 (0.8.0) |
+| `reliability/` | Engine fallbacks, output caps and failure events on small local models (product FR-40; #137): implemented, 1.0.4 (0.8.0) |
 | `reference-stack/` | Warmup, setup check and published benchmark for Strata + Whisper + Kokoro (product FR-41; #136, #138): approved 1.0.2 (FR-3 clarified), tickets #152–#154 |
 
 ## Workflow
