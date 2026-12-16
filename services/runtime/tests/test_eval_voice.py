@@ -144,8 +144,18 @@ async def test_a_line_nobody_hears_is_an_errored_repeat(rig, monkeypatch):  # ev
     assert data["heard"] == [{"line": "Hello?", "heard": None, "latency_ms": None}]
 
 
-async def test_other_presets_are_not_supported_yet(rig):  # evals T-7 comes later
+async def test_a_phone_band_voice_scenario_runs_end_to_end(rig):  # evals FR-11, AC-7
+    sink, use = rig
+    use(ScriptedSTT(CANNED_TRANSCRIPT), FakeLlm(replies=["Putting you through."], choices=[1]))
+    body = {"turns": ["I want a human please."], "voice": {"preset": "phone_band"}}
+    data = (await run_voice(body)).json()
+    assert data["error"] is None, data
+    assert data["heard"][0]["heard"] == CANNED_TRANSCRIPT  # scripted text next to the transcript
+    assert "turn_latency" in sink.kinds() and sink.end_calls
+
+
+async def test_an_unknown_preset_is_an_errored_repeat(rig):  # evals FR-11
     _, use = rig
     use(ScriptedSTT(CANNED_TRANSCRIPT), FakeLlm(replies=["Hi."], choices=[0]))
-    res = await run_voice({"turns": ["Hi"], "voice": {"preset": "noisy"}})
-    assert res.json()["error"] == "The noisy audio preset is not supported yet."
+    res = await run_voice({"turns": ["Hi"], "voice": {"preset": "underwater"}})
+    assert res.json()["error"] == "The underwater audio preset is not supported."

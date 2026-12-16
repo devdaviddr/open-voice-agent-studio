@@ -285,20 +285,34 @@ async def test_a_voice_scenario_plays_through_the_runtime_and_stores_what_was_he
     assert all(s.mode == "voice" and s.channel == "eval" for s in sessions)
 
 
-async def test_presets_not_built_yet_are_errored_without_running(owner, monkeypatch):
-    # evals FR-11 (T-7 adds the other presets)
+async def test_each_preset_runs_as_its_own_set_of_repeats(owner, monkeypatch):  # evals FR-11
     agent_id = await new_agent(owner)
     await owner.post(f"/v1/agents/{agent_id}/versions", json={"message": "v1"})
     fake = FakeRuntime()
     monkeypatch.setattr(runner, "call_runtime", fake)
-    scenario = scripted("Noisy call", [DAY_CHECK], mode="voice")
-    scenario.audio_presets = ["noisy"]
+    scenario = scripted("Three kinds of call", [DAY_CHECK], mode="voice")
+    scenario.audio_presets = ["clean", "phone_band", "hesitant"]
+    run_id = await start_run(agent_id, [scenario], version=1, repeats=2)
+    await jobs.run_pending(get_sessionmaker())
+    _, results, _ = await load_run(run_id)
+    assert [r.status for r in results].count("passed") == 6  # 3 presets x 2 repeats
+    assert sorted({r.preset for r in results}) == ["clean", "hesitant", "phone_band"]
+    assert [v["preset"] for v in fake.voices].count("phone_band") == 2
+
+
+async def test_a_preset_the_runner_does_not_know_is_errored_without_running(owner, monkeypatch):
+    agent_id = await new_agent(owner)
+    await owner.post(f"/v1/agents/{agent_id}/versions", json={"message": "v1"})
+    fake = FakeRuntime()
+    monkeypatch.setattr(runner, "call_runtime", fake)
+    scenario = scripted("Odd call", [DAY_CHECK], mode="voice")
+    scenario.audio_presets = ["underwater"]
     run_id = await start_run(agent_id, [scenario], version=1, repeats=1)
     await jobs.run_pending(get_sessionmaker())
     _, results, sessions = await load_run(run_id)
-    assert [r.status for r in results] == ["errored"]
-    assert results[0].error == "The noisy audio preset is not supported yet."
-    assert results[0].preset == "noisy" and fake.calls == [] and sessions == []
+    assert results[0].status == "errored"
+    assert results[0].error == "The underwater audio preset is not supported yet."
+    assert fake.calls == [] and sessions == []
 
 
 async def test_a_persona_in_a_voice_scenario_is_refused(owner, monkeypatch):  # evals FR-10
