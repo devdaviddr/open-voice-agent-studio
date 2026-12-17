@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from ovas_core.engine import TextSession
+from ovas_core.spec import AgentSpec
 from ovas_core.testing import FakeLlm
 from ovas_runtime import eval_voice, main
 from ovas_runtime.api_client import ApiClient
@@ -36,11 +37,12 @@ KEY = {"x-internal-key": get_settings().internal_key}
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch):
-    """The voice stack on fakes; returns (sink, services setter)."""
+    """The voice stack on fakes; returns (sink, services setter). `use` can swap in another spec."""
     sink = Sink()
+    current: dict[str, Any] = {"spec": make_spec()}
 
     async def fake_session(self: ApiClient, session_id: str) -> dict[str, Any]:
-        return session_payload()
+        return {**session_payload(), "spec": current["spec"].model_dump(mode="json")}
 
     async def fake_events(self: ApiClient, session_id: str, events: list[dict[str, Any]]) -> None:
         sink.events.extend(events)
@@ -70,7 +72,8 @@ def rig(monkeypatch: pytest.MonkeyPatch):
     pcm48 = _resample_pcm16(pcm, rate, 48_000)
 
     async def fake_make_synth(agent_voice: str, requested: str | None):
-        assert agent_voice == "af_heart"  # the caller's voice is chosen against the agent's
+        # the caller's voice is chosen against the agent's
+        assert agent_voice == current["spec"].settings.voice.voice_id
 
         async def synth(text: str) -> bytes:
             return pcm48
@@ -79,13 +82,14 @@ def rig(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(eval_voice, "make_synth", fake_make_synth)
 
-    def use(stt: Any, llm: FakeLlm) -> SpyingChirpTTS:
+    def use(stt: Any, llm: FakeLlm, spec: AgentSpec | None = None) -> SpyingChirpTTS:
         tts = SpyingChirpTTS()
+        current["spec"] = spec or make_spec()
 
         async def noop(_k: str, _p: dict[str, Any]) -> None:
             return None
 
-        engine = TextSession(spec=make_spec(), llm=llm, emit=noop, default_model="m")
+        engine = TextSession(spec=current["spec"], llm=llm, emit=noop, default_model="m")
         injected = VoiceServices(stt=stt, tts=tts, engine=engine)
         orig = main.voice.handle_offer
 

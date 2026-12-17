@@ -114,3 +114,14 @@ async def test_a_bundle_brings_its_scenarios(owner, monkeypatch):  # v1-launch T
     assert saved["caller"] == scenario["caller"]
     assert saved["checks"] == scenario["checks"]
     assert saved["mode"] == "text"
+
+
+async def test_vet_template_adds_three_voice_scenarios_on_phone_band(owner):  # v1-launch T-5
+    agent = await create(owner, "vet_clinic")
+    scenarios = (await owner.get(f"/v1/agents/{agent['id']}/scenarios")).json()
+    spoken = [s for s in scenarios if s["mode"] == "voice"]
+    assert len(spoken) == 3
+    assert all(s["audio_presets"] == ["phone_band"] for s in spoken)
+    assert all(s["caller"]["kind"] == "scripted" for s in spoken)
+    call_types = {c["equals"] for s in spoken for c in s["checks"] if c.get("name") == "call_type"}
+    assert call_types == {"emergency", "booking", "question"}

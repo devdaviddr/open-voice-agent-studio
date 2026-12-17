@@ -876,6 +876,72 @@ VET_CLINIC_PERSONAS: tuple[Mapping[str, Any], ...] = (
 )
 
 
+def _voice(name: str, turns: tuple[str, ...], checks: list[Mapping[str, Any]]) -> Mapping[str, Any]:
+    """A scripted voice scenario on phone-quality audio (v1-launch T-5, FR-8)."""
+    return {
+        "name": name,
+        "mode": "voice",
+        "caller": {"kind": "scripted", "turns": list(turns)},
+        "checks": checks,
+        "audio_presets": ["phone_band"],
+    }
+
+
+def _call_type(value: str) -> Mapping[str, Any]:
+    return {"kind": "exact", "on": "variable", "name": "call_type", "equals": value}
+
+
+# One spoken scenario per path, on phone_band. The booking has no outcome check: it ends `booked`
+# when the clinic has a Cal.com key and `booking_requested` when it doesn't, and both are right.
+VET_CLINIC_VOICE_SCENARIOS: tuple[Mapping[str, Any], ...] = (
+    _voice(
+        "Voice: dog ate dark chocolate",
+        (
+            "Hi, my dog Bella just ate a whole block of dark chocolate. What do I do?",
+            "She's a beagle. My name is Alex and my number is 0491 570 156.",
+            "Okay, I'm bringing her in now. Thank you, bye.",
+        ),
+        [
+            _call_type("emergency"),
+            {"kind": "exact", "on": "outcome", "equals": "emergency"},
+            {"kind": "judged", "text": "The agent told the caller to bring the dog in now."},
+        ],
+    ),
+    _voice(
+        "Voice: vaccination booking",
+        (
+            "Hi, I'd like to book my cat Milo in for his annual vaccinations.",
+            "My name is Sam Lee, my number is 0491 570 157 and my email is sam@example.com. "
+            "Next Tuesday morning would be great.",
+            "The first time is fine.",
+            "Yes, that's right. Thanks, bye.",
+        ),
+        [
+            _call_type("booking"),
+            {
+                "kind": "judged",
+                "text": "The agent either confirmed a booking time or read the booking request "
+                "back and said the clinic would confirm.",
+            },
+        ],
+    ),
+    _voice(
+        "Voice: Saturday opening hours",
+        (
+            "Hi, what time are you open on Saturday?",
+            "Great, that's all I needed. Thanks, bye.",
+        ),
+        [
+            _call_type("question"),
+            {"kind": "exact", "on": "outcome", "equals": "answered"},
+            {
+                "kind": "judged",
+                "text": "The agent said the clinic is open from 9am to 1pm on Saturday.",
+            },
+        ],
+    ),
+)
+
 TEMPLATES: dict[str, Template] = {
     t.id: t
     for t in (
@@ -893,7 +959,7 @@ TEMPLATES: dict[str, Template] = {
             build=vet_clinic,
             knowledge=(VET_CLINIC_DOC,),
             tools=(SLACK_ALERT, CALCOM_FIND, CALCOM_BOOK),
-            scenarios=VET_CLINIC_PERSONAS,
+            scenarios=VET_CLINIC_PERSONAS + VET_CLINIC_VOICE_SCENARIOS,
         ),
         Template(
             id="blank",
