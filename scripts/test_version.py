@@ -59,3 +59,57 @@ def test_tag_must_match(repo: Path) -> None:
 def test_set_rejects_a_non_semver() -> None:
     with pytest.raises(SystemExit):
         version.set_version("0.8")
+
+
+def test_set_a_release_candidate_writes_each_ecosystems_form(repo: Path) -> None:
+    version.set_version("1.0.0-rc.1", repo)
+    found = version.read_versions(repo)
+    assert found["apps/web/package.json"] == "1.0.0-rc.1"
+    assert found["packages/core/pyproject.toml"] == "1.0.0rc1"
+
+
+def test_a_release_candidate_checks_out_with_its_tag(repo: Path) -> None:
+    version.set_version("1.0.0-rc.1", repo)
+    changelog = repo / "CHANGELOG.md"
+    changelog.write_text(
+        changelog.read_text().replace("## [", "## [1.0.0-rc.1] - 2026-12-20\n\n## [", 1)
+    )
+    assert version.problems(repo, tag="v1.0.0-rc.1") == []
+    assert version.problems(repo, tag="v1.0.0rc1") == [
+        "Tag v1.0.0rc1 does not match the packages' version 1.0.0-rc.1 (expected v1.0.0-rc.1)."
+    ]
+    assert version.problems(repo, tag="v1.0.0") != []
+
+
+def test_a_release_candidate_needs_its_changelog_entry(repo: Path) -> None:
+    version.set_version("1.0.0-rc.1", repo)
+    assert version.problems(repo) == ["CHANGELOG.md has no `## [1.0.0-rc.1]` entry."]
+
+
+def test_python_and_web_forms_must_name_the_same_release(repo: Path) -> None:
+    version.set_version("1.0.0-rc.1", repo)
+    path = repo / "providers/tts-kokoro/pyproject.toml"
+    path.write_text(version.PY_VERSION.sub('version = "1.0.0rc2"', path.read_text(), count=1))
+    found = version.problems(repo)
+    assert found[0] == "Packages disagree on the version:"
+    assert "  providers/tts-kokoro/pyproject.toml: 1.0.0rc2" in found
+
+
+@pytest.mark.parametrize(
+    ("semver", "pep440"),
+    [
+        ("0.9.0", "0.9.0"),
+        ("1.0.0-rc.1", "1.0.0rc1"),
+        ("1.0.0-beta.2", "1.0.0b2"),
+        ("1.0.0-alpha.3", "1.0.0a3"),
+    ],
+)
+def test_forms_round_trip(semver: str, pep440: str) -> None:
+    assert version.to_pep440(semver) == pep440
+    assert version.to_semver(pep440) == semver
+
+
+@pytest.mark.parametrize("bad", ["0.8", "1.0.0-rc", "1.0.0-rc1", "1.0.0rc1", "1.0.0-dev.1"])
+def test_set_rejects_anything_but_semver_releases_and_candidates(bad: str) -> None:
+    with pytest.raises(SystemExit):
+        version.set_version(bad)
