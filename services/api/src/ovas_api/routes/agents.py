@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, Field, WithJsonSchema
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 
 from ovas_api import job_queue
 from ovas_api.auth import CurrentUser, Db
@@ -127,6 +127,13 @@ async def create_agent(body: AgentCreate, principal: CurrentUser, db: Db) -> Age
     template = TEMPLATES[body.template]
     ws = principal.workspace_id
     spec = template.build()
+    if template.knowledge or template.tools:
+        # Serialise bundle creates per workspace: two at once (a double click, two tabs) would
+        # both find no gallery tool or document yet and add it twice (0.9.0 review).
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"agent-template-bundle:{ws}"},
+        )
     added = False
     for doc in template.knowledge:
         source_id, new = await ensure_document(db, ws, doc.name, doc.text.encode())

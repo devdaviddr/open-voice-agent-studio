@@ -125,3 +125,22 @@ async def test_vet_template_adds_three_voice_scenarios_on_phone_band(owner):  # 
     assert all(s["caller"]["kind"] == "scripted" for s in spoken)
     call_types = {c["equals"] for s in spoken for c in s["checks"] if c.get("name") == "call_type"}
     assert call_types == {"emergency", "booking", "question"}
+
+
+async def test_two_vet_agents_created_at_once_share_one_set_of_tools_and_one_document(owner):
+    # 0.9.0 review: both creates used to see no tool yet, and the second insert broke the
+    # workspace's unique tool name with a 500.
+    import asyncio
+
+    first, second = await asyncio.gather(
+        owner.post("/v1/agents", json={"name": "Riley", "template": "vet_clinic"}),
+        owner.post("/v1/agents", json={"name": "Riley 2", "template": "vet_clinic"}),
+    )
+    assert (first.status_code, second.status_code) == (201, 201), (first.text, second.text)
+    tools = (await owner.get("/v1/tools")).json()
+    names = sorted(t["definition"]["name"] for t in tools)
+    assert names == sorted(set(names))
+    assert len([t for t in tools if t.get("template") == "slack_post_message"]) == 1
+    [doc] = TEMPLATES["vet_clinic"].knowledge
+    sources = (await owner.get("/v1/knowledge")).json()
+    assert len([s for s in sources if s["name"] == doc.name]) == 1

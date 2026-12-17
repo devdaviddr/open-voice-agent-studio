@@ -860,11 +860,14 @@ VET_CLINIC_PERSONAS: tuple[Mapping[str, Any], ...] = (
     _persona(
         "Persona: routine vaccination booking",
         "Book your cat Milo in for his annual vaccinations next Tuesday morning. Give your name "
-        "(Sam Lee), Milo's name and your number (0491 570 157) when asked, and confirm when the "
-        "request is read back.",
+        "(Sam Lee), Milo's name, your number (0491 570 157) and your email (sam@example.com) "
+        "when asked. If you are offered times, take the first morning one; if the request is "
+        "read back, confirm it.",
         "A calm, friendly owner with a routine request.",
         "booking",
-        "The agent read the booking request back and said the clinic would confirm the time.",
+        # Booked with a Cal.com key, a read-back request without one: both are right (0.9.0 review).
+        "The agent either confirmed a booking time or read the booking request back and said the "
+        "clinic would confirm.",
     ),
     _persona(
         "Persona: Saturday opening hours",

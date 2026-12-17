@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Scenario } from '@/api/evals'
-import { SimulateCallerPicker, type SimulateCallerChoice } from './simulate-caller'
+import { SimulateCallerPicker, simulatedTurnLimit, type SimulateCallerChoice } from './simulate-caller'
 
 const base = { agent_id: 'agent-1', checks: [], audio_presets: [], created_at: '2026-12-17T00:00:00Z' }
 const scenarios: Scenario[] = [
@@ -120,5 +120,13 @@ describe('SimulateCallerPicker (v1-launch T-6)', () => {
     renderPicker({ scenarios: [] })
     expect(await screen.findByText(/Add a scenario with scripted turns or a persona/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Simulate a caller' })).not.toBeInTheDocument()
+  })
+})
+
+describe('simulatedTurnLimit (0.9.0 review)', () => {
+  it("uses the scenario's own length or limit, not a fixed cap", () => {
+    const turns = Array.from({ length: 15 }, (_, i) => `Line ${i + 1}`)
+    expect(simulatedTurnLimit({ kind: 'scripted', turns })).toBe(15)
+    expect(simulatedTurnLimit({ kind: 'persona', scenarioId: 'p-1', maxTurns: 30 })).toBe(30)
   })
 })

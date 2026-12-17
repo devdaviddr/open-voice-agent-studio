@@ -113,3 +113,13 @@ def test_forms_round_trip(semver: str, pep440: str) -> None:
 def test_set_rejects_anything_but_semver_releases_and_candidates(bad: str) -> None:
     with pytest.raises(SystemExit):
         version.set_version(bad)
+
+
+def test_a_pyproject_in_the_semver_form_is_drift(repo: Path) -> None:
+    # 0.9.0 review: pyprojects must carry the PEP 440 form uv writes to the lock file.
+    version.set_version("1.0.0-rc.1", repo)
+    path = repo / "services/api/pyproject.toml"
+    path.write_text(version.PY_VERSION.sub('version = "1.0.0-rc.1"', path.read_text(), count=1))
+    found = version.problems(repo)
+    assert found[0] == "Packages disagree on the version:"
+    assert "  services/api/pyproject.toml: 1.0.0-rc.1" in found

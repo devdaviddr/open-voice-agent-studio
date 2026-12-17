@@ -50,7 +50,7 @@ def to_pep440(version: str) -> str:
 
 
 def to_semver(version: str) -> str:
-    """`1.0.0rc1` -> `1.0.0-rc.1`; anything else comes back as it was, to show up as drift."""
+    """`1.0.0rc1` -> `1.0.0-rc.1`; anything that isn't PEP 440 comes back as it was."""
     match = PEP440.match(version)
     if not match:
         return version
@@ -74,7 +74,13 @@ def read_versions(root: Path = ROOT) -> dict[str, str]:
 def problems(root: Path = ROOT, tag: str | None = None) -> list[str]:
     """Everything that disagrees with the version the packages share; empty when all is well."""
     versions = read_versions(root)
-    distinct = sorted({to_semver(v) if rel in PYPROJECTS else v for rel, v in versions.items()})
+    # A pyproject must hold the PEP 440 form; one in any other form counts as drift on its own.
+    distinct = sorted(
+        {
+            v if rel not in PYPROJECTS else to_semver(v) if PEP440.match(v) else f"{rel}: {v}"
+            for rel, v in versions.items()
+        }
+    )
     if len(distinct) > 1:
         lines = [f"  {rel}: {v}" for rel, v in versions.items()]
         return ["Packages disagree on the version:", *lines]

@@ -883,7 +883,11 @@ class TextSession:
             result = {"ok": False, "status": "limit", "error": "Tool call limit reached."}
         else:
             if tool.wait_message:
-                self.reply_owed = bool(self.history) and self.history[-1]["role"] == "user"
+                # Only raise the flag: a second wait message in a row follows the first one,
+                # not the caller, and must not clear the reply the caller is still owed.
+                self.reply_owed = self.reply_owed or (
+                    bool(self.history) and self.history[-1]["role"] == "user"
+                )
                 await self._say(
                     render(tool.wait_message, self.variables), voice=self.spec.settings.voice
                 )

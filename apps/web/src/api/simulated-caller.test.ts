@@ -250,6 +250,21 @@ describe('createSimulatedCall (v1-launch T-6)', () => {
     expect(c.ctx.said()).toHaveLength(1)
   })
 
+  it('takes its next turn after a long silence when the agent answered while its line still played (0.9.0 review)', async () => {
+    const c = setup()
+    await c.sim.start()
+    c.peer.connect()
+    await c.agentReply()
+    await vi.advanceTimersByTimeAsync(1500)
+    // The agent's whole reply starts and ends while the caller's clip is still playing.
+    await c.agentReply()
+    c.ctx.playing()?.finish()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(c.ctx.said()).toHaveLength(1) // a slow reply still gets time to arrive
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(c.ctx.said()).toEqual(['My dog ate chocolate.', 'About ten minutes ago.'])
+  })
+
   /** Plays a whole call: the greeting, then each caller line answered by one agent reply. */
   async function converse(c: ReturnType<typeof setup>, replies: number) {
     await c.sim.start()

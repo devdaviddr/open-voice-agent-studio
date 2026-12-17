@@ -22,7 +22,6 @@ import { useSaveSessionAsScenario } from '@/api/evals'
 import { NotRunnableError, sessionQuery, startSession, type SessionTarget } from '@/api/sessions'
 import { SttError, transcribe as speechToText } from '@/api/stt'
 import {
-  DEFAULT_TURN_LIMIT,
   createSimulatedCall,
   personaLines,
   scriptedLines,
@@ -46,7 +45,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { SimulateCallerPicker, type SimulateCallerChoice } from './simulate-caller'
+import { SimulateCallerPicker, simulatedTurnLimit, type SimulateCallerChoice } from './simulate-caller'
 import { useBuilder } from './store'
 import type { ActivityEvent } from './activity'
 
@@ -484,10 +483,7 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   async function startSimulated(choice: SimulateCallerChoice) {
     resetForCall()
     const { caller } = choice
-    const turnLimit = Math.min(
-      caller.kind === 'scripted' ? caller.turns.length : caller.maxTurns,
-      DEFAULT_TURN_LIMIT,
-    )
+    const turnLimit = simulatedTurnLimit(caller)
     setSimulated({ voice: choice.voice, turn: 0, total: turnLimit, speaking: false })
     // A persona hears the call so far as this session stored it (FR-11).
     const callSoFar = (signal: AbortSignal) => {
@@ -504,8 +500,8 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
             ? scriptedLines(caller.turns)
             : personaLines({ agentId, scenarioId: caller.scenarioId, callSoFar }),
         voice: { voice_id: choice.voice, speed: 1 },
-        // A script ends on its own; a persona stops at its own limit (FR-12).
-        turnLimit: caller.kind === 'persona' ? turnLimit : undefined,
+        // A script ends after its last line; a persona stops at its own limit (FR-12).
+        turnLimit,
       },
       {
         ...voiceHandlers(

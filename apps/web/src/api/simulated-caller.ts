@@ -111,6 +111,8 @@ export type SimulatedCallOptions = {
   pauseMs?: number
   /** How long to wait for an opening line before the caller speaks first. */
   greetingGraceMs?: number
+  /** How long the caller waits for a reply after its line before speaking again (default 10 s). */
+  replyWaitMs?: number
 }
 
 export type SimulatedCallHandlers = VoiceCallHandlers & {
@@ -142,6 +144,10 @@ export type SimulatedCall = {
 export const DEFAULT_TURN_LIMIT = 12
 const DEFAULT_PAUSE_MS = 1200 // a breath between sentences of one reply is shorter
 const DEFAULT_GREETING_GRACE_MS = 3000 // the voice eval player's grace (evals FR-10)
+// A reply that came and went while the caller's own line played leaves nothing to hand the turn
+// back, so after this long with the agent quiet the caller speaks again instead of the call
+// stalling (0.9.0 review). Long enough for a slow local model's reply to start.
+const DEFAULT_REPLY_WAIT_MS = 10_000
 
 /**
  * A voice call in which the studio plays the caller (v1-launch T-6; FR-9, FR-12–FR-15). The caller
@@ -158,6 +164,7 @@ export function createSimulatedCall(
   const pauseMs = opts.pauseMs ?? DEFAULT_PAUSE_MS
   const turnLimit = opts.turnLimit ?? DEFAULT_TURN_LIMIT
   const greetingGraceMs = opts.greetingGraceMs ?? DEFAULT_GREETING_GRACE_MS
+  const replyWaitMs = opts.replyWaitMs ?? DEFAULT_REPLY_WAIT_MS
   const abort = new AbortController()
   let ctx: CallerAudioContextLike | null = null
   let mic: { stream: MediaStream } | null = null
@@ -229,6 +236,10 @@ export function createSimulatedCall(
       finish('failed')
     } finally {
       callerTurn = false
+      if (!finished && !agentSpeaking) {
+        window.clearTimeout(timer)
+        timer = window.setTimeout(() => void takeTurn(), replyWaitMs)
+      }
     }
   }
 
