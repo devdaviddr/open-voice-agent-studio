@@ -3,7 +3,7 @@ SHELL := /bin/sh
 TEST_DB := postgresql+asyncpg://ovas:ovas@127.0.0.1:55432/ovas_test
 PY_DIRS := packages services providers scripts .claude
 
-.PHONY: help install dev up down check fmt lint typecheck test test-db gen gen-check e2e e2e-up e2e-run e2e-down
+.PHONY: help install dev up down check fmt lint typecheck test test-db gen gen-check e2e e2e-up e2e-run e2e-down version-check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -33,6 +33,9 @@ lint: ## Lint all code
 	uv run ruff format --check $(PY_DIRS)
 	pnpm lint
 
+version-check: ## Every package, the CHANGELOG (and a release tag) carry one version
+	python3 scripts/version.py check
+
 typecheck: ## Typecheck Python and TypeScript
 	uv run pyright
 	pnpm typecheck
@@ -50,7 +53,7 @@ gen: ## Regenerate JSON Schema and TS types from ovas-core
 gen-check: ## Fail if generated files are stale
 	scripts/gen.sh check
 
-check: lint typecheck gen-check test ## Everything CI runs
+check: version-check lint typecheck gen-check test ## Everything CI runs
 
 E2E := docker compose -p ovas-e2e -f docker-compose.yml -f docker-compose.e2e.yml
 E2E_WEB_PORT ?= 5173

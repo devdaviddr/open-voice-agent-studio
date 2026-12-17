@@ -1,6 +1,6 @@
 [project]
 name = "ovas-stt-whisper"
-version = "0.1.0"
+version = "0.8.1"
 description = "Whisper speech-to-text service for Open Voice Agent Studio"
 requires-python = ">=3.12"
 dependencies = [
