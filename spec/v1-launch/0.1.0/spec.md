@@ -100,7 +100,8 @@ phone-quality audio. The demo must run on a clean install with no API keys beyon
 
 About two minutes: build the vet agent on the canvas to show the design side; a live call between
 the two AI voices; a routine case landing in the calendar and an urgent one pinging Slack; close on
-the transcript and the evals passing.
+the transcript and the evals passing. Recorded with an improvised caller (scripted as the backup) on
+the reference stack's local model.
 
 ## 5. Functional requirements
 
@@ -113,9 +114,9 @@ the transcript and the evals passing.
 - **FR-3** Emergency path: collects the pet's name and species, what happened and a callback number;
   calls the gallery's Slack post tool (incoming webhook, secret `SLACK_WEBHOOK_PATH`) with a wait
   message; tells the caller what to do now and that the vet will call back.
-- **FR-4** Booking path: collects the pet, the reason and a preferred day, offers free times from the
-  clinic calendar, creates the event with the gallery's calendar tools, reads it back and confirms.
-  Without a calendar connected, it confirms a booking request instead and says the clinic will call
+- **FR-4** Booking path: collects the pet, the reason and a preferred day, offers free slots from the
+  clinic's Cal.com calendar, books the accepted slot with the gallery's Cal.com tools (secret
+  `CALCOM_API_KEY`), reads it back and confirms. Without the key set, it confirms a booking request instead and says the clinic will call
   to confirm.
 - **FR-5** Question path: answers from the workspace knowledge base and says so when it doesn't know.
 - **FR-6** Creating the agent adds the clinic's knowledge (hours, prices, what counts as an emergency,
@@ -123,7 +124,7 @@ the transcript and the evals passing.
 - **FR-7** Creating the agent adds three voice scenarios (emergency, booking, question) with exact or
   judged **checks**, set to the `phone_band` preset, and one persona scenario per path for the
   simulated caller.
-- **FR-8** With the Slack secret or calendar connection missing, the tool fails with a message that
+- **FR-8** With the Slack or Cal.com secret missing, the tool fails with a message that
   names what to set, and the agent still finishes the call sensibly.
 
 ### Simulated call
@@ -210,8 +211,8 @@ the transcript and the evals passing.
   (FR-9–FR-14).
 - **AC-7** Stop ends a simulated call mid-turn and the session shows as ended (FR-15).
 - **AC-8** The fresh-install check passes in CI from a clean clone with no keys (FR-16, FR-17).
-- **AC-9** "I'd like to book Bella in for her vaccinations next Tuesday" leads to a calendar event at
-  a time the caller accepted, with the secret and connection set (FR-4).
+- **AC-9** "I'd like to book Bella in for her vaccinations next Tuesday" leads to a Cal.com booking
+  at a time the caller accepted, with `CALCOM_API_KEY` set (FR-4).
 - **AC-10** The README shows the pitch, the clip (or its placeholder), the quick start, the latency
   numbers and links to the roadmap and release notes (FR-18).
 - **AC-11** `version.py set 1.0.0-rc.1` then `check --tag v1.0.0-rc.1` passes, and a mismatched tag
@@ -223,14 +224,12 @@ the transcript and the evals passing.
 
 ## 9. Open questions
 
-1. Which calendar for the booking: Google Calendar (needs a Google connection, which on a self-hosted
-   install needs the maintainer's own Google OAuth client) or Cal.com (needs an API key)? Draft
-   assumes Google Calendar.
-2. Should the recorded demo use a scripted or a persona caller? Draft supports both; a persona sounds
-   more natural, a script repeats exactly.
-3. Which LLM for the recording: the reference stack's local model or a hosted one? This sets the
-   latency viewers see.
-4. Does the fresh-install check's time limit assume a warm or a cold image cache (NFR-3)?
+1. Does the fresh-install check's time limit assume a warm or a cold image cache (NFR-3)?
+2. Should the Sessions page label a simulated call as simulated?
+
+Decided on the maintainer's call, 2026-12-17: Cal.com for bookings; the demo recording uses an
+improvised (persona) caller with a scripted scenario as the backup; the recording runs on the
+reference stack's local model; the release path is 0.9.0, then 1.0.0 release candidates, then 1.0.0.
 
 ## Changelog
 

@@ -42,9 +42,8 @@ new listener protocol, and the console would show a call it didn't make.
   (agent step with knowledge search → end). Only node types the engine supports; no handoff.
 - On-call alert: the gallery's `slack_post_message` tool (secret `SLACK_WEBHOOK_PATH`), message
   built from the extracted fields, with a wait message.
-- Booking: the gallery's `calendar_find_free_times` and `calendar_create_event` (Google Calendar via
-  Settings → Connections), or `calcom_find_slots` and `calcom_book_slot`.
-  [NEEDS INPUT: which calendar for the demo?]
+- Booking: the gallery's `calcom_find_slots` and `calcom_book_slot` (secret `CALCOM_API_KEY`),
+  decided on the call because it needs only an API key on a self-hosted install.
 - Missing secret or connection: the tool result carries an error naming it; each path's prompt covers
   a failed tool (FR-8).
 - Clinic facts are invented and marked as an example in the knowledge document.
@@ -63,7 +62,7 @@ new listener protocol, and the console would show a call it didn't make.
   existing `next_caller_line` with the workspace's LLM and returns `{say, done}`; the browser sends
   the call so far from its own transcript (FR-11).
 - The session is an ordinary voice session; a `simulated: true` flag in its start metadata lets the
-  Sessions page label it. [NEEDS INPUT: label it, or keep it indistinguishable?]
+  Sessions page label it (spec open question 2).
 
 ### Fresh install (FR-16, FR-17)
 

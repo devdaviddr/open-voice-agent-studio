@@ -19,7 +19,7 @@ updated: 2026-12-17
 | T-1 | Accept pre-release versions in the version tooling | 0.9.0 | FR-19 | — | chore, ready-for-agent |
 | T-2 | Create the vet clinic triage agent from a template, with its knowledge | 0.9.0 | FR-1, FR-2, FR-5, FR-6 | — | feature, ready-for-agent |
 | T-3 | An urgent call pings the on-call vet in Slack | 0.9.0 | FR-3, FR-8 | T-2 | feature, ready-for-agent |
-| T-4 | A routine call lands in the clinic calendar | 0.9.0 | FR-4, FR-8 | T-2 | feature, ready-for-agent |
+| T-4 | A routine call is booked in Cal.com | 0.9.0 | FR-4, FR-8 | T-2 | feature, ready-for-agent |
 | T-5 | The vet scenarios pass on phone-quality audio | 0.9.0 | FR-7 | T-3, T-4 | feature, ready-for-agent |
 | T-6 | Simulate a scripted caller in the console, both voices audible | 0.9.0 | FR-9, FR-10, FR-12–FR-15 | — | feature, ready-for-agent |
 | T-7 | Let the simulated caller improvise from a persona | 0.9.0 | FR-7, FR-11 | T-2, T-6 | feature, ready-for-agent |
@@ -81,16 +81,16 @@ the tool's error names it and the agent still finishes the call.
 
 **Blocked by:** T-2.
 
-### T-4: A routine call lands in the clinic calendar
+### T-4: A routine call is booked in Cal.com
 
 **What to build:** On the booking path the agent collects the pet, the reason and a preferred day,
-offers free times from the clinic calendar, creates the event once the caller accepts one, and reads
-it back. Without a calendar connected, it confirms a booking request and says the clinic will call to
-confirm.
+offers free slots from the clinic's Cal.com calendar with the gallery's Cal.com tools, books the one
+the caller accepts, and reads it back. Without `CALCOM_API_KEY`, it confirms a booking request and
+says the clinic will call to confirm.
 
 **Acceptance criteria**
-- [ ] With the calendar connected, a booking call creates an event at the accepted time (AC-9).
-- [ ] Without it, the call ends with a booking request and the error names what to connect.
+- [ ] With `CALCOM_API_KEY` set, a booking call books the accepted slot (AC-9).
+- [ ] Without it, the call ends with a booking request and the error names the secret.
 - [ ] Engine tests cover both cases with a fake tool.
 
 **Blocked by:** T-2.
@@ -207,7 +207,8 @@ pre-release. Feature freeze starts: `develop` takes only fixes until 1.0.0.
 ### T-13: Rehearse the demo on the release candidate and record the clip
 
 **What to build:** The maintainer runs the fresh install and the full two-minute demo (build on the
-canvas, the two-voice call, calendar and Slack, transcript and evals) on the rc tag, files each fault
+canvas, the two-voice call, calendar and Slack, transcript and evals) on the rc tag, with an improvised caller (scripted as the backup) on the reference
+stack's local model, files each fault
 as a fix ticket, and once a clean run is possible records the clip. Each round of fixes is released
 as the next rc (`1.0.0-rc.2` and on) with T-12's steps.
 
