@@ -1,8 +1,9 @@
 """Starter agents, as bundles (v1-launch T-2, plan "Templates become bundles").
 
-A template is an agent spec plus optional knowledge documents and scenarios. `TEMPLATES` is the one
-registry: the API's agent-create schema and its template list (which the agents page shows) both
-read it. "receptionist" exercises every MVP node type and all three edge conditions.
+A template is an agent spec plus optional knowledge documents, gallery tools and scenarios.
+`TEMPLATES` is the one registry: the API's agent-create schema and its template list (which the
+agents page shows) both read it. "receptionist" exercises every MVP node type and all three edge
+conditions.
 """
 
 from collections.abc import Callable, Mapping
@@ -31,7 +32,10 @@ from ovas_core.spec import (
     RouterNode,
     StartData,
     StartNode,
+    ToolCallData,
+    ToolCallNode,
     VariableDef,
+    WorkspaceToolRef,
     blank_spec,
 )
 
@@ -44,6 +48,39 @@ class KnowledgeDoc:
     text: str
 
 
+GALLERY_TOOL_PREFIX = "gallery:"
+
+
+@dataclass(frozen=True)
+class GalleryTool:
+    """A tool from the API's tool gallery that the template adds to the workspace and uses.
+
+    The spec refers to it as `ref`; creating the agent adds the gallery tool once per workspace
+    (an existing tool of the same name is reused as it is) and swaps in its id (v1-launch T-3).
+    `wait_message` is set on a tool the template adds.
+    """
+
+    gallery_id: str  # a gallery template id, e.g. "slack_post_message"
+    wait_message: str | None = None
+
+    @property
+    def ref(self) -> WorkspaceToolRef:
+        return WorkspaceToolRef(tool_id=GALLERY_TOOL_PREFIX + self.gallery_id)
+
+
+def bind_gallery_tools(spec: AgentSpec, tool_ids: Mapping[str, str]) -> None:
+    """Point the spec's gallery tool refs at workspace tools, given gallery id -> tool id."""
+    refs = [*spec.tools]
+    for node in spec.graph.nodes:
+        if isinstance(node, AgentStepNode):
+            refs += node.data.tools or []
+        elif isinstance(node, ToolCallNode):
+            refs.append(node.data.tool)
+    for ref in refs:
+        if isinstance(ref, WorkspaceToolRef) and ref.tool_id.startswith(GALLERY_TOOL_PREFIX):
+            ref.tool_id = tool_ids[ref.tool_id.removeprefix(GALLERY_TOOL_PREFIX)]
+
+
 @dataclass(frozen=True)
 class Template:
     id: str
@@ -51,6 +88,7 @@ class Template:
     description: str
     build: Callable[[], AgentSpec]
     knowledge: tuple[KnowledgeDoc, ...] = ()
+    tools: tuple[GalleryTool, ...] = ()
     # Each in the scenario API's shape (ScenarioIn as JSON); the API validates them on creation.
     scenarios: tuple[Mapping[str, Any], ...] = ()
 
@@ -284,12 +322,21 @@ Saturday mornings. The clinic calls back to confirm the time.
 )
 
 
+# The on-call alert (v1-launch FR-3): the gallery's Slack tool, posting to the incoming webhook in
+# the secret SLACK_WEBHOOK_PATH. The spec never holds the webhook (NFR-4).
+SLACK_ALERT = GalleryTool(
+    gallery_id="slack_post_message",
+    wait_message="One moment, I'm alerting the on-call vet now.",
+)
+
+
 def vet_clinic() -> AgentSpec:
     """After-hours triage: emergency, routine booking or question (v1-launch FR-2).
 
-    The emergency and booking paths only collect details and end politely for now: v1-launch T-3
-    adds the on-call Slack alert between `emergency_details` and `emergency_advice`, and T-4 adds
-    the calendar tools to `booking_confirm`.
+    The emergency path alerts the on-call vet with the gallery's Slack tool between
+    `emergency_details` and the advice (v1-launch T-3, FR-3); when the alert fails it still
+    advises, without promising a call back (FR-8). The booking path only collects details and
+    ends politely for now: T-4 adds the calendar tools to `booking_confirm`.
     """
 
     def at(x: float, y: float) -> Position:
@@ -370,21 +417,49 @@ def vet_clinic() -> AgentSpec:
                         outputs=["pet.name", "pet.species", "problem", "caller.phone"],
                     ),
                 ),
+                ToolCallNode(
+                    id="alert_vet",
+                    position=at(1480, 0),
+                    data=ToolCallData(
+                        label="Alert the on-call vet",
+                        tool=SLACK_ALERT.ref,
+                        args={
+                            "message": '"Urgent after-hours call: " + pet.name + " ("'
+                            ' + pet.species + "): " + problem + ". Call the owner back on "'
+                            ' + caller.phone + "."'
+                        },
+                    ),
+                ),
                 AgentStepNode(
                     id="emergency_advice",
-                    position=at(1480, 0),
+                    position=at(1800, -100),
                     data=AgentStepData(
                         label="Emergency advice",
                         prompt="{{pet.name}} the {{pet.species}} may be in danger: "
                         "{{problem}}. Tell the caller to bring {{pet.name}} to the after-hours "
                         "emergency entrance now and not to make the pet vomit unless a vet says "
-                        "so. Use the knowledge base for the address.",
+                        "so, and that the on-call vet has been told and will call them back on "
+                        "{{caller.phone}}. Use the knowledge base for the address.",
+                        auto_knowledge_top_k=2,
+                    ),
+                ),
+                AgentStepNode(
+                    id="emergency_advice_no_alert",
+                    position=at(1800, 80),
+                    data=AgentStepData(
+                        label="Emergency advice (alert failed)",
+                        prompt="{{pet.name}} the {{pet.species}} may be in danger: "
+                        "{{problem}}. The alert to the on-call vet did not go through, so do not "
+                        "promise a call back. Tell the caller to bring {{pet.name}} to the "
+                        "after-hours emergency entrance now and ring the bell, and not to make "
+                        "the pet vomit unless a vet says so. Use the knowledge base for the "
+                        "address.",
                         auto_knowledge_top_k=2,
                     ),
                 ),
                 EndNode(
                     id="emergency_end",
-                    position=at(1800, 20),
+                    position=at(2120, 0),
                     data=EndData(
                         label="Emergency handled",
                         message="Please head in now. We'll be ready for {{pet.name}}. Bye.",
@@ -460,6 +535,15 @@ def vet_clinic() -> AgentSpec:
                         "address."
                     ),
                 ),
+                NoteNode(
+                    id="alert_note",
+                    position=at(1160, -180),
+                    data=NoteData(
+                        text="The on-call alert posts to Slack. Add the incoming webhook's path "
+                        "(the part after https://hooks.slack.com/services/) as the secret "
+                        "SLACK_WEBHOOK_PATH. Without it the agent still sends the caller in."
+                    ),
+                ),
             ],
             edges=[
                 Edge(id="e-start", source="start", target="triage"),
@@ -502,11 +586,32 @@ def vet_clinic() -> AgentSpec:
                 Edge(
                     id="e-emergency-collected",
                     source="emergency_details",
+                    target="alert_vet",
+                ),
+                Edge(
+                    id="e-alert-sent",
+                    source="alert_vet",
                     target="emergency_advice",
+                    order=1,
+                    condition=CelCondition(expr="tool.ok"),
+                ),
+                Edge(
+                    id="e-alert-failed",
+                    source="alert_vet",
+                    target="emergency_advice_no_alert",
+                    order=2,
+                    condition=ElseCondition(),
                 ),
                 Edge(
                     id="e-emergency-done",
                     source="emergency_advice",
+                    target="emergency_end",
+                    order=1,
+                    condition=LlmCondition(text="understood what to do now"),
+                ),
+                Edge(
+                    id="e-emergency-no-alert-done",
+                    source="emergency_advice_no_alert",
                     target="emergency_end",
                     order=1,
                     condition=LlmCondition(text="understood what to do now"),
@@ -547,6 +652,7 @@ TEMPLATES: dict[str, Template] = {
             "Adds an example clinic document to Knowledge.",
             build=vet_clinic,
             knowledge=(VET_CLINIC_DOC,),
+            tools=(SLACK_ALERT,),
         ),
         Template(
             id="blank",

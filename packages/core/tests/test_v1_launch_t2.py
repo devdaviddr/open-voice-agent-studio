@@ -85,7 +85,8 @@ async def test_emergency_call_reaches_the_emergency_path():  # v1-launch T-2 FR-
     )
     session, rec = await call(llm, "My dog Max ate a block of dark chocolate!", "OK, thanks.")
     visited = rec.visited()
-    assert "emergency_details" in visited and "emergency_advice" in visited
+    # No Slack tool in this session, so the on-call alert fails and the call still ends (T-3).
+    assert "emergency_details" in visited and "emergency_advice_no_alert" in visited
     assert "booking_details" not in visited and "question" not in visited
     assert session.variables["call_type"] == "emergency"
     assert session.outcome == "emergency"
