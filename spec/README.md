@@ -23,6 +23,7 @@ The highest version is current; older ones are frozen history.
 | `evals/` | Scenario evals with synthetic callers, text and voice (product FR-39; #134): implemented, 1.0.2 (0.8.0) |
 | `reliability/` | Engine fallbacks, output caps and failure events on small local models (product FR-40; #137): implemented, 1.0.4 (0.8.0) |
 | `reference-stack/` | Warmup, setup check and published benchmark for Strata + Whisper + Kokoro (product FR-41; #136, #138): approved 1.0.2 (FR-3 clarified), tickets #152–#154 |
+| `v1-launch/` | v1.0 launch: vet clinic triage demo, simulated caller in the console, fresh-install check, README: draft 0.1.0, tickets not filed |
 
 ## Workflow
 
