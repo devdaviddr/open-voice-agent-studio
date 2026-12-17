@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CallLine } from '@/gen/api'
 import type { PeerLike } from './voice'
 import {
   callerVoice,
   createSimulatedCall,
+  personaLines,
   scriptedLines,
+  sessionCallLines,
   type CallerAudioContextLike,
+  type LineSource,
   type SimulatedCallEnd,
 } from './simulated-caller'
 
@@ -137,7 +141,7 @@ function stubApi() {
   return tts
 }
 
-function setup(opts: { turns?: string[]; turnLimit?: number } = {}) {
+function setup(opts: { turns?: string[]; lines?: LineSource; turnLimit?: number } = {}) {
   const tts = stubApi()
   const peer = new FakePeer()
   const ctx = new FakeAudioContext()
@@ -148,7 +152,7 @@ function setup(opts: { turns?: string[]; turnLimit?: number } = {}) {
     {
       agentId: 'agent-1',
       target: 'draft',
-      lines: scriptedLines(opts.turns ?? ['My dog ate chocolate.', 'About ten minutes ago.']),
+      lines: opts.lines ?? scriptedLines(opts.turns ?? ['My dog ate chocolate.', 'About ten minutes ago.']),
       voice: { voice_id: 'am_adam', speed: 1 },
       turnLimit: opts.turnLimit,
     },
@@ -456,6 +460,188 @@ describe('createSimulatedCall (v1-launch T-6)', () => {
     expect(statuses).toEqual(['connecting', 'failed'])
     expect(c.ended).toEqual(['failed'])
     expect(c.ctx.closed).toBe(true)
+  })
+})
+
+/*
+ * A persona scenario drives the same caller (v1-launch T-7; FR-11, FR-12): each line comes from the
+ * caller-line endpoint, sent the call so far, and the caller hangs up after the line marked done.
+ */
+describe('personaLines (v1-launch T-7)', () => {
+  const LINE_PATH = '/api/v1/agents/agent-1/scenarios/persona-1/caller-line'
+  type Posted = { lines: { speaker: string; text: string }[] }
+
+  /** The caller-line endpoint answering with `replies` in order; other routes as the stub API. */
+  function stubCallerLine(replies: ({ say: string; done: boolean } | { status: number; detail: string })[]) {
+    const posted: Posted[] = []
+    const realFetch = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: Request | string, init?: RequestInit) => {
+        if (typeof input !== 'string' && new URL(input.url).pathname === LINE_PATH) {
+          posted.push((await input.json()) as Posted)
+          const reply = replies.shift() ?? { status: 500, detail: 'no more replies' }
+          return 'status' in reply
+            ? Response.json({ detail: reply.detail }, { status: reply.status })
+            : Response.json(reply)
+        }
+        return realFetch(input, init)
+      }),
+    )
+    return posted
+  }
+
+  /** The greeting, then each caller line answered by one agent reply. */
+  async function converse(c: ReturnType<typeof setup>, replies: number) {
+    await c.sim.start()
+    c.peer.connect()
+    await c.agentReply()
+    for (let i = 0; i < replies; i++) {
+      await vi.advanceTimersByTimeAsync(1500)
+      c.ctx.playing()?.finish()
+      await c.agentReply()
+    }
+    await vi.advanceTimersByTimeAsync(1500)
+  }
+
+  const greeting = { speaker: 'agent' as const, text: 'Willow Creek Vet Clinic, this is Riley.' }
+
+  it('speaks the lines the persona gives, sending the call so far each time (FR-11)', async () => {
+    const transcript: CallLine[] = [greeting]
+    const c = setup({
+      lines: personaLines({
+        agentId: 'agent-1',
+        scenarioId: 'persona-1',
+        callSoFar: async () => [...transcript],
+      }),
+    })
+    const posted = stubCallerLine([
+      { say: 'Help, my dog ate a whole block of dark chocolate!', done: false },
+      { say: 'Her name is Bella.', done: false },
+    ])
+    await c.sim.start()
+    c.peer.connect()
+    await c.agentReply()
+    await vi.advanceTimersByTimeAsync(1500)
+    transcript.push(
+      { speaker: 'caller', text: 'Help, my dog ate a whole block of dark chocolate!' },
+      { speaker: 'agent', text: "I'm sorry. What's your dog's name?" },
+    )
+    c.ctx.playing()?.finish()
+    await c.agentReply()
+    await vi.advanceTimersByTimeAsync(1500)
+
+    expect(c.ctx.said()).toEqual(['Help, my dog ate a whole block of dark chocolate!', 'Her name is Bella.'])
+    expect(posted).toEqual([
+      { lines: [greeting] },
+      {
+        lines: [
+          greeting,
+          { speaker: 'caller', text: 'Help, my dog ate a whole block of dark chocolate!' },
+          { speaker: 'agent', text: "I'm sorry. What's your dog's name?" },
+        ],
+      },
+    ])
+  })
+
+  it('hangs up by itself after the line where the persona is done (FR-12, AC-6)', async () => {
+    const c = setup({
+      lines: personaLines({ agentId: 'agent-1', scenarioId: 'persona-1', callSoFar: () => [] }),
+    })
+    const posted = stubCallerLine([
+      { say: 'My dog ate dark chocolate, what do I do?', done: false },
+      { say: "Okay, we're on our way. Thank you!", done: true },
+      { say: 'This line is never asked for.', done: false },
+    ])
+    await converse(c, 2)
+    expect(c.ctx.said()).toEqual([
+      'My dog ate dark chocolate, what do I do?',
+      "Okay, we're on our way. Thank you!",
+    ])
+    expect(posted).toHaveLength(2)
+    expect(c.peer.closed).toBe(true)
+    expect(c.sim.call.status).toBe('ended')
+    expect(c.ended).toEqual(['script_done'])
+  })
+
+  it('hangs up at the turn limit when the persona never says it is done (FR-12)', async () => {
+    const c = setup({
+      lines: personaLines({ agentId: 'agent-1', scenarioId: 'persona-1', callSoFar: () => [] }),
+      turnLimit: 2,
+    })
+    const posted = stubCallerLine([
+      { say: 'Is anyone there?', done: false },
+      { say: 'Hello?', done: false },
+      { say: 'Still here.', done: false },
+    ])
+    await converse(c, 2)
+    expect(c.ctx.said()).toEqual(['Is anyone there?', 'Hello?'])
+    expect(posted).toHaveLength(2)
+    expect(c.ended).toEqual(['turn_limit'])
+  })
+
+  it('hangs up without speaking when the persona is done with nothing to say (FR-12)', async () => {
+    const c = setup({
+      lines: personaLines({ agentId: 'agent-1', scenarioId: 'persona-1', callSoFar: () => [] }),
+    })
+    stubCallerLine([{ say: '  ', done: true }])
+    await converse(c, 0)
+    expect(c.ctx.said()).toEqual([])
+    expect(c.ended).toEqual(['script_done'])
+    expect(c.peer.closed).toBe(true)
+  })
+
+  it('ends the call and says why when the persona cannot answer (FR-11)', async () => {
+    const errors: string[] = []
+    const c = setup()
+    stubCallerLine([{ status: 502, detail: 'The workspace LLM did not give the caller’s next line.' }])
+    const sim = createSimulatedCall(
+      {
+        agentId: 'agent-1',
+        target: 'draft',
+        lines: personaLines({ agentId: 'agent-1', scenarioId: 'persona-1', callSoFar: () => [] }),
+        voice: { voice_id: 'am_adam', speed: 1 },
+        greetingGraceMs: 1000,
+      },
+      { onError: (m) => errors.push(m), onFinished: (r) => c.ended.push(r) },
+      { peer: () => c.peer, audioContext: () => c.ctx, watchAgent: () => () => {} },
+    )
+    await sim.start()
+    c.peer.connect()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(errors).toEqual([
+      'The simulated caller could not speak: The workspace LLM did not give the caller’s next line.',
+    ])
+    expect(c.ctx.said()).toEqual([])
+    expect(c.ended).toEqual(['failed'])
+    expect(c.peer.closed).toBe(true)
+  })
+})
+
+describe('sessionCallLines (v1-launch T-7, FR-11)', () => {
+  it("reads the call so far from the session's stored turns, caller and agent in order", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: Request | string) => {
+        const path = typeof input === 'string' ? input : new URL(input.url).pathname
+        if (path !== `/api/v1/sessions/${SID}`) return Response.json({ detail: 'no route' }, { status: 404 })
+        return Response.json({
+          events: [
+            { seq: 1, type: 'node_enter', payload: { node_id: 'start' } },
+            { seq: 2, type: 'assistant_message', payload: { text: 'Willow Creek Vet Clinic.' } },
+            { seq: 3, type: 'speaking_stopped', payload: {} },
+            { seq: 4, type: 'user_message', payload: { text: 'My dog ate chocolate.' } },
+            { seq: 5, type: 'user_message', payload: { text: '   ' } },
+            { seq: 6, type: 'assistant_message', payload: { text: 'Come in now.' } },
+          ],
+        })
+      }),
+    )
+    expect(await sessionCallLines(SID)).toEqual([
+      { speaker: 'agent', text: 'Willow Creek Vet Clinic.' },
+      { speaker: 'caller', text: 'My dog ate chocolate.' },
+      { speaker: 'agent', text: 'Come in now.' },
+    ])
   })
 })
 

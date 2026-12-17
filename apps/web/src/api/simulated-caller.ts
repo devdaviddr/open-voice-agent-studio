@@ -1,7 +1,10 @@
+import type { CallLine } from '@/gen/api'
+import { api, unwrap } from './client'
 import type { SessionTarget } from './sessions'
 import { synthesize as ttsSynthesize } from './tts'
 import {
   createVoiceCall,
+  transcriptItems,
   watchSpeaking,
   type AudioContextLike,
   type VoiceCall,
@@ -12,13 +15,51 @@ import {
 /**
  * Where the caller's next line comes from (v1-launch FR-11 seam). Resolves to the text to say, or
  * `null` when the caller has nothing more to say and hangs up. T-6 plays a scenario's scripted turns;
- * a persona source (T-7) can generate each line from the call so far behind the same signature.
+ * a persona source (T-7) generates each line from the call so far behind the same signature.
  */
 export type LineSource = (ctx: { turn: number; signal: AbortSignal }) => Promise<string | null>
 
 /** A scenario's scripted turns, in order (FR-11 scripted half). */
 export function scriptedLines(turns: readonly string[]): LineSource {
   return async ({ turn }) => turns[turn - 1] ?? null
+}
+
+/**
+ * A persona scenario's lines (v1-launch T-7; FR-11, FR-12): each one from the API, which plays the
+ * persona with the workspace's LLM given the call so far. After the line the persona marks done, the
+ * next turn resolves `null` without asking again, so the caller hangs up once the agent has answered.
+ */
+export function personaLines(opts: {
+  agentId: string
+  scenarioId: string
+  /** The call so far, from the console's own transcript of this call. */
+  callSoFar: (signal: AbortSignal) => CallLine[] | Promise<CallLine[]>
+}): LineSource {
+  let done = false
+  return async ({ signal }) => {
+    if (done) return null
+    const lines = await opts.callSoFar(signal)
+    const next = await unwrap(
+      api.POST('/v1/agents/{agent_id}/scenarios/{scenario_id}/caller-line', {
+        params: { path: { agent_id: opts.agentId, scenario_id: opts.scenarioId } },
+        body: { lines },
+        signal,
+      }),
+    )
+    done = next.done
+    return next.say.trim() || null
+  }
+}
+
+/** The call so far as a session stores it: who said what, caller and agent, in order (FR-11). */
+export async function sessionCallLines(sessionId: string, signal?: AbortSignal): Promise<CallLine[]> {
+  const session = await unwrap(
+    api.GET('/v1/sessions/{session_id}', { params: { path: { session_id: sessionId } }, signal }),
+  )
+  return transcriptItems(session.events).map((i) => ({
+    speaker: i.kind === 'user' ? 'caller' : 'agent',
+    text: i.text,
+  }))
 }
 
 /**
@@ -51,7 +92,8 @@ export type CallerAudioContextLike = {
 }
 
 /**
- * Why a simulated call ended: the script ran out or the turn limit was reached (FR-12), the builder
+ * Why a simulated call ended: the caller had nothing more to say (its script ran out, or its persona
+ * was done) or the turn limit was reached (FR-12), the builder
  * pressed Stop (FR-15), the agent hung up first, or the call or the caller's voice failed.
  */
 export type SimulatedCallEnd = 'script_done' | 'turn_limit' | 'stopped' | 'agent_ended' | 'failed'

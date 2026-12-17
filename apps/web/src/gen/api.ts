@@ -592,6 +592,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/agents/{agent_id}/scenarios/{scenario_id}/caller-line': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Next Caller Line
+     * @description The simulated caller's next line from a persona scenario, given the call so far, using the
+     *     workspace's LLM (v1-launch T-7; FR-11, FR-12).
+     */
+    post: operations['next_caller_line_v1_agents__agent_id__scenarios__scenario_id__caller_line_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/agents/{agent_id}/scenarios/{scenario_id}/duplicate': {
     parameters: {
       query?: never
@@ -1633,6 +1654,34 @@ export interface components {
        * @enum {string}
        */
       name: 'end_session' | 'go_to_node' | 'set_variable' | 'search_knowledge' | 'recall_memory'
+    }
+    /**
+     * CallLine
+     * @description One spoken turn of the call so far, as the console's transcript shows it.
+     */
+    CallLine: {
+      /**
+       * Speaker
+       * @enum {string}
+       */
+      speaker: 'caller' | 'agent'
+      /** Text */
+      text: string
+    }
+    /** CallSoFar */
+    CallSoFar: {
+      /** Lines */
+      lines?: components['schemas']['CallLine'][]
+    }
+    /**
+     * CallerLine
+     * @description The persona's next line, and whether the caller hangs up after it (FR-11, FR-12).
+     */
+    CallerLine: {
+      /** Done */
+      done: boolean
+      /** Say */
+      say: string
     }
     /** CelCondition */
     'CelCondition-Input': {
@@ -4078,6 +4127,9 @@ export type AssistantMessage = components['schemas']['AssistantMessage']
 export type BodyUploadV1KnowledgePost = components['schemas']['Body_upload_v1_knowledge_post']
 export type BuiltinToolRefInput = components['schemas']['BuiltinToolRef-Input']
 export type BuiltinToolRefOutput = components['schemas']['BuiltinToolRef-Output']
+export type CallLine = components['schemas']['CallLine']
+export type CallSoFar = components['schemas']['CallSoFar']
+export type CallerLine = components['schemas']['CallerLine']
 export type CelConditionInput = components['schemas']['CelCondition-Input']
 export type CelConditionOutput = components['schemas']['CelCondition-Output']
 export type Change = components['schemas']['Change']
@@ -5641,6 +5693,44 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  next_caller_line_v1_agents__agent_id__scenarios__scenario_id__caller_line_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+        scenario_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CallSoFar']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CallerLine']
+        }
       }
       /** @description Validation Error */
       422: {

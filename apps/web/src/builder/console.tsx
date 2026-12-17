@@ -24,7 +24,9 @@ import { SttError, transcribe as speechToText } from '@/api/stt'
 import {
   DEFAULT_TURN_LIMIT,
   createSimulatedCall,
+  personaLines,
   scriptedLines,
+  sessionCallLines,
   type SimulatedCall,
   type SimulatedCallEnd,
 } from '@/api/simulated-caller'
@@ -476,19 +478,34 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     }
   }
 
-  // "Simulate a caller" (v1-launch T-6; FR-9–FR-15): the same voice call, with the studio speaking a
-  // scenario's scripted turns as its microphone. Started from the button's click, like a mic call.
+  // "Simulate a caller" (v1-launch T-6, T-7; FR-9–FR-15): the same voice call, with the studio
+  // speaking a scenario's scripted turns, or its persona's lines, as its microphone. Started from the
+  // button's click, like a mic call.
   async function startSimulated(choice: SimulateCallerChoice) {
     resetForCall()
-    const total = Math.min(choice.turns.length, DEFAULT_TURN_LIMIT)
-    setSimulated({ voice: choice.voice, turn: 0, total, speaking: false })
+    const { caller } = choice
+    const turnLimit = Math.min(
+      caller.kind === 'scripted' ? caller.turns.length : caller.maxTurns,
+      DEFAULT_TURN_LIMIT,
+    )
+    setSimulated({ voice: choice.voice, turn: 0, total: turnLimit, speaking: false })
+    // A persona hears the call so far as this session stored it (FR-11).
+    const callSoFar = (signal: AbortSignal) => {
+      const id = simCall.call.sessionId
+      return id ? sessionCallLines(id, signal) : []
+    }
     const simCall = createSimulatedCall(
       {
         agentId,
         target: runTarget(),
         endUserId: endUser.trim() || null,
-        lines: scriptedLines(choice.turns),
+        lines:
+          caller.kind === 'scripted'
+            ? scriptedLines(caller.turns)
+            : personaLines({ agentId, scenarioId: caller.scenarioId, callSoFar }),
         voice: { voice_id: choice.voice, speed: 1 },
+        // A script ends on its own; a persona stops at its own limit (FR-12).
+        turnLimit: caller.kind === 'persona' ? turnLimit : undefined,
       },
       {
         ...voiceHandlers(

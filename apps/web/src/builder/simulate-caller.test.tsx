@@ -60,23 +60,38 @@ function renderPicker(opts: { scenarios?: Scenario[]; agentVoice?: string } = {}
 }
 
 describe('SimulateCallerPicker (v1-launch T-6)', () => {
-  it('offers only scenarios with scripted turns (FR-9)', async () => {
+  it('offers scripted and persona scenarios alike (FR-9; T-7 FR-11)', async () => {
     renderPicker()
     const select = await screen.findByLabelText('Scenario')
     await screen.findByRole('option', { name: 'Chocolate emergency' })
     const options = Array.from((select as HTMLSelectElement).options).map((o) => o.text)
-    expect(options).toEqual(['Chocolate emergency', 'Saturday hours'])
+    expect(options).toEqual(['Worried owner (persona)', 'Chocolate emergency', 'Saturday hours'])
+  })
+
+  it('starts a persona scenario with its turn limit (v1-launch T-7; FR-11, FR-12)', async () => {
+    const started = renderPicker()
+    await screen.findByRole('option', { name: 'Worried owner (persona)' })
+    fireEvent.change(screen.getByLabelText('Scenario'), { target: { value: 'p-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Simulate a caller' }))
+    expect(started).toEqual([
+      {
+        scenarioName: 'Worried owner',
+        caller: { kind: 'persona', scenarioId: 'p-1', maxTurns: 8 },
+        voice: 'af_bella',
+      },
+    ])
   })
 
   it('starts the chosen scenario in a voice other than the agent’s (FR-9, FR-10, AC-6)', async () => {
     const started = renderPicker()
     await screen.findByRole('option', { name: 'Chocolate emergency' })
     expect((screen.getByLabelText('Caller voice') as HTMLSelectElement).value).toBe('af_bella')
+    fireEvent.change(screen.getByLabelText('Scenario'), { target: { value: 's-1' } })
     fireEvent.click(await screen.findByRole('button', { name: 'Simulate a caller' }))
     expect(started).toEqual([
       {
         scenarioName: 'Chocolate emergency',
-        turns: ['My dog ate chocolate.', 'About ten minutes ago.'],
+        caller: { kind: 'scripted', turns: ['My dog ate chocolate.', 'About ten minutes ago.'] },
         voice: 'af_bella',
       },
     ])
@@ -101,9 +116,9 @@ describe('SimulateCallerPicker (v1-launch T-6)', () => {
     expect(started.at(-1)).toMatchObject({ scenarioName: 'Saturday hours', voice: 'bm_george' })
   })
 
-  it('explains what is missing when the agent has no scripted scenario (FR-9)', async () => {
-    renderPicker({ scenarios: [scenarios[0]] })
-    expect(await screen.findByText(/Add a scenario with scripted turns/)).toBeInTheDocument()
+  it('explains what is missing when the agent has no scenario (FR-9)', async () => {
+    renderPicker({ scenarios: [] })
+    expect(await screen.findByText(/Add a scenario with scripted turns or a persona/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Simulate a caller' })).not.toBeInTheDocument()
   })
 })
