@@ -9,6 +9,8 @@ x-python: &python
     # Development-only keys. Set your own in .env for anything shared (see .env.example).
     OVAS_SECRET_KEY: ${OVAS_SECRET_KEY:-dev-secret-key-change-me}
     OVAS_INTERNAL_KEY: ${OVAS_INTERNAL_KEY:-dev-internal-key-change-me}
+    # Shared with the `turn` service: the API mints short-lived TURN credentials from it (voice FR-11).
+    OVAS_TURN_SECRET: ${OVAS_TURN_SECRET:-dev-turn-secret-change-me}
     # Default LLM: Ollama on the host machine. Change per workspace in Settings.
     OVAS_DEFAULT_LLM_URL: ${OVAS_DEFAULT_LLM_URL:-http://host.docker.internal:11434/v1}
     OVAS_DEFAULT_LLM_MODEL: ${OVAS_DEFAULT_LLM_MODEL:-qwen3.5:9b}
@@ -46,6 +48,27 @@ services:
     build: { context: ., dockerfile: services/runtime/Dockerfile }
     ports: ["8100:8100"]
     extra_hosts: ["host.docker.internal:host-gateway"]
+
+  # TURN relay for browser voice (voice/1.2.0 FR-11, DD-5). Hosts that forward only TCP into
+  # containers (macOS with Colima) never deliver the call's UDP media, so the browser reaches this
+  # relay over TCP 3478 and the relay talks UDP to the runtime on the compose network. Only the
+  # TCP listener is published; the relay ports stay inside the network.
+  turn:
+    image: coturn/coturn:4.7
+    command:
+      - --realm=ovas
+      - --use-auth-secret
+      - --static-auth-secret=${OVAS_TURN_SECRET:-dev-turn-secret-change-me}
+      - --listening-port=3478
+      - --min-port=49152
+      - --max-port=49252
+      - --no-tls
+      - --no-dtls
+      - --no-cli
+      - --fingerprint
+      - --no-multicast-peers
+      - --simple-log
+    ports: ["3478:3478/tcp"]
 
   tts-kokoro:
     build: { context: ., dockerfile: providers/tts-kokoro/Dockerfile }

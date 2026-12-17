@@ -55,9 +55,24 @@ all outbound connections blocked (the `offline` job, `scripts/ci/egress.sh`). To
 connections you set up call the services you point them at, and nothing else.
 
 > [!IMPORTANT]
-> For anything other than a laptop, copy `.env.example` to `.env` and set `OVAS_SECRET_KEY` and
-> `OVAS_INTERNAL_KEY` (`openssl rand -hex 32` each) before the first start. The secret key encrypts
+> For anything other than a laptop, copy `.env.example` to `.env` and set `OVAS_SECRET_KEY`,
+> `OVAS_INTERNAL_KEY` and `OVAS_TURN_SECRET` (`openssl rand -hex 32` each) before the first start. The secret key encrypts
 > stored API keys.
+
+### Voice in the browser on a Mac
+
+Voice calls send audio over WebRTC, which uses UDP. Docker on Linux and Docker Desktop pass that
+through, but **Colima** forwards only TCP from the Mac into containers, so a call that depends on
+UDP never connects and stays on "connecting". The stack handles this for you: `make up` also
+starts a small TURN relay (the `turn` service, TCP port 3478) and the browser carries the call
+through it. Nothing to configure on `localhost`. What it needs:
+
+- Port **3478/tcp** free on the machine running Docker.
+- When you open the studio from another device (for example `http://192.168.0.5:5173`), that same
+  address must reach port 3478. The studio gives the browser the host it used to open the page; set
+  `OVAS_TURN_PUBLIC_HOST` to pin a different one.
+- For anything shared, a private `OVAS_TURN_SECRET` (see above). Without one the stack uses a
+  development secret, like the other keys.
 
 ## 3. Create an account
 
@@ -255,9 +270,10 @@ compares any two and can restore or roll back.
 | Problem | What to do |
 | --- | --- |
 | "The agent could not reply: APIConnectionError" | The LLM is not reachable from the containers. From Docker the host is `host.docker.internal`, not `localhost`. Check **Settings → Language model → Test connection**. |
-| A port is already in use | Another app holds 5173, 8000, 8100, 8002 or 8003. Stop it, or override the ports in a Compose override file. |
+| A port is already in use | Another app holds 5173, 8000, 8100, 8002, 8003 or 3478. Stop it, or override the ports in a Compose override file. |
 | Sign-in is refused from another URL | Add that origin to `OVAS_ALLOWED_ORIGINS`. |
 | A tool is "blocked" | Tools may only call public addresses. To call something on your network, add its host or range to `OVAS_TOOL_ALLOWED_HOSTS`, for example `["192.168.0.0/24"]`. |
+| A voice call or **Simulate a caller** stays on "connecting" and then ends with no transcript | The browser cannot reach the call's media. On macOS with Colima this means the `turn` service is not running or port 3478 is blocked: check `docker compose ps turn` and that nothing else uses 3478. From another device, open the studio by an address that also reaches 3478, or set `OVAS_TURN_PUBLIC_HOST`. See [Voice in the browser on a Mac](#voice-in-the-browser-on-a-mac). |
 | **Simulate a caller** is greyed out | It needs a second Kokoro voice and a scenario with scripted lines or a persona. Check that Kokoro is up. |
 | Booked times are off by hours | Set `clinic.time_zone` in the vet agent's Start step to your clinic's zone. |
 | Something else | **Services** in the sidebar shows which backend services are up, and **Run setup check** in Settings shows which stage fails. |
