@@ -5,10 +5,24 @@ does. Neither decides pass or fail on its own: the persona only produces caller 
 check only stores a verdict and its reasoning.
 """
 
-from typing import Any
+from typing import Any, Protocol
 
 from ovas_core.caps import cap_for
-from ovas_core.engine import Llm
+
+
+class JsonLlm(Protocol):
+    """The one call the persona and the judge need: the engine's `Llm` has it, and so does the
+    API's workspace-LLM adapter for the simulated caller (v1-launch T-7)."""
+
+    async def json(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        model: str | None,
+        schema: dict[str, Any],
+        max_tokens: int | None = None,
+    ) -> dict[str, Any]: ...
+
 
 CALLER_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -43,7 +57,7 @@ def _render(lines: list[tuple[str, str]]) -> str:
 
 
 async def next_caller_line(
-    llm: Llm,
+    llm: JsonLlm,
     model: str | None,
     persona: dict[str, Any],
     lines: list[tuple[str, str]],
@@ -68,7 +82,7 @@ async def next_caller_line(
 
 
 async def judge(
-    llm: Llm,
+    llm: JsonLlm,
     model: str | None,
     criterion: str,
     lines: list[tuple[str, str]],

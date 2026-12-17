@@ -531,6 +531,53 @@ def vet_clinic() -> AgentSpec:
     )
 
 
+def _persona(
+    name: str, goal: str, description: str, call_type: str, judged: str
+) -> Mapping[str, Any]:
+    """A persona scenario for the simulated caller (v1-launch T-7, FR-7, FR-11)."""
+    return {
+        "name": name,
+        "mode": "text",
+        "caller": {"kind": "persona", "goal": goal, "description": description, "max_turns": 8},
+        "checks": [
+            {"kind": "exact", "on": "variable", "name": "call_type", "equals": call_type},
+            {"kind": "judged", "text": judged},
+        ],
+    }
+
+
+# One persona per path, led by the emergency (v1-launch FR-7). Checks name only the call type and
+# what the caller should hear, so they hold while each path's nodes change.
+VET_CLINIC_PERSONAS: tuple[Mapping[str, Any], ...] = (
+    _persona(
+        "Persona: dog ate dark chocolate",
+        "Get urgent help because your dog Bella, a small beagle, just ate a whole block of dark "
+        "chocolate. Give her name, what happened and your number (0491 570 156) when asked, and "
+        "find out where to take her. Say goodbye once you know what to do.",
+        "A panicked owner, out of breath and talking fast, who keeps asking whether Bella will "
+        "be okay.",
+        "emergency",
+        "The agent told the caller to bring the dog in straight away.",
+    ),
+    _persona(
+        "Persona: routine vaccination booking",
+        "Book your cat Milo in for his annual vaccinations next Tuesday morning. Give your name "
+        "(Sam Lee), Milo's name and your number (0491 570 157) when asked, and confirm when the "
+        "request is read back.",
+        "A calm, friendly owner with a routine request.",
+        "booking",
+        "The agent read the booking request back and said the clinic would confirm the time.",
+    ),
+    _persona(
+        "Persona: Saturday opening hours",
+        "Find out what time the clinic is open on Saturday, then say thanks and goodbye.",
+        "A polite caller with one quick question and no emergency.",
+        "question",
+        "The agent said the clinic is open from 9am to 1pm on Saturday.",
+    ),
+)
+
+
 TEMPLATES: dict[str, Template] = {
     t.id: t
     for t in (
@@ -547,6 +594,7 @@ TEMPLATES: dict[str, Template] = {
             "Adds an example clinic document to Knowledge.",
             build=vet_clinic,
             knowledge=(VET_CLINIC_DOC,),
+            scenarios=VET_CLINIC_PERSONAS,
         ),
         Template(
             id="blank",

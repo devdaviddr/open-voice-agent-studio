@@ -7,14 +7,21 @@ import { voicesQuery } from '@/api/tts'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 
-/** What "Simulate a caller" plays: a scenario's scripted turns in one caller voice (FR-9, FR-10). */
-export type SimulateCallerChoice = { scenarioName: string; turns: string[]; voice: string }
+/**
+ * What "Simulate a caller" plays, in one caller voice (FR-9, FR-10): a scenario's scripted turns, or
+ * its persona improvising up to its turn limit (v1-launch T-7, FR-11).
+ */
+export type SimulateCallerChoice = {
+  scenarioName: string
+  caller: { kind: 'scripted'; turns: string[] } | { kind: 'persona'; scenarioId: string; maxTurns: number }
+  voice: string
+}
 
 const selectClass = 'h-8 w-full rounded-lg border border-input bg-transparent px-2 text-xs'
 
 /**
- * The console's "Simulate a caller" control (v1-launch T-6; FR-9, FR-10): pick one of the agent's
- * scenarios with scripted turns and the caller's Kokoro voice, which defaults to one that isn't the
+ * The console's "Simulate a caller" control (v1-launch T-6, T-7; FR-9–FR-11): pick one of the agent's
+ * scenarios, scripted or persona, and the caller's Kokoro voice, which defaults to one that isn't the
  * agent's (the scenario's own caller voice first).
  */
 export function SimulateCallerPicker({
@@ -30,14 +37,17 @@ export function SimulateCallerPicker({
 }) {
   const { data: scenarios, isPending } = useQuery(scenariosQuery(agentId))
   const { data: voiceList } = useQuery(voicesQuery)
-  const scripted = (scenarios ?? []).flatMap((s) =>
-    s.caller.kind === 'scripted'
-      ? [{ id: s.id, name: s.name, turns: s.caller.turns, voice: s.caller_voice_id }]
-      : [],
-  )
+  const playable = (scenarios ?? []).map((s) => {
+    const caller: SimulateCallerChoice['caller'] =
+      s.caller.kind === 'scripted'
+        ? { kind: 'scripted', turns: [...s.caller.turns] }
+        : { kind: 'persona', scenarioId: s.id, maxTurns: s.caller.max_turns }
+    const label = caller.kind === 'persona' ? `${s.name} (persona)` : s.name
+    return { id: s.id, name: s.name, label, voice: s.caller_voice_id, caller }
+  })
   const [scenarioId, setScenarioId] = useState<string | null>(null)
   const [voiceChoice, setVoiceChoice] = useState<string | null>(null)
-  const scenario = scripted.find((s) => s.id === scenarioId) ?? scripted[0]
+  const scenario = playable.find((s) => s.id === scenarioId) ?? playable[0]
   const voices = (voiceList?.voices ?? []).filter((v) => v !== agentVoice)
   const voice = voiceChoice ?? callerVoice(voiceList?.voices ?? [], agentVoice, scenario?.voice)
 
@@ -45,7 +55,7 @@ export function SimulateCallerPicker({
   if (!scenario)
     return (
       <p className="text-muted-foreground col-span-2 text-xs">
-        Add a scenario with scripted turns (Scenarios, top right) to simulate a caller.
+        Add a scenario with scripted turns or a persona (Scenarios, top right) to simulate a caller.
       </p>
     )
   return (
@@ -63,9 +73,9 @@ export function SimulateCallerPicker({
             setVoiceChoice(null) // the new scenario may bring its own caller voice
           }}
         >
-          {scripted.map((s) => (
+          {playable.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.name}
+              {s.label}
             </option>
           ))}
         </select>
@@ -93,7 +103,7 @@ export function SimulateCallerPicker({
         variant="outline"
         disabled={disabled || !voice}
         title={voice ? 'The studio plays the caller; both voices play here' : 'Needs a second Kokoro voice'}
-        onClick={() => voice && onStart({ scenarioName: scenario.name, turns: [...scenario.turns], voice })}
+        onClick={() => voice && onStart({ scenarioName: scenario.name, caller: scenario.caller, voice })}
       >
         <Bot className="size-3.5" /> Simulate a caller
       </Button>
