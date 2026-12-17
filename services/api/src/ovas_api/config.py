@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     # Knowledge base embeddings (MVP FR-15): downloaded on first use into the cache dir.
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_cache_dir: str | None = None
+    # Voice FR-11 (T-11): a TURN relay the browser reaches over TCP, for hosts that forward only
+    # TCP into containers (macOS with Colima). The compose `turn` service shares this secret; unset
+    # means no relay and plain host ICE. turn_public_host is what the browser dials (default: the
+    # host it used to reach the studio).
+    turn_secret: str | None = None
+    turn_public_host: str | None = None
+    turn_port: int = 3478
+    turn_credential_ttl_seconds: int = 3600
     # Voice FR-7 (T-7): where session recording WAVs are stored on the API host;
     # the recordings.path column is relative to this directory (mount a volume).
     recordings_dir: str = "data/recordings"

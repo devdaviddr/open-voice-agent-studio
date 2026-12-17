@@ -99,9 +99,10 @@ and an OpenAI-compatible LLM. The default is [Ollama](https://ollama.com) on the
 6. **Connect services when you need them.** Add API keys under **Settings → Secrets** (they are
    write-only), and sign in to Google, Notion or Obsidian under **Settings → Connections**.
 
-Running it anywhere but your laptop? Copy `.env.example` to `.env` and set `OVAS_SECRET_KEY` and
-`OVAS_INTERNAL_KEY` first. The [getting started guide](docs/getting-started.md) covers every step
-in more detail, with troubleshooting.
+Running it anywhere but your laptop? Copy `.env.example` to `.env` and set `OVAS_SECRET_KEY`,
+`OVAS_INTERNAL_KEY` and `OVAS_TURN_SECRET` first. The
+[getting started guide](docs/getting-started.md) covers every step in more detail, with
+troubleshooting, including voice on a Mac with Colima.
 
 ## Run the vet clinic demo
 
