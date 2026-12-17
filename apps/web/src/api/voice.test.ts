@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { VoiceError, createVoiceCall, transcriptItems, watchSpeaking, type PeerLike } from './voice'
+import {
+  VoiceError,
+  createVoiceCall,
+  transcriptItems,
+  voiceFeed,
+  watchSpeaking,
+  type PeerLike,
+} from './voice'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -240,6 +247,43 @@ describe('transcriptItems (voice FR-8 live transcript)', () => {
     ).toEqual([
       { seq: 1, kind: 'user', text: 'hello' },
       { seq: 3, kind: 'agent', text: 'Hi there' },
+    ])
+  })
+})
+
+describe('voiceFeed (v1-launch T-6, FR-14 live call activity)', () => {
+  it('turns stored call events into transcript, tool activity and latency, in order', () => {
+    const at = new Date().toISOString()
+    expect(
+      voiceFeed(
+        [
+          { seq: 1, type: 'speaking_started', payload: { ts: 1 }, at },
+          { seq: 2, type: 'assistant_message', payload: { text: 'Vet line, how can I help?' }, at },
+          { seq: 3, type: 'speaking_stopped', payload: { ts: 2 }, at },
+          { seq: 4, type: 'user_message', payload: { text: 'My dog ate chocolate.' }, at },
+          { seq: 5, type: 'node_enter', payload: { node_id: 'emergency' }, at },
+          { seq: 6, type: 'tool_call', payload: { call_id: 'c1', name: 'slack_post', arguments: {} }, at },
+          { seq: 7, type: 'tool_result', payload: { call_id: 'c1', ok: true, status: 200 }, at },
+          {
+            seq: 8,
+            type: 'turn_latency',
+            payload: { e2e_ms: 812.4, stt_ms: 150, llm_ms: 400, tts_ms: 90 },
+            at,
+          },
+          { seq: 9, type: 'user_speaking', payload: { state: 'started' }, at },
+        ],
+        3,
+      ),
+    ).toEqual([
+      { seq: 4, kind: 'user', text: 'My dog ate chocolate.' },
+      { seq: 5, kind: 'event', event: { type: 'node_enter', node_id: 'emergency' } },
+      {
+        seq: 6,
+        kind: 'event',
+        event: { type: 'tool_call', call_id: 'c1', name: 'slack_post', arguments: {} },
+      },
+      { seq: 7, kind: 'event', event: { type: 'tool_result', call_id: 'c1', ok: true, status: 200 } },
+      { seq: 8, kind: 'latency', text: 'turn latency 812 ms (stt 150 · llm 400 · tts 90 ms)' },
     ])
   })
 })

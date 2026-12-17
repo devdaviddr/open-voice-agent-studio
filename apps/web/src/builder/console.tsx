@@ -21,8 +21,22 @@ import { cn } from 'cn'
 import { useSaveSessionAsScenario } from '@/api/evals'
 import { NotRunnableError, sessionQuery, startSession, type SessionTarget } from '@/api/sessions'
 import { SttError, transcribe as speechToText } from '@/api/stt'
+import {
+  DEFAULT_TURN_LIMIT,
+  createSimulatedCall,
+  scriptedLines,
+  type SimulatedCall,
+  type SimulatedCallEnd,
+} from '@/api/simulated-caller'
 import { synthesize } from '@/api/tts'
-import { VoiceError, createVoiceCall, transcriptItems, watchSpeaking, type VoiceCall } from '@/api/voice'
+import {
+  VoiceError,
+  createVoiceCall,
+  voiceFeed,
+  watchSpeaking,
+  type VoiceCall,
+  type VoiceCallHandlers,
+} from '@/api/voice'
 import { versionsQuery } from '@/api/versions'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -30,6 +44,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { SimulateCallerPicker, type SimulateCallerChoice } from './simulate-caller'
 import { useBuilder } from './store'
 import type { ActivityEvent } from './activity'
 
@@ -61,6 +76,20 @@ type Status = 'idle' | 'connecting' | 'live' | 'ended'
 const label = (id: string) => {
   const n = useBuilder.getState().nodes.find((x) => x.id === id)
   return n && 'label' in n.data ? (n.data as { label: string }).label : (n?.type ?? id)
+}
+
+/** The console's line for how a simulated call ended (v1-launch FR-12, FR-15). */
+function simulatedEndNote(reason: SimulatedCallEnd): string | null {
+  switch (reason) {
+    case 'script_done':
+      return 'The simulated caller hung up after its last line.'
+    case 'turn_limit':
+      return 'The simulated caller hung up at the turn limit.'
+    case 'stopped':
+      return 'Simulated call stopped.'
+    default:
+      return null // the agent hung up or the call failed: the call status says so
+  }
 }
 
 function describe(e: Record<string, unknown>): Item | null {
@@ -182,6 +211,15 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   const [muted, setMuted] = useState(false)
   const [speaking, setSpeaking] = useState({ agent: false, user: false })
   const voice = useRef<VoiceCall | null>(null)
+  // Simulated caller (v1-launch T-6, FR-9): the studio plays the caller on an ordinary voice call.
+  const sim = useRef<SimulatedCall | null>(null)
+  const [simulated, setSimulated] = useState<{
+    voice: string
+    turn: number
+    total: number
+    speaking: boolean
+  } | null>(null)
+  const agentVoice = useBuilder((s) => s.meta.settings?.voice?.voice_id ?? 'af_heart')
   const watchers = useRef<{ stop: () => void }[]>([])
   const out = useRef<HTMLAudioElement>(null)
   const lastSeq = useRef(0)
@@ -193,10 +231,11 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     return () => stop()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Live transcript: voice sessions store their turns as session events (FR-6),
-  // so the call polls the session detail while it is live and appends new rows.
+  // Live call activity: voice sessions store their turns, tool calls and latency as session events
+  // (FR-6), so the call polls the session detail while it is live and appends what is new — the same
+  // for a microphone or a simulated call (v1-launch FR-14).
   const voiceLive = mode === 'voice' && status === 'live'
-  const { data: voiceDetail } = useQuery({
+  const { data: voiceDetail, refetch: refetchVoice } = useQuery({
     ...sessionQuery(sessionId ?? ''),
     enabled: voiceLive && Boolean(sessionId),
     refetchInterval: 2000,
@@ -204,16 +243,28 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   })
   useEffect(() => {
     if (!voiceDetail) return
-    const fresh = transcriptItems(voiceDetail.events).filter((i) => i.seq > lastSeq.current)
+    const fresh = voiceFeed(voiceDetail.events, lastSeq.current)
     if (!fresh.length) return
     lastSeq.current = Math.max(...fresh.map((i) => i.seq))
-    setItems((xs) => [
-      ...xs,
-      ...fresh.map((i): Item =>
-        i.kind === 'user' ? { kind: 'user', text: i.text, voice: true } : { kind: 'agent', text: i.text },
-      ),
-    ])
-  }, [voiceDetail])
+    for (const i of fresh) {
+      if (i.kind === 'event') onEvent(i.event)
+      else
+        setItems((xs) => [
+          ...xs,
+          i.kind === 'user'
+            ? { kind: 'user', text: i.text, voice: true }
+            : i.kind === 'agent'
+              ? { kind: 'agent', text: i.text }
+              : { kind: 'event', text: i.text },
+        ])
+    }
+  }, [voiceDetail]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Once a call ends, read its last events (the closing reply, the end) after the runtime stores them.
+  useEffect(() => {
+    if (mode !== 'voice' || status !== 'ended' || !sessionId) return
+    const t = window.setTimeout(() => void refetchVoice(), 1500)
+    return () => window.clearTimeout(t)
+  }, [status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function speak(text: string, voice: Voice) {
     // Each step catches its own failure: a rejected or stuck promise would silence the queue.
@@ -353,58 +404,115 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     }
   }
 
-  // Voice mode (FR-8): started only from the Start button's click, so the mic
-  // permission prompt and audio playback ride a user gesture (NFR-3).
-  async function startVoice() {
-    stop()
-    setItems([])
-    lastSeq.current = 0
-    setStatus('connecting')
-    const t: SessionTarget = target === 'draft' || target === 'live' ? target : Number(target)
+  /** Call-state handlers shared by microphone and simulated calls (FR-8; v1-launch FR-14). */
+  function voiceHandlers(intro: string, watchAgent: boolean): VoiceCallHandlers {
     let reachedLive = false
-    const call = createVoiceCall(
-      { agentId, target: t, endUserId: endUser.trim() || null },
-      {
-        onStatus: (s) => {
-          if (s === 'live') {
-            reachedLive = true
-            setStatus('live')
-            setItems((xs) => [
-              ...xs,
-              { kind: 'event', text: 'Voice call live — talk; the agent answers out loud.' },
-            ])
-          } else if (s === 'failed') {
-            setStatus('ended')
-            if (reachedLive) fail('The voice call dropped. Start a new one to continue.')
-          } else if (s === 'ended') setStatus('ended')
-        },
-        onRemoteStream: (stream) => {
-          if (out.current) out.current.srcObject = stream
+    return {
+      onStatus: (s) => {
+        if (s === 'live') {
+          reachedLive = true
+          setStatus('live')
+          setItems((xs) => [...xs, { kind: 'event', text: intro }])
+        } else if (s === 'failed') {
+          setStatus('ended')
+          if (reachedLive) fail('The voice call dropped. Start a new one to continue.')
+        } else if (s === 'ended') setStatus('ended')
+      },
+      onRemoteStream: (stream) => {
+        if (out.current) out.current.srcObject = stream
+        if (watchAgent)
           watchers.current.push({
             stop: watchSpeaking(stream, (b) => setSpeaking((x) => ({ ...x, agent: b }))),
           })
-        },
-        onError: (m) => fail(m, 'warn'),
       },
+      onError: (m) => fail(m, 'warn'),
+    }
+  }
+
+  function resetForCall() {
+    stop()
+    setItems([])
+    lastSeq.current = 0
+    setSessionId(null)
+    setSimulated(null)
+    setStatus('connecting')
+  }
+
+  function callFailed(e: unknown) {
+    voice.current = null
+    sim.current = null
+    setSimulated(null)
+    setStatus('idle')
+    const message =
+      e instanceof NotRunnableError
+        ? `${e.message} (${e.issues.length} problems)`
+        : e instanceof VoiceError
+          ? e.message
+          : (e as Error).message
+    setItems((xs) => [...xs, { kind: 'event', tone: 'error', text: message }])
+  }
+
+  const runTarget = (): SessionTarget => (target === 'draft' || target === 'live' ? target : Number(target))
+
+  // Voice mode (FR-8): started only from the Start button's click, so the mic
+  // permission prompt and audio playback ride a user gesture (NFR-3).
+  async function startVoice() {
+    resetForCall()
+    const call = createVoiceCall(
+      { agentId, target: runTarget(), endUserId: endUser.trim() || null },
+      voiceHandlers('Voice call live — talk; the agent answers out loud.', true),
     )
     voice.current = call
     try {
       await call.start()
+      setSessionId(call.sessionId)
       const local = call.localStream
       if (local)
         watchers.current.push({
           stop: watchSpeaking(local, (b) => setSpeaking((x) => ({ ...x, user: b }))),
         })
     } catch (e) {
-      voice.current = null
-      setStatus('idle')
-      const message =
-        e instanceof NotRunnableError
-          ? `${e.message} (${e.issues.length} problems)`
-          : e instanceof VoiceError
-            ? e.message
-            : (e as Error).message
-      setItems((xs) => [...xs, { kind: 'event', tone: 'error', text: message }])
+      callFailed(e)
+    }
+  }
+
+  // "Simulate a caller" (v1-launch T-6; FR-9–FR-15): the same voice call, with the studio speaking a
+  // scenario's scripted turns as its microphone. Started from the button's click, like a mic call.
+  async function startSimulated(choice: SimulateCallerChoice) {
+    resetForCall()
+    const total = Math.min(choice.turns.length, DEFAULT_TURN_LIMIT)
+    setSimulated({ voice: choice.voice, turn: 0, total, speaking: false })
+    const simCall = createSimulatedCall(
+      {
+        agentId,
+        target: runTarget(),
+        endUserId: endUser.trim() || null,
+        lines: scriptedLines(choice.turns),
+        voice: { voice_id: choice.voice, speed: 1 },
+      },
+      {
+        ...voiceHandlers(
+          `Simulated call live — the caller (${choice.voice}) plays “${choice.scenarioName}”.`,
+          false,
+        ),
+        onAgentSpeaking: (b) => setSpeaking((x) => ({ ...x, agent: b })),
+        onCallerSpeaking: (b) => setSimulated((x) => x && { ...x, speaking: b }),
+        onCallerLine: (_text, turn) => setSimulated((x) => x && { ...x, turn }),
+        onFinished: (reason) => {
+          const note = simulatedEndNote(reason)
+          if (note) setItems((xs) => [...xs, { kind: 'event', text: note }])
+          setSimulated((x) => x && { ...x, speaking: false })
+          sim.current = null
+        },
+      },
+    )
+    sim.current = simCall
+    voice.current = simCall.call
+    try {
+      await simCall.start()
+      setSessionId(simCall.call.sessionId)
+    } catch (e) {
+      callFailed(e)
     }
   }
 
@@ -417,6 +525,9 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     audio.current.queue = Promise.resolve()
     stopRecording(true)
     // Voice: end the call, close the peer, stop the mic and the level watchers.
+    // A simulated caller hangs up first, cutting the line it is speaking (FR-15).
+    sim.current?.stop()
+    sim.current = null
     for (const w of watchers.current) w.stop()
     watchers.current = []
     voice.current?.end()
@@ -630,6 +741,14 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
             </Button>
           )}
         </div>
+        {mode === 'voice' && status !== 'live' && status !== 'connecting' && (
+          <SimulateCallerPicker
+            agentId={agentId}
+            agentVoice={agentVoice}
+            disabled={draftNotReady}
+            onStart={(choice) => void startSimulated(choice)}
+          />
+        )}
         {draftNotReady && status === 'idle' && (
           <p className="text-muted-foreground col-span-2 text-xs">
             {issues > 0 ? 'Fix the problems in the draft to test it.' : 'Saving the draft…'}
@@ -685,7 +804,37 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
           <div ref={bottom} />
         </div>
       </ScrollArea>
-      {mode === 'voice' && (status === 'live' || status === 'connecting') ? (
+      {mode === 'voice' && (status === 'live' || status === 'connecting') && simulated ? (
+        // Simulated call controls (v1-launch FR-14, FR-15): who is speaking, the turn, and Stop.
+        <div className="flex items-center gap-3 border-t p-3">
+          <Button
+            size="sm"
+            variant="destructive"
+            aria-label="Stop the simulated call"
+            onClick={() => {
+              stop()
+              setStatus('ended')
+            }}
+          >
+            <Square className="size-3.5 fill-current" /> Stop
+          </Button>
+          <div
+            role="status"
+            aria-live="polite"
+            className="text-muted-foreground flex flex-wrap gap-3 text-xs"
+          >
+            <span className={speaking.agent ? 'text-foreground font-medium' : undefined}>
+              {speaking.agent ? 'Agent is speaking…' : 'Agent quiet'}
+            </span>
+            <span className={simulated.speaking ? 'text-foreground font-medium' : undefined}>
+              {simulated.speaking ? `Caller (${simulated.voice}) is speaking…` : 'Caller listening'}
+            </span>
+            <span className="tabular-nums">
+              Turn {simulated.turn} of {simulated.total}
+            </span>
+          </div>
+        </div>
+      ) : mode === 'voice' && (status === 'live' || status === 'connecting') ? (
         // Call controls (FR-8): mute + visible agent/user speaking state.
         <div className="flex items-center gap-3 border-t p-3">
           <Button

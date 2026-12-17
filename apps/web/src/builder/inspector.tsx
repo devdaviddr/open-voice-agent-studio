@@ -4,6 +4,7 @@ import { CircleAlert, Plus, Trash2 } from 'lucide-react'
 import { cn } from 'cn'
 import type { VariableDef } from '@/gen/agent-spec'
 import { knowledgeQuery } from '@/api/knowledge'
+import { voicesQuery } from '@/api/tts'
 import { StatusBadge } from '@/routes/knowledge-page'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -21,17 +22,6 @@ import { MemoriesSheet } from './memories'
 import { ToolNodeInspector } from './tool-node-inspector'
 import { StepTools, ToolsSection } from './tools-section'
 import { useBuilder } from './store'
-
-type VoiceList = { default: string; voices: string[] }
-const voicesQuery = {
-  queryKey: ['voices'],
-  queryFn: async (): Promise<VoiceList> => {
-    const res = await fetch('/api/v1/voices')
-    if (!res.ok) throw new Error('Voices unavailable')
-    return res.json()
-  },
-  staleTime: Infinity,
-}
 
 function Field({
   label,
