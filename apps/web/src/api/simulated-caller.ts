@@ -142,6 +142,13 @@ export type SimulatedCall = {
 }
 
 export const DEFAULT_TURN_LIMIT = 12
+
+/** How many caller lines a call allows: the script's length, or the persona's own limit (FR-12). */
+export function simulatedTurnLimit(
+  caller: { kind: 'scripted'; turns: readonly string[] } | { kind: 'persona'; maxTurns: number },
+): number {
+  return caller.kind === 'scripted' ? caller.turns.length : caller.maxTurns
+}
 const DEFAULT_PAUSE_MS = 1200 // a breath between sentences of one reply is shorter
 const DEFAULT_GREETING_GRACE_MS = 3000 // the voice eval player's grace (evals FR-10)
 // A reply that came and went while the caller's own line played leaves nothing to hand the turn

@@ -26,6 +26,7 @@ import {
   personaLines,
   scriptedLines,
   sessionCallLines,
+  simulatedTurnLimit,
   type SimulatedCall,
   type SimulatedCallEnd,
 } from '@/api/simulated-caller'
@@ -45,7 +46,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { SimulateCallerPicker, simulatedTurnLimit, type SimulateCallerChoice } from './simulate-caller'
+import { SimulateCallerPicker, type SimulateCallerChoice } from './simulate-caller'
 import { useBuilder } from './store'
 import type { ActivityEvent } from './activity'
 

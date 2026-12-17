@@ -17,11 +17,6 @@ export type SimulateCallerChoice = {
   voice: string
 }
 
-/** How many caller lines the call allows: the script's length, or the persona's own limit (FR-12). */
-export function simulatedTurnLimit(caller: SimulateCallerChoice['caller']): number {
-  return caller.kind === 'scripted' ? caller.turns.length : caller.maxTurns
-}
-
 const selectClass = 'h-8 w-full rounded-lg border border-input bg-transparent px-2 text-xs'
 
 /**

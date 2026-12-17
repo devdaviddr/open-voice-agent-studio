@@ -20,6 +20,7 @@ import { KINDS } from './flow-components'
 import { useShallow } from 'zustand/react/shallow'
 import { MemoriesSheet } from './memories'
 import { ToolNodeInspector } from './tool-node-inspector'
+import { StartValues } from './start-values'
 import { StepTools, ToolsSection } from './tools-section'
 import { useBuilder } from './store'
 
@@ -416,6 +417,18 @@ function NodeInspector({ node }: { node: FlowNode }) {
             rows={3}
             value={node.data.first_message ?? ''}
             onChange={(e) => set({ first_message: e.target.value || null })}
+          />
+        </Field>
+      )}
+      {node.type === 'start' && (
+        <Field
+          label="Initial values"
+          hint='Set when a call starts. Numbers as they are, text in quotes, such as 123456 or "Australia/Sydney".'
+        >
+          <StartValues
+            value={node.data.set ?? {}}
+            variables={variables.map((v) => v.name)}
+            onChange={(next) => set({ set: next })}
           />
         </Field>
       )}
