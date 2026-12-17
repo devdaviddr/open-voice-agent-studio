@@ -10,26 +10,25 @@ updated: 2026-12-17
 
 > **Stage 3 · BREAK INTO TASKS.** Tracer-bullet tickets from `to-tickets`, grouped by release (see
 > plan §Release path). T-1, T-2, T-6 and T-8 have no blockers and can start in parallel. Tags and
-> GitHub releases are made on the maintainer's computer. Each T-N becomes one GitHub issue once the
-> maintainer approves the breakdown; blocking edges become native issue dependencies. Issues are not
-> filed yet.
+> GitHub releases are made on the maintainer's computer. Each T-N is one GitHub issue, a sub-issue of
+> #172, with native blocking edges and a milestone per release (filed 2026-12-17).
 
-| # | Ticket | Release | Serves | Blocked by | Labels |
-| --- | --- | --- | --- | --- | --- |
-| T-1 | Accept pre-release versions in the version tooling | 0.9.0 | FR-19 | — | chore, ready-for-agent |
-| T-2 | Create the vet clinic triage agent from a template, with its knowledge | 0.9.0 | FR-1, FR-2, FR-5, FR-6 | — | feature, ready-for-agent |
-| T-3 | An urgent call pings the on-call vet in Slack | 0.9.0 | FR-3, FR-8 | T-2 | feature, ready-for-agent |
-| T-4 | A routine call is booked in Cal.com | 0.9.0 | FR-4, FR-8 | T-2 | feature, ready-for-agent |
-| T-5 | The vet scenarios pass on phone-quality audio | 0.9.0 | FR-7 | T-3, T-4 | feature, ready-for-agent |
-| T-6 | Simulate a scripted caller in the console, both voices audible | 0.9.0 | FR-9, FR-10, FR-12–FR-15 | — | feature, ready-for-agent |
-| T-7 | Let the simulated caller improvise from a persona | 0.9.0 | FR-7, FR-11 | T-2, T-6 | feature, ready-for-agent |
-| T-8 | Add ROADMAP.md and RELEASE.md, linked from the README | 0.9.0 | FR-23, FR-24 | — | chore, ready-for-agent |
-| T-9 | Release 0.9.0 | 0.9.0 | FR-21 | T-1 to T-8 | chore, ready-for-agent (tag: maintainer) |
-| T-10 | Prove a fresh install works, in CI | 1.0.0-rc.1 | FR-16, FR-17 | T-9 | chore, ready-for-agent |
-| T-11 | Polish the README for v1.0 | 1.0.0-rc.1 | FR-18, FR-20 | T-9, T-10 | chore, ready-for-agent |
-| T-12 | Release 1.0.0-rc.1 | 1.0.0-rc.1 | FR-21, FR-22 | T-10, T-11 | chore, ready-for-agent (tag: maintainer) |
-| T-13 | Rehearse the demo on the release candidate and record the clip | 1.0.0-rc.N | FR-22 | T-12 | chore, ready-for-human |
-| T-14 | Release 1.0.0 | 1.0.0 | FR-21, FR-22 | T-13 | chore, ready-for-agent (tag: maintainer) |
+| # | Ticket | Release | Serves | Blocked by | Labels | Issue |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | Accept pre-release versions in the version tooling | 0.9.0 | FR-19 | — | chore, ready-for-agent | #173 |
+| T-2 | Create the vet clinic triage agent from a template, with its knowledge | 0.9.0 | FR-1, FR-2, FR-5, FR-6 | — | feature, ready-for-agent | #174 |
+| T-3 | An urgent call pings the on-call vet in Slack | 0.9.0 | FR-3, FR-8 | T-2 | feature, ready-for-agent | #175 |
+| T-4 | A routine call is booked in Cal.com | 0.9.0 | FR-4, FR-8 | T-2 | feature, ready-for-agent | #176 |
+| T-5 | The vet scenarios pass on phone-quality audio | 0.9.0 | FR-7 | T-3, T-4 | feature, ready-for-agent | #177 |
+| T-6 | Simulate a scripted caller in the console, both voices audible | 0.9.0 | FR-9, FR-10, FR-12–FR-15 | — | feature, ready-for-agent | #178 |
+| T-7 | Let the simulated caller improvise from a persona | 0.9.0 | FR-7, FR-11 | T-2, T-6 | feature, ready-for-agent | #179 |
+| T-8 | Add ROADMAP.md and RELEASE.md, linked from the README | 0.9.0 | FR-23, FR-24 | — | chore, ready-for-agent | #180 |
+| T-9 | Release 0.9.0 | 0.9.0 | FR-21 | T-1 to T-8 | chore, ready-for-agent (tag: maintainer) | #181 |
+| T-10 | Prove a fresh install works, in CI | 1.0.0-rc.1 | FR-16, FR-17 | T-9 | chore, ready-for-agent | #182 |
+| T-11 | Polish the README for v1.0 | 1.0.0-rc.1 | FR-18, FR-20 | T-9, T-10 | chore, ready-for-agent | #183 |
+| T-12 | Release 1.0.0-rc.1 | 1.0.0-rc.1 | FR-21, FR-22 | T-10, T-11 | chore, ready-for-agent (tag: maintainer) | #184 |
+| T-13 | Rehearse the demo on the release candidate and record the clip | 1.0.0-rc.N | FR-22 | T-12 | chore, ready-for-human | #185 |
+| T-14 | Release 1.0.0 | 1.0.0 | FR-21, FR-22 | T-13 | chore, ready-for-agent (tag: maintainer) | #186 |
 
 ## Ticket drafts
 
