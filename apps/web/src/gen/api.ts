@@ -219,8 +219,32 @@ export interface paths {
     /** List Agents */
     get: operations['list_agents_v1_agents_get']
     put?: never
-    /** Create Agent */
+    /**
+     * Create Agent
+     * @description Create an agent from a template bundle: its spec, its knowledge documents (added to the
+     *     workspace once and attached) and its scenarios, in one transaction (v1-launch FR-6).
+     */
     post: operations['create_agent_v1_agents_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/agents/templates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Templates
+     * @description The templates a new agent can start from, in the order the agents page offers them.
+     */
+    get: operations['list_templates_v1_agents_templates_get']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -1329,7 +1353,7 @@ export interface components {
        * @default blank
        * @enum {string}
        */
-      template: 'blank' | 'receptionist'
+      template: 'receptionist' | 'vet_clinic' | 'blank'
     }
     /** AgentPatch */
     AgentPatch: {
@@ -1544,6 +1568,21 @@ export interface components {
        * Format: date-time
        */
       updated_at: string
+    }
+    /**
+     * AgentTemplate
+     * @description A starting point the agents page offers (v1-launch FR-1).
+     */
+    AgentTemplate: {
+      /** Description */
+      description: string
+      /**
+       * Id
+       * @enum {string}
+       */
+      id: 'receptionist' | 'vet_clinic' | 'blank'
+      /** Name */
+      name: string
     }
     /** AssistantMessage */
     AssistantMessage: {
@@ -4033,6 +4072,7 @@ export type AgentStepDataOutput = components['schemas']['AgentStepData-Output']
 export type AgentStepNodeInput = components['schemas']['AgentStepNode-Input']
 export type AgentStepNodeOutput = components['schemas']['AgentStepNode-Output']
 export type AgentSummary = components['schemas']['AgentSummary']
+export type AgentTemplate = components['schemas']['AgentTemplate']
 export type AssistantMessage = components['schemas']['AssistantMessage']
 export type BodyUploadV1KnowledgePost = components['schemas']['Body_upload_v1_knowledge_post']
 export type BuiltinToolRefInput = components['schemas']['BuiltinToolRef-Input']
@@ -4626,6 +4666,37 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AgentSummary']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_templates_v1_agents_templates_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentTemplate'][]
         }
       }
       /** @description Validation Error */

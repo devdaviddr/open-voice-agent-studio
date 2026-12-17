@@ -1,4 +1,13 @@
-"""Starter agents. "receptionist" exercises every MVP node type and all three edge conditions."""
+"""Starter agents, as bundles (v1-launch T-2, plan "Templates become bundles").
+
+A template is an agent spec plus optional knowledge documents and scenarios. `TEMPLATES` is the one
+registry: the API's agent-create schema and its template list (which the agents page shows) both
+read it. "receptionist" exercises every MVP node type and all three edge conditions.
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
 
 from ovas_core.spec import (
     AgentSettings,
@@ -25,6 +34,25 @@ from ovas_core.spec import (
     VariableDef,
     blank_spec,
 )
+
+
+@dataclass(frozen=True)
+class KnowledgeDoc:
+    """A document the template adds to the workspace knowledge base (once) and attaches."""
+
+    name: str  # a file name; its extension sets the type (.md, .txt)
+    text: str
+
+
+@dataclass(frozen=True)
+class Template:
+    id: str
+    name: str
+    description: str
+    build: Callable[[], AgentSpec]
+    knowledge: tuple[KnowledgeDoc, ...] = ()
+    # Each in the scenario API's shape (ScenarioIn as JSON); the API validates them on creation.
+    scenarios: tuple[Mapping[str, Any], ...] = ()
 
 
 def receptionist() -> AgentSpec:
@@ -204,4 +232,327 @@ def receptionist() -> AgentSpec:
     )
 
 
-TEMPLATES = {"blank": blank_spec, "receptionist": receptionist}
+VET_CLINIC_DOC = KnowledgeDoc(
+    name="willow-creek-vet-clinic-example.md",
+    text="""# Willow Creek Vet Clinic (example clinic)
+
+This is an invented example clinic for the Open Voice Agent Studio vet clinic triage template.
+None of these hours, prices or details belong to a real clinic. Replace this document with your
+own clinic's facts before you use the agent with real callers.
+
+## Opening hours
+
+What time the clinic is open:
+- Monday to Friday: 8am to 6pm.
+- Saturday: 9am to 1pm.
+- Sunday and public holidays: closed.
+
+The after-hours phone line answers every night and all weekend.
+
+## Prices
+
+A standard consultation costs 85 dollars.
+An after-hours emergency consultation costs 190 dollars.
+Annual vaccinations for a dog or cat cost 95 dollars.
+A nail trim costs 25 dollars.
+Desexing starts at 280 dollars for a cat and 380 dollars for a dog, depending on size.
+
+## What counts as an emergency
+
+Treat these as emergencies and tell the caller to come in straight away:
+- The pet ate something poisonous: chocolate (dark chocolate and baking chocolate are the worst),
+  xylitol (a sweetener in sugar-free gum, lollies and some peanut butter), grapes or raisins,
+  rat bait, or human medicines such as ibuprofen or paracetamol.
+- Lilies: a cat ate or licked any part of a lily, even pollen or the water from the vase.
+- Trouble breathing, collapse, a seizure, or pale or blue gums.
+- Heavy bleeding, a broken bone, or being hit by a car.
+- A swollen, hard belly with retching that brings nothing up (bloat), especially in large dogs.
+- A cat straining to pass urine and producing little or none.
+
+Do not make the pet vomit unless a vet tells you to.
+
+## Location and parking
+
+Willow Creek Vet Clinic is at 12 Example Street, Willow Creek. Free parking is behind the
+building. The after-hours emergency entrance is the side door on Example Lane; ring the bell.
+
+## Bookings
+
+Routine visits (vaccinations, check-ups, nail trims, desexing) are booked on weekdays and
+Saturday mornings. The clinic calls back to confirm the time.
+""",
+)
+
+
+def vet_clinic() -> AgentSpec:
+    """After-hours triage: emergency, routine booking or question (v1-launch FR-2).
+
+    The emergency and booking paths only collect details and end politely for now: v1-launch T-3
+    adds the on-call Slack alert between `emergency_details` and `emergency_advice`, and T-4 adds
+    the calendar tools to `booking_confirm`.
+    """
+
+    def at(x: float, y: float) -> Position:
+        return Position(x=x, y=y)
+
+    return AgentSpec(
+        settings=AgentSettings(
+            prompt=(
+                "You are Riley, the after-hours phone assistant at Willow Creek Vet Clinic. You "
+                "are warm, calm and brief: one or two short sentences per reply. Never give a "
+                "diagnosis, and never invent prices, hours or advice; look them up."
+            ),
+            first_message=(
+                "Willow Creek Vet Clinic, after-hours line, this is Riley. Is your pet in "
+                "trouble, or can I help with a booking or a question?"
+            ),
+        ),
+        variables=[
+            VariableDef(
+                name="call_type",
+                type="enum",
+                enum=["emergency", "booking", "question"],
+                description="Why they are calling: emergency if the pet is hurt, very unwell or "
+                "ate something poisonous (chocolate, xylitol, lilies, rat bait, medicines); "
+                "booking for a routine visit; question for anything else",
+            ),
+            VariableDef(name="pet.name", type="string", description="The pet's name"),
+            VariableDef(
+                name="pet.species", type="string", description="What kind of animal the pet is"
+            ),
+            VariableDef(
+                name="problem", type="string", description="What happened to the pet, in brief"
+            ),
+            VariableDef(name="caller.name", type="string", description="The caller's name"),
+            VariableDef(
+                name="caller.phone",
+                type="string",
+                description="A phone number the clinic can call back on",
+            ),
+            VariableDef(
+                name="visit_reason",
+                type="string",
+                description="What the visit is for, such as vaccinations or a check-up",
+            ),
+            VariableDef(
+                name="preferred_date", type="date", description="The day they would like to come in"
+            ),
+        ],
+        tools=[BuiltinToolRef(name="end_session"), BuiltinToolRef(name="search_knowledge")],
+        graph=Graph(
+            nodes=[
+                StartNode(id="start", position=at(0, 240), data=StartData()),
+                AgentStepNode(
+                    id="triage",
+                    position=at(260, 220),
+                    data=AgentStepData(
+                        label="Greet and triage",
+                        prompt="Find out why they are calling: a pet in trouble, a routine "
+                        "booking, or a question about the clinic.",
+                    ),
+                ),
+                ExtractNode(
+                    id="classify",
+                    position=at(560, 220),
+                    data=ExtractData(
+                        label="Sort the call",
+                        instructions="Ask what is going on with their pet.",
+                        outputs=["call_type"],
+                    ),
+                ),
+                RouterNode(id="route", position=at(860, 240), data=RouterData(label="Call type")),
+                ExtractNode(
+                    id="emergency_details",
+                    position=at(1160, 0),
+                    data=ExtractData(
+                        label="Emergency details",
+                        instructions="This may be an emergency: be quick and calm.",
+                        outputs=["pet.name", "pet.species", "problem", "caller.phone"],
+                    ),
+                ),
+                AgentStepNode(
+                    id="emergency_advice",
+                    position=at(1480, 0),
+                    data=AgentStepData(
+                        label="Emergency advice",
+                        prompt="{{pet.name}} the {{pet.species}} may be in danger: "
+                        "{{problem}}. Tell the caller to bring {{pet.name}} to the after-hours "
+                        "emergency entrance now and not to make the pet vomit unless a vet says "
+                        "so. Use the knowledge base for the address.",
+                        auto_knowledge_top_k=2,
+                    ),
+                ),
+                EndNode(
+                    id="emergency_end",
+                    position=at(1800, 20),
+                    data=EndData(
+                        label="Emergency handled",
+                        message="Please head in now. We'll be ready for {{pet.name}}. Bye.",
+                        outcome="emergency",
+                    ),
+                ),
+                ExtractNode(
+                    id="booking_details",
+                    position=at(1160, 220),
+                    data=ExtractData(
+                        label="Booking details",
+                        instructions="Ask for anything missing, one item at a time.",
+                        outputs=[
+                            "pet.name",
+                            "visit_reason",
+                            "preferred_date",
+                            "caller.name",
+                            "caller.phone",
+                        ],
+                    ),
+                ),
+                AgentStepNode(
+                    id="booking_confirm",
+                    position=at(1480, 220),
+                    data=AgentStepData(
+                        label="Confirm booking request",
+                        prompt="Read the request back to {{caller.name}}: {{pet.name}} for "
+                        "{{visit_reason}} on {{preferred_date}}, call back on {{caller.phone}}. "
+                        "Ask them to confirm. Say the clinic will call to confirm the time.",
+                    ),
+                ),
+                EndNode(
+                    id="booking_end",
+                    position=at(1800, 240),
+                    data=EndData(
+                        label="Booking requested",
+                        message="Thanks! The clinic will call you to confirm the time. Bye.",
+                        outcome="booking_requested",
+                    ),
+                ),
+                AgentStepNode(
+                    id="question",
+                    position=at(1160, 440),
+                    data=AgentStepData(
+                        label="Answer questions",
+                        prompt="Answer questions about the clinic's hours, prices, location and "
+                        "what counts as an emergency, using the knowledge base only. If the "
+                        "answer is not there, say you don't know and that the clinic can call "
+                        "them back during opening hours.",
+                        auto_knowledge_top_k=3,
+                    ),
+                ),
+                EndNode(
+                    id="answered",
+                    position=at(1480, 460),
+                    data=EndData(
+                        label="Answered", message="Glad I could help. Bye!", outcome="answered"
+                    ),
+                ),
+                EndNode(
+                    id="goodbye",
+                    position=at(560, 480),
+                    data=EndData(
+                        label="Goodbye", message="Thanks for calling. Bye!", outcome="ended"
+                    ),
+                ),
+                NoteNode(
+                    id="note",
+                    position=at(240, 0),
+                    data=NoteData(
+                        text="Clinic facts come from the example document this template added "
+                        "to Knowledge. Replace it with your own clinic's hours, prices and "
+                        "address."
+                    ),
+                ),
+            ],
+            edges=[
+                Edge(id="e-start", source="start", target="triage"),
+                Edge(
+                    id="e-triaged",
+                    source="triage",
+                    target="classify",
+                    order=1,
+                    condition=LlmCondition(text="has said why they are calling"),
+                ),
+                Edge(
+                    id="e-bye",
+                    source="triage",
+                    target="goodbye",
+                    order=2,
+                    condition=LlmCondition(text="has nothing else and wants to end the call"),
+                ),
+                Edge(id="e-classified", source="classify", target="route"),
+                Edge(
+                    id="e-emergency",
+                    source="route",
+                    target="emergency_details",
+                    order=1,
+                    condition=CelCondition(expr='call_type == "emergency"'),
+                ),
+                Edge(
+                    id="e-booking",
+                    source="route",
+                    target="booking_details",
+                    order=2,
+                    condition=CelCondition(expr='call_type == "booking"'),
+                ),
+                Edge(
+                    id="e-question",
+                    source="route",
+                    target="question",
+                    order=3,
+                    condition=ElseCondition(),
+                ),
+                Edge(
+                    id="e-emergency-collected",
+                    source="emergency_details",
+                    target="emergency_advice",
+                ),
+                Edge(
+                    id="e-emergency-done",
+                    source="emergency_advice",
+                    target="emergency_end",
+                    order=1,
+                    condition=LlmCondition(text="understood what to do now"),
+                ),
+                Edge(id="e-booking-collected", source="booking_details", target="booking_confirm"),
+                Edge(
+                    id="e-booking-done",
+                    source="booking_confirm",
+                    target="booking_end",
+                    order=1,
+                    condition=LlmCondition(text="confirmed the booking request"),
+                ),
+                Edge(
+                    id="e-answered",
+                    source="question",
+                    target="answered",
+                    order=1,
+                    condition=LlmCondition(text="has no more questions"),
+                ),
+            ],
+        ),
+    )
+
+
+TEMPLATES: dict[str, Template] = {
+    t.id: t
+    for t in (
+        Template(
+            id="receptionist",
+            name="Dental receptionist",
+            description="Books visits, answers clinic questions, handles emergencies.",
+            build=receptionist,
+        ),
+        Template(
+            id="vet_clinic",
+            name="Vet clinic triage",
+            description="Sorts after-hours calls into emergencies, bookings and questions. "
+            "Adds an example clinic document to Knowledge.",
+            build=vet_clinic,
+            knowledge=(VET_CLINIC_DOC,),
+        ),
+        Template(
+            id="blank",
+            name="Blank",
+            description="Start, one conversation step, End.",
+            build=blank_spec,
+        ),
+    )
+}

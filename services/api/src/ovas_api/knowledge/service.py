@@ -1,15 +1,17 @@
 """Index and search the knowledge base. All queries are workspace-scoped (ADR-0002)."""
 
 import asyncio
+import hashlib
 import uuid
 
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ovas_api import job_queue
 from ovas_api.knowledge.chunking import chunk_text
 from ovas_api.knowledge.embedding import get_embedder
-from ovas_api.knowledge.parsing import ParseError, extract_text
+from ovas_api.knowledge.parsing import ParseError, extract_text, mime_for
 from ovas_api.models import KnowledgeChunk, KnowledgeSource
 
 
@@ -18,6 +20,46 @@ class Hit(BaseModel):
     source_id: uuid.UUID
     text: str
     score: float
+
+
+async def ensure_document(
+    db: AsyncSession, workspace_id: uuid.UUID, name: str, content: bytes
+) -> tuple[uuid.UUID, bool]:
+    """The source with this name and content, added and queued for indexing if the workspace has
+    none yet; True when it was added (v1-launch FR-6: a template's document is added once).
+
+    The caller commits, then wakes the job worker.
+    """
+    digest = hashlib.sha256(content).hexdigest()
+    existing = await db.scalar(
+        select(KnowledgeSource.id)
+        .where(
+            KnowledgeSource.workspace_id == workspace_id,
+            KnowledgeSource.name == name,
+            KnowledgeSource.sha256 == digest,
+        )
+        .order_by(KnowledgeSource.created_at)
+        .limit(1)
+    )
+    if existing is not None:
+        return existing, False
+    mime = mime_for(name)
+    if mime is None:
+        raise ValueError(f"{name}: not a Markdown, text or PDF file name.")
+    source = KnowledgeSource(
+        workspace_id=workspace_id,
+        name=name,
+        mime=mime,
+        byte_size=len(content),
+        sha256=digest,
+        status="pending",
+        chunk_count=0,
+        content=content,
+    )
+    db.add(source)
+    await db.flush()
+    job_queue.enqueue(db, workspace_id, "index_knowledge", {"source_id": str(source.id)})
+    return source.id, True
 
 
 async def index_source(db: AsyncSession, workspace_id: uuid.UUID, source_id: uuid.UUID) -> None:
