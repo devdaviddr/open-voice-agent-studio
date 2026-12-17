@@ -2,18 +2,20 @@
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, WithJsonSchema
 from sqlalchemy import select, update
 
+from ovas_api import job_queue
 from ovas_api.auth import CurrentUser, Db
-from ovas_api.knowledge.service import knowledge_ids
+from ovas_api.evals.scenarios import ScenarioIn, new_scenario
+from ovas_api.knowledge.service import ensure_document, knowledge_ids
 from ovas_api.models import Agent
 from ovas_api.tools.snapshot import tool_ids
-from ovas_core.spec import AgentSpec
+from ovas_core.spec import AgentSpec, KnowledgeRef
 from ovas_core.templates import TEMPLATES
 from ovas_core.validate import Issue, validate
 
@@ -30,10 +32,32 @@ class AgentSummary(BaseModel):
     updated_at: datetime
 
 
+def _known_template(template_id: str) -> str:
+    if template_id not in TEMPLATES:
+        raise ValueError(f"Unknown template; use one of: {', '.join(TEMPLATES)}.")
+    return template_id
+
+
+# The template registry is the one list of templates (v1-launch T-2); the schema names its ids.
+TemplateId = Annotated[
+    str,
+    AfterValidator(_known_template),
+    WithJsonSchema({"type": "string", "enum": list(TEMPLATES)}),
+]
+
+
 class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=2000)
-    template: Literal["blank", "receptionist"] = "blank"
+    template: TemplateId = "blank"
+
+
+class AgentTemplate(BaseModel):
+    """A starting point the agents page offers (v1-launch FR-1)."""
+
+    id: TemplateId
+    name: str
+    description: str
 
 
 class AgentPatch(BaseModel):
@@ -86,18 +110,39 @@ async def list_agents(principal: CurrentUser, db: Db) -> list[AgentSummary]:
     return [summary(a) for a in rows]
 
 
+@router.get("/templates")
+async def list_templates(principal: CurrentUser) -> list[AgentTemplate]:
+    """The templates a new agent can start from, in the order the agents page offers them."""
+    return [
+        AgentTemplate(id=t.id, name=t.name, description=t.description) for t in TEMPLATES.values()
+    ]
+
+
 @router.post("", status_code=201)
 async def create_agent(body: AgentCreate, principal: CurrentUser, db: Db) -> AgentSummary:
-    spec = TEMPLATES[body.template]()
+    """Create an agent from a template bundle: its spec, its knowledge documents (added to the
+    workspace once and attached) and its scenarios, in one transaction (v1-launch FR-6)."""
+    template = TEMPLATES[body.template]
+    ws = principal.workspace_id
+    spec = template.build()
+    added = False
+    for doc in template.knowledge:
+        source_id, new = await ensure_document(db, ws, doc.name, doc.text.encode())
+        added = added or new
+        spec.knowledge.append(KnowledgeRef(source_id=str(source_id)))
     agent = Agent(
-        workspace_id=principal.workspace_id,
+        workspace_id=ws,
         name=body.name,
         description=body.description,
         draft=spec.model_dump(mode="json"),
         draft_revision=1,
     )
     db.add(agent)
+    await db.flush()
+    db.add_all(new_scenario(ws, agent.id, ScenarioIn.model_validate(s)) for s in template.scenarios)
     await db.commit()
+    if added:
+        job_queue.wake()
     await db.refresh(agent)
     return summary(agent)
 

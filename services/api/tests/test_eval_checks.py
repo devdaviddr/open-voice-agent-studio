@@ -176,7 +176,7 @@ def test_a_repeat_with_no_exact_checks_passes():
 
 
 def test_a_variable_present_check_as_the_api_stores_it():  # evals FR-4
-    from ovas_api.routes.scenarios import ExactVariable
+    from ovas_api.evals.scenarios import ExactVariable
 
     stored = ExactVariable(on="variable", name="day", present=True).model_dump(
         mode="json", exclude_none=True
