@@ -163,7 +163,15 @@ async def test_booking_call_books_the_slot_the_caller_accepted():  # v1-launch T
     )
 
     assert calcom.calls == [
-        (FIND_ID, {"event_type_id": EVENT_TYPE_ID, "start": "2027-01-05", "end": "2027-01-05"}),
+        # The clinic's own day in Melbourne (UTC+11 in January), sent as UTC as Cal.com asks.
+        (
+            FIND_ID,
+            {
+                "event_type_id": EVENT_TYPE_ID,
+                "start": "2027-01-04T13:00:00Z",
+                "end": "2027-01-05T12:59:59Z",
+            },
+        ),
         (
             BOOK_ID,
             {

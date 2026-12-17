@@ -246,7 +246,11 @@ async def test_booking_call_books_the_accepted_slot_in_calcom(owner, calcom):  #
 
     find, book = FakeCalcom.seen
     assert find["method"] == "GET"
-    assert find["path"] == f"/v2/slots?eventTypeId={EVENT_TYPE_ID}&start=2027-01-05&end=2027-01-05"
+    # The clinic's Tuesday in Melbourne, as UTC times (Cal.com reads a bare date as a UTC day).
+    assert find["path"] == (
+        f"/v2/slots?eventTypeId={EVENT_TYPE_ID}"
+        "&start=2027-01-04T13%3A00%3A00Z&end=2027-01-05T12%3A59%3A59Z"
+    )
     assert book["method"] == "POST" and book["path"] == "/v2/bookings"
     for sent in (find, book):
         assert sent["headers"]["Authorization"] == f"Bearer {API_KEY}"

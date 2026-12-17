@@ -337,6 +337,25 @@ CALCOM_BOOK = GalleryTool(
 )
 
 
+# The clinic's UTC offset on the preferred day, in minutes, from what its clock reads at noon UTC.
+_CLINIC_OFFSET_MINUTES = (
+    '(timestamp(preferred_date + "T12:00:00Z").getHours(clinic.time_zone) * 60'
+    ' + timestamp(preferred_date + "T12:00:00Z").getMinutes(clinic.time_zone) - 720)'
+)
+
+
+def _local_day_in_utc(clock: str) -> str:
+    """CEL for a time of the preferred day on the clinic's clock, as a UTC instant.
+
+    Cal.com's slot search takes UTC times, so a bare date would search the UTC day: from 11am to
+    11am the next day in Melbourne in summer (0.9.0 review of T-4).
+    """
+    return (
+        f'string(timestamp(preferred_date + "{clock}")'
+        f' - duration(string({_CLINIC_OFFSET_MINUTES}) + "m"))'
+    )
+
+
 def vet_clinic() -> AgentSpec:
     """After-hours triage: emergency, routine booking or question (v1-launch FR-2).
 
@@ -547,8 +566,8 @@ def vet_clinic() -> AgentSpec:
                         tool=CALCOM_FIND.ref,
                         args={
                             "event_type_id": "calcom.event_type_id",
-                            "start": "preferred_date",
-                            "end": "preferred_date",
+                            "start": _local_day_in_utc("T00:00:00Z"),
+                            "end": _local_day_in_utc("T23:59:59Z"),
                         },
                         result_map={
                             f"booking.slot_{i}": f"$.data.*[{i - 1}].start" for i in (1, 2, 3)
