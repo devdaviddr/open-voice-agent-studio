@@ -1,7 +1,7 @@
 import type { components } from '@/gen/api'
 import { formatMs, turnBreakdown } from '@/lib/latency'
 import { api } from './client'
-import { startSession, type SessionTarget } from './sessions'
+import { startSession, voiceIceServers, type IceServer, type SessionTarget } from './sessions'
 
 type Event = components['schemas']['Event']
 
@@ -48,7 +48,8 @@ export type VoiceCallHandlers = {
 }
 
 export type VoiceCallDeps = {
-  peer: () => PeerLike
+  /** Builds the peer connection; `iceServers` carries the TURN relay when the install has one. */
+  peer: (iceServers: IceServer[]) => PeerLike
   getUserMedia: (constraints: MediaStreamConstraints) => Promise<MediaStream>
 }
 
@@ -68,14 +69,18 @@ export type VoiceCall = {
  * mic page (apps/web/public/voice-mic.html) into a typed, testable module.
  * Flow: start a `mode: 'voice'` session, ask the browser for the mic, then
  * offer/answer + trickle ICE through the cookie-authenticated API proxy;
- * media itself flows peer-to-peer over host ICE (DD-3, no STUN/TURN by default).
+ * media itself flows peer-to-peer over host ICE (DD-3), or through the stack's TCP TURN relay
+ * when the API hands out ICE servers (FR-11).
  */
 export function createVoiceCall(
   opts: { agentId: string; target: SessionTarget; endUserId?: string | null },
   handlers: VoiceCallHandlers = {},
   deps: Partial<VoiceCallDeps> = {},
 ): VoiceCall {
-  const peerFactory = deps.peer ?? (() => new RTCPeerConnection() as unknown as PeerLike)
+  const peerFactory =
+    deps.peer ??
+    ((iceServers: IceServer[]) =>
+      new RTCPeerConnection(iceServers.length ? { iceServers } : undefined) as unknown as PeerLike)
   const askMic =
     deps.getUserMedia ??
     ((constraints) => {
@@ -145,7 +150,10 @@ export function createVoiceCall(
       micTrack = stream.getAudioTracks()[0] ?? null
       if (!micTrack) throw new VoiceError('No microphone was found on this device.')
 
-      const peerConn = peerFactory()
+      // Behind a TCP-only forwarder (macOS with Colima) the call's UDP never arrives, so the
+      // media rides a TURN relay the browser reaches over TCP (FR-11). Fetched before the offer:
+      // relay candidates are gathered when the local description is set.
+      const peerConn = peerFactory(await voiceIceServers(sessionId))
       peer = peerConn
       peerConn.addTransceiver(micTrack, { direction: 'sendrecv' })
       peerConn.ontrack = (ev) => {

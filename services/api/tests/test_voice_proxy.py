@@ -121,3 +121,54 @@ async def test_voice_offer_runtime_down_is_502(owner, monkeypatch):
     sid = await start_voice_session(owner, await new_agent(owner))
     res = await owner.post(f"/v1/sessions/{sid}/voice/offer", json={"sdp": "x", "type": "offer"})
     assert res.status_code == 502
+
+
+# --- ICE servers (voice/1.2.0 FR-11, T-11, AC-11) -------------------------------------------
+
+
+async def test_ice_servers_empty_without_a_turn_secret(owner):
+    # AC-11: no secret configured means the browser keeps plain host ICE.
+    sid = await start_voice_session(owner, await new_agent(owner))
+    res = await owner.get(f"/v1/sessions/{sid}/voice/ice-servers")
+    assert res.status_code == 200 and res.json() == {"ice_servers": []}
+
+
+async def test_ice_servers_hand_out_tcp_turn_with_rest_credentials(owner, monkeypatch):
+    # AC-11: with a secret the browser gets one TCP TURN entry at the host it used for the studio,
+    # and the credential verifies as the coturn use-auth-secret HMAC of the username.
+    import base64
+    import hashlib
+    import hmac
+    import time
+
+    monkeypatch.setattr(get_settings(), "turn_secret", "turn-test-secret")
+    sid = await start_voice_session(owner, await new_agent(owner))
+    res = await owner.get(f"/v1/sessions/{sid}/voice/ice-servers")
+    assert res.status_code == 200, res.text
+    [server] = res.json()["ice_servers"]
+    # The test client's base URL is http://test: the relay is dialed at the host the client used.
+    assert server["urls"] == ["turn:test:3478?transport=tcp"]
+    expiry, bound_to = server["username"].split(":")
+    assert bound_to == sid and time.time() < int(expiry) <= time.time() + 3601
+    expected = hmac.new(b"turn-test-secret", server["username"].encode(), hashlib.sha1).digest()
+    assert server["credential"] == base64.b64encode(expected).decode()
+
+
+async def test_ice_servers_honour_a_pinned_public_host(owner, monkeypatch):
+    monkeypatch.setattr(get_settings(), "turn_secret", "turn-test-secret")
+    monkeypatch.setattr(get_settings(), "turn_public_host", "studio.example.lan")
+    monkeypatch.setattr(get_settings(), "turn_port", 3479)
+    sid = await start_voice_session(owner, await new_agent(owner))
+    res = await owner.get(f"/v1/sessions/{sid}/voice/ice-servers")
+    assert res.json()["ice_servers"][0]["urls"] == ["turn:studio.example.lan:3479?transport=tcp"]
+
+
+async def test_ice_servers_need_a_visible_session(owner, make_client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "turn_secret", "turn-test-secret")
+    sid = await start_voice_session(owner, await new_agent(owner))
+    assert (await owner.get(f"/v1/sessions/{uuid.uuid4()}/voice/ice-servers")).status_code == 404
+    async with make_client() as anon:
+        res = await anon.get(f"/v1/sessions/{sid}/voice/ice-servers")
+        assert res.status_code in (401, 403)
+    assert (await owner.delete(f"/v1/sessions/{sid}")).status_code == 204
+    assert (await owner.get(f"/v1/sessions/{sid}/voice/ice-servers")).status_code == 404

@@ -36,6 +36,24 @@ export async function startSession(body: {
   return data
 }
 
+/** One ICE server as `RTCPeerConnection` takes it (voice FR-11). */
+export type IceServer = { urls: string[]; username: string; credential: string }
+
+/**
+ * The call's ICE/TURN servers. Empty when the install runs no TURN relay. A failure is not fatal:
+ * the call then tries host ICE only, as it did before the relay existed.
+ */
+export async function voiceIceServers(sessionId: string): Promise<IceServer[]> {
+  try {
+    const { data } = await api.GET('/v1/sessions/{session_id}/voice/ice-servers', {
+      params: { path: { session_id: sessionId } },
+    })
+    return data?.ice_servers ?? []
+  } catch {
+    return []
+  }
+}
+
 export const sessionsQuery = (agentId?: string) =>
   queryOptions({
     queryKey: ['sessions', agentId ?? 'all'],
