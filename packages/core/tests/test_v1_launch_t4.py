@@ -9,11 +9,18 @@ from typing import Any
 
 from ovas_core.engine import TextSession, ToolCaller
 from ovas_core.spec import AgentSpec, StartNode
-from ovas_core.templates import CALCOM_BOOK, CALCOM_FIND, TEMPLATES, bind_gallery_tools
+from ovas_core.templates import (
+    CALCOM_BOOK,
+    CALCOM_FIND,
+    SLACK_ALERT,
+    TEMPLATES,
+    bind_gallery_tools,
+)
 from ovas_core.testing import FakeLlm
 from ovas_core.tools import WebhookTool
 
 FIND_ID, BOOK_ID = "tool-find", "tool-book"
+SLACK_ID = "tool-slack"
 EVENT_TYPE_ID = 4242  # what the builder sets in the Start step
 
 # The gallery tools' names and parameters (services/api/.../calcom_*.json); the API tests use
@@ -103,7 +110,14 @@ class FakeCalcom:
 
 def vet() -> AgentSpec:
     spec = TEMPLATES["vet_clinic"].build()
-    bind_gallery_tools(spec, {CALCOM_FIND.gallery_id: FIND_ID, CALCOM_BOOK.gallery_id: BOOK_ID})
+    bind_gallery_tools(
+        spec,
+        {
+            SLACK_ALERT.gallery_id: SLACK_ID,
+            CALCOM_FIND.gallery_id: FIND_ID,
+            CALCOM_BOOK.gallery_id: BOOK_ID,
+        },
+    )
     start = next(n for n in spec.graph.nodes if isinstance(n, StartNode))
     start.data.set["calcom.event_type_id"] = str(EVENT_TYPE_ID)
     return spec
