@@ -5,6 +5,7 @@ the vet clinic template, on the same fakes as the CI voice e2e (no models, no pr
 CI runs this file in the offline voice step, beside the T-10 e2e.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 from pipecat.frames.frames import TranscriptionFrame
@@ -24,17 +25,29 @@ from .test_eval_voice import rig, run_voice  # noqa: F401  (rig is a fixture)
 
 
 class LinesSTT(FakeSTT):
-    """Fake STT that hears each scripted line in turn, once real audio for it arrives."""
+    """Fake STT that hears each scripted line in turn, once real audio for it arrives.
 
-    def __init__(self, lines: list[str]) -> None:
+    VAD can split one spoken line into two segments on a slow machine, so the next line is only
+    heard after the agent has replied since the last one; a second segment of the same line
+    yields nothing, like silence.
+    """
+
+    def __init__(self, lines: list[str], replies: Callable[[], int]) -> None:
         super().__init__()
         self.lines = list(lines)
+        self.replies = replies
+        self.replies_at_last_line: int | None = None
 
     async def run_stt(self, audio: bytes):  # type: ignore[no-untyped-def]
-        if audio and self.lines:
-            yield TranscriptionFrame(
-                text=self.lines.pop(0), user_id="caller", timestamp=time_now_iso8601()
-            )
+        if not audio or not self.lines:
+            return
+        now = self.replies()
+        if self.replies_at_last_line is not None and now <= self.replies_at_last_line:
+            return
+        self.replies_at_last_line = now
+        yield TranscriptionFrame(
+            text=self.lines.pop(0), user_id="caller", timestamp=time_now_iso8601()
+        )
 
 
 def fills(values: dict[str, Any]):
@@ -49,7 +62,8 @@ async def test_the_question_scenario_runs_in_voice_to_the_answered_end(rig):  # 
         choices=[1, 1],
         extract=fills({"call_type": "question"}),
     )
-    use(LinesSTT(turns), llm, TEMPLATES["vet_clinic"].build())
+    stt = LinesSTT(turns, lambda: len(sink.of("assistant_message")))
+    use(stt, llm, TEMPLATES["vet_clinic"].build())
     body = {"turns": turns, "voice": {"preset": QUESTION["audio_presets"][0]}}
     data = (await run_voice(body)).json()
     assert data["error"] is None, data
