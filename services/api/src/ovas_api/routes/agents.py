@@ -15,8 +15,9 @@ from ovas_api.evals.scenarios import ScenarioIn, new_scenario
 from ovas_api.knowledge.service import ensure_document, knowledge_ids
 from ovas_api.models import Agent
 from ovas_api.tools.snapshot import tool_ids
+from ovas_api.tools.templates import ensure_gallery_tool
 from ovas_core.spec import AgentSpec, KnowledgeRef
-from ovas_core.templates import TEMPLATES
+from ovas_core.templates import TEMPLATES, bind_gallery_tools
 from ovas_core.validate import Issue, validate
 
 router = APIRouter(prefix="/v1/agents", tags=["agents"])
@@ -121,7 +122,8 @@ async def list_templates(principal: CurrentUser) -> list[AgentTemplate]:
 @router.post("", status_code=201)
 async def create_agent(body: AgentCreate, principal: CurrentUser, db: Db) -> AgentSummary:
     """Create an agent from a template bundle: its spec, its knowledge documents (added to the
-    workspace once and attached) and its scenarios, in one transaction (v1-launch FR-6)."""
+    workspace once and attached), its gallery tools (added once, v1-launch T-3) and its
+    scenarios, in one transaction (v1-launch FR-6)."""
     template = TEMPLATES[body.template]
     ws = principal.workspace_id
     spec = template.build()
@@ -130,6 +132,13 @@ async def create_agent(body: AgentCreate, principal: CurrentUser, db: Db) -> Age
         source_id, new = await ensure_document(db, ws, doc.name, doc.text.encode())
         added = added or new
         spec.knowledge.append(KnowledgeRef(source_id=str(source_id)))
+    gallery_tools = {
+        t.gallery_id: str(
+            await ensure_gallery_tool(db, ws, t.gallery_id, wait_message=t.wait_message)
+        )
+        for t in template.tools
+    }
+    bind_gallery_tools(spec, gallery_tools)
     agent = Agent(
         workspace_id=ws,
         name=body.name,

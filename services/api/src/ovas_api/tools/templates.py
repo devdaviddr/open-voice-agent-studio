@@ -1,11 +1,15 @@
 """The integration gallery (spec/tools FR-4, plan DD-6): templates are data files in templates/."""
 
 import json
+import uuid
 from functools import lru_cache
 from pathlib import Path
 
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from ovas_api.models import Tool
 from ovas_core.tools import WebhookTool
 
 DIR = Path(__file__).with_name("templates")
@@ -65,3 +69,49 @@ def templates() -> dict[str, ToolTemplate]:
         p.stem: ToolTemplate.model_validate(json.loads(p.read_text())) for p in DIR.glob("*.json")
     }
     return {i: found[i] for i in ORDER if i in found} | found
+
+
+def free_name(base: str, taken: set[str]) -> str:
+    """`base`, or `base_2`, `base_3`… when a workspace tool already has the name."""
+    name, n = base, 2
+    while name in taken:
+        name = f"{base[:60]}_{n}"
+        n += 1
+    return name
+
+
+def new_tool(
+    workspace_id: uuid.UUID, template: ToolTemplate, taken: set[str], **changes: object
+) -> Tool:
+    """A workspace tool from a gallery template, under a free name (the caller adds it)."""
+    name = free_name(template.definition.name, taken)
+    definition = template.definition.model_copy(update={**changes, "name": name})
+    return Tool(
+        workspace_id=workspace_id,
+        name=name,
+        definition=definition.model_dump(mode="json"),
+        template=template.id,
+    )
+
+
+async def ensure_gallery_tool(
+    db: AsyncSession, workspace_id: uuid.UUID, gallery_id: str, *, wait_message: str | None
+) -> uuid.UUID:
+    """The workspace's tool from this gallery template, added if it has none (v1-launch T-3).
+
+    An agent template uses it: an existing one is reused as it is, so a builder's edits and
+    secrets stay theirs. A new one gets the agent template's wait message. The caller commits.
+    """
+    existing = await db.scalar(
+        select(Tool.id)
+        .where(Tool.workspace_id == workspace_id, Tool.template == gallery_id)
+        .order_by(Tool.created_at)
+        .limit(1)
+    )
+    if existing is not None:
+        return existing
+    taken = set(await db.scalars(select(Tool.name).where(Tool.workspace_id == workspace_id)))
+    tool = new_tool(workspace_id, templates()[gallery_id], taken, wait_message=wait_message)
+    db.add(tool)
+    await db.flush()
+    return tool.id

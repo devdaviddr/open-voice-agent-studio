@@ -1,8 +1,9 @@
 """Starter agents, as bundles (v1-launch T-2, plan "Templates become bundles").
 
-A template is an agent spec plus optional knowledge documents and scenarios. `TEMPLATES` is the one
-registry: the API's agent-create schema and its template list (which the agents page shows) both
-read it. "receptionist" exercises every MVP node type and all three edge conditions.
+A template is an agent spec plus optional knowledge documents, gallery tools and scenarios.
+`TEMPLATES` is the one registry: the API's agent-create schema and its template list (which the
+agents page shows) both read it. "receptionist" exercises every MVP node type and all three edge
+conditions.
 """
 
 from collections.abc import Callable, Mapping
@@ -31,7 +32,10 @@ from ovas_core.spec import (
     RouterNode,
     StartData,
     StartNode,
+    ToolCallData,
+    ToolCallNode,
     VariableDef,
+    WorkspaceToolRef,
     blank_spec,
 )
 
@@ -44,6 +48,39 @@ class KnowledgeDoc:
     text: str
 
 
+GALLERY_TOOL_PREFIX = "gallery:"
+
+
+@dataclass(frozen=True)
+class GalleryTool:
+    """A tool from the API's tool gallery that the template adds to the workspace and uses.
+
+    The spec refers to it as `ref`; creating the agent adds the gallery tool once per workspace
+    (an existing tool of the same name is reused as it is) and swaps in its id (v1-launch T-3).
+    `wait_message` is set on a tool the template adds.
+    """
+
+    gallery_id: str  # a gallery template id, e.g. "slack_post_message"
+    wait_message: str | None = None
+
+    @property
+    def ref(self) -> WorkspaceToolRef:
+        return WorkspaceToolRef(tool_id=GALLERY_TOOL_PREFIX + self.gallery_id)
+
+
+def bind_gallery_tools(spec: AgentSpec, tool_ids: Mapping[str, str]) -> None:
+    """Point the spec's gallery tool refs at workspace tools, given gallery id -> tool id."""
+    refs = [*spec.tools]
+    for node in spec.graph.nodes:
+        if isinstance(node, AgentStepNode):
+            refs += node.data.tools or []
+        elif isinstance(node, ToolCallNode):
+            refs.append(node.data.tool)
+    for ref in refs:
+        if isinstance(ref, WorkspaceToolRef) and ref.tool_id.startswith(GALLERY_TOOL_PREFIX):
+            ref.tool_id = tool_ids[ref.tool_id.removeprefix(GALLERY_TOOL_PREFIX)]
+
+
 @dataclass(frozen=True)
 class Template:
     id: str
@@ -51,6 +88,7 @@ class Template:
     description: str
     build: Callable[[], AgentSpec]
     knowledge: tuple[KnowledgeDoc, ...] = ()
+    tools: tuple[GalleryTool, ...] = ()
     # Each in the scenario API's shape (ScenarioIn as JSON); the API validates them on creation.
     scenarios: tuple[Mapping[str, Any], ...] = ()
 
@@ -284,12 +322,25 @@ Saturday mornings. The clinic calls back to confirm the time.
 )
 
 
+# Bookings (v1-launch FR-4): the gallery's Cal.com tools, with the key in the secret
+# CALCOM_API_KEY. They run at fixed nodes, so the flow (not the LLM) decides when to book.
+CALCOM_FIND = GalleryTool(gallery_id="calcom_find_slots", wait_message="Let me check the diary.")
+CALCOM_BOOK = GalleryTool(
+    gallery_id="calcom_book_slot", wait_message="One moment while I book that."
+)
+
+
 def vet_clinic() -> AgentSpec:
     """After-hours triage: emergency, routine booking or question (v1-launch FR-2).
 
-    The emergency and booking paths only collect details and end politely for now: v1-launch T-3
-    adds the on-call Slack alert between `emergency_details` and `emergency_advice`, and T-4 adds
-    the calendar tools to `booking_confirm`.
+    The emergency path only collects details and ends politely for now: v1-launch T-3 adds the
+    on-call Slack alert between `emergency_details` and `emergency_advice`.
+
+    The booking path (T-4, FR-4) looks up free times on the preferred day with the gallery's
+    Cal.com tool, offers up to three, books the one the caller accepts and reads it back. When
+    the lookup or the booking fails, or no time suits, it takes a booking request instead and
+    says the clinic will call to confirm (FR-8). Which Cal.com event type to book is the variable
+    `calcom.event_type_id`, set in the Start step (0 until the builder sets it).
     """
 
     def at(x: float, y: float) -> Position:
@@ -337,11 +388,57 @@ def vet_clinic() -> AgentSpec:
             VariableDef(
                 name="preferred_date", type="date", description="The day they would like to come in"
             ),
+            VariableDef(
+                name="calcom.event_type_id",
+                type="number",
+                description="The Cal.com event type to book: the number in its address in "
+                "Cal.com (Event types, then open one). Set in the Start step",
+            ),
+            VariableDef(
+                name="clinic.time_zone",
+                type="string",
+                description="The clinic's time zone, for bookings. Set in the Start step",
+            ),
+            *(
+                VariableDef(
+                    name=f"booking.slot_{i}",
+                    type="string",
+                    description=f"Free time number {i} on the preferred day (ISO 8601, UTC)",
+                )
+                for i in (1, 2, 3)
+            ),
+            VariableDef(
+                name="booking.choice",
+                type="enum",
+                enum=["1", "2", "3"],
+                description="Which offered time the caller accepted: 1 for the first time "
+                "offered, 2 for the second, 3 for the third",
+            ),
+            VariableDef(
+                name="caller.email",
+                type="email",
+                description="An email address for the booking confirmation",
+            ),
+            VariableDef(
+                name="booking.start",
+                type="string",
+                description="When the booked visit starts (ISO 8601, UTC)",
+            ),
         ],
         tools=[BuiltinToolRef(name="end_session"), BuiltinToolRef(name="search_knowledge")],
         graph=Graph(
             nodes=[
-                StartNode(id="start", position=at(0, 240), data=StartData()),
+                StartNode(
+                    id="start",
+                    position=at(0, 240),
+                    data=StartData(
+                        set={
+                            # Replace 0 with your Cal.com event type's number.
+                            "calcom.event_type_id": "0",
+                            "clinic.time_zone": '"Australia/Melbourne"',
+                        }
+                    ),
+                ),
                 AgentStepNode(
                     id="triage",
                     position=at(260, 220),
@@ -406,9 +503,84 @@ def vet_clinic() -> AgentSpec:
                         ],
                     ),
                 ),
+                ToolCallNode(
+                    id="booking_slots",
+                    position=at(1480, 220),
+                    data=ToolCallData(
+                        label="Find free times",
+                        tool=CALCOM_FIND.ref,
+                        args={
+                            "event_type_id": "calcom.event_type_id",
+                            "start": "preferred_date",
+                            "end": "preferred_date",
+                        },
+                        result_map={
+                            f"booking.slot_{i}": f"$.data.*[{i - 1}].start" for i in (1, 2, 3)
+                        },
+                    ),
+                ),
+                AgentStepNode(
+                    id="booking_offer",
+                    position=at(1800, 220),
+                    data=AgentStepData(
+                        label="Offer times",
+                        prompt="Offer {{caller.name}} these free times for {{pet.name}}'s "
+                        "{{visit_reason}}, in this order, skipping any that are blank: "
+                        "{{booking.slot_1}}, {{booking.slot_2}}, {{booking.slot_3}}. They are in "
+                        "UTC: say each as a day and time in {{clinic.time_zone}}. Ask which one "
+                        "suits.",
+                    ),
+                ),
+                ExtractNode(
+                    id="booking_choice",
+                    position=at(2120, 220),
+                    data=ExtractData(
+                        label="Chosen time",
+                        instructions="Ask for an email address for the booking confirmation.",
+                        outputs=["booking.choice", "caller.email"],
+                    ),
+                ),
+                ToolCallNode(
+                    id="booking_book",
+                    position=at(2440, 220),
+                    data=ToolCallData(
+                        label="Book the time",
+                        tool=CALCOM_BOOK.ref,
+                        args={
+                            "event_type_id": "calcom.event_type_id",
+                            "start": 'booking.choice == "1" ? booking.slot_1 : '
+                            'booking.choice == "2" ? booking.slot_2 : booking.slot_3',
+                            "name": "caller.name",
+                            "email": "caller.email",
+                            "time_zone": "clinic.time_zone",
+                        },
+                        result_map={"booking.start": "$.data.start"},
+                    ),
+                ),
+                AgentStepNode(
+                    id="booking_booked",
+                    position=at(2760, 220),
+                    data=AgentStepData(
+                        label="Read back the booking",
+                        prompt="{{pet.name}} is booked in for {{visit_reason}} at "
+                        "{{booking.start}} (UTC: say it as a day and time in "
+                        "{{clinic.time_zone}}), and the confirmation goes to {{caller.email}}. "
+                        "Read the booking back to {{caller.name}} and ask if there is anything "
+                        "else.",
+                    ),
+                ),
+                EndNode(
+                    id="booked",
+                    position=at(3080, 240),
+                    data=EndData(
+                        label="Booked",
+                        message="You're all set. We'll see {{pet.name}} then. Bye!",
+                        outcome="booked",
+                    ),
+                ),
                 AgentStepNode(
                     id="booking_confirm",
-                    position=at(1480, 220),
+                    position=at(2120, 380),
                     data=AgentStepData(
                         label="Confirm booking request",
                         prompt="Read the request back to {{caller.name}}: {{pet.name}} for "
@@ -418,7 +590,7 @@ def vet_clinic() -> AgentSpec:
                 ),
                 EndNode(
                     id="booking_end",
-                    position=at(1800, 240),
+                    position=at(2440, 400),
                     data=EndData(
                         label="Booking requested",
                         message="Thanks! The clinic will call you to confirm the time. Bye.",
@@ -449,6 +621,16 @@ def vet_clinic() -> AgentSpec:
                     position=at(560, 480),
                     data=EndData(
                         label="Goodbye", message="Thanks for calling. Bye!", outcome="ended"
+                    ),
+                ),
+                NoteNode(
+                    id="booking_note",
+                    position=at(2760, 400),
+                    data=NoteData(
+                        text="Bookings use Cal.com. Add your API key as the secret "
+                        "CALCOM_API_KEY, and set calcom.event_type_id in the Start step to your "
+                        "event type's number (it is 0 until you do). Without the key the agent "
+                        "takes a booking request and says the clinic will call to confirm."
                     ),
                 ),
                 NoteNode(
@@ -511,7 +693,57 @@ def vet_clinic() -> AgentSpec:
                     order=1,
                     condition=LlmCondition(text="understood what to do now"),
                 ),
-                Edge(id="e-booking-collected", source="booking_details", target="booking_confirm"),
+                Edge(id="e-booking-collected", source="booking_details", target="booking_slots"),
+                Edge(
+                    id="e-slots-found",
+                    source="booking_slots",
+                    target="booking_offer",
+                    order=1,
+                    condition=CelCondition(expr="tool.ok && has(booking.slot_1)"),
+                ),
+                Edge(
+                    id="e-no-slots",
+                    source="booking_slots",
+                    target="booking_confirm",
+                    order=2,
+                    condition=ElseCondition(),
+                ),
+                Edge(
+                    id="e-slot-picked",
+                    source="booking_offer",
+                    target="booking_choice",
+                    order=1,
+                    condition=LlmCondition(text="has picked one of the offered times"),
+                ),
+                Edge(
+                    id="e-no-slot-suits",
+                    source="booking_offer",
+                    target="booking_confirm",
+                    order=2,
+                    condition=LlmCondition(text="wants none of the offered times"),
+                ),
+                Edge(id="e-slot-chosen", source="booking_choice", target="booking_book"),
+                Edge(
+                    id="e-booked",
+                    source="booking_book",
+                    target="booking_booked",
+                    order=1,
+                    condition=CelCondition(expr="tool.ok"),
+                ),
+                Edge(
+                    id="e-booking-failed",
+                    source="booking_book",
+                    target="booking_confirm",
+                    order=2,
+                    condition=ElseCondition(),
+                ),
+                Edge(
+                    id="e-read-back",
+                    source="booking_booked",
+                    target="booked",
+                    order=1,
+                    condition=LlmCondition(text="has nothing else"),
+                ),
                 Edge(
                     id="e-booking-done",
                     source="booking_confirm",
@@ -547,6 +779,7 @@ TEMPLATES: dict[str, Template] = {
             "Adds an example clinic document to Knowledge.",
             build=vet_clinic,
             knowledge=(VET_CLINIC_DOC,),
+            tools=(CALCOM_FIND, CALCOM_BOOK),
         ),
         Template(
             id="blank",

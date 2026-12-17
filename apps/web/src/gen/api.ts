@@ -222,7 +222,8 @@ export interface paths {
     /**
      * Create Agent
      * @description Create an agent from a template bundle: its spec, its knowledge documents (added to the
-     *     workspace once and attached) and its scenarios, in one transaction (v1-launch FR-6).
+     *     workspace once and attached), its gallery tools (added once, v1-launch T-3) and its
+     *     scenarios, in one transaction (v1-launch FR-6).
      */
     post: operations['create_agent_v1_agents_post']
     delete?: never
