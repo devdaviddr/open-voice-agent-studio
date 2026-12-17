@@ -277,6 +277,9 @@ class TextSession:
     # Confirm-first calls waiting for the caller's yes: tool_id -> {args, turn} (spec/tools FR-8).
     pending_confirm: dict[str, dict[str, Any]] = field(default_factory=dict)
     goto: str | None = None  # set by the go_to_node tool, applied after the reply
+    # A Tool call node's wait message came between the caller's turn and the next step, which
+    # still owes them a reply (v1-launch T-3).
+    reply_owed: bool = False
 
     history: list[dict[str, Any]] = field(default_factory=list)
     summary: str = ""
@@ -378,8 +381,8 @@ class TextSession:
                     render(node.data.message, self.variables), voice=self.spec.settings.voice
                 )
             await self.end(node.data.outcome)
-        elif (
-            isinstance(node, AgentStepNode) and self.history and self.history[-1]["role"] == "user"
+        elif isinstance(node, AgentStepNode) and (
+            self.reply_owed or (self.history and self.history[-1]["role"] == "user")
         ):
             await self._respond()
 
@@ -503,6 +506,7 @@ class TextSession:
     async def _respond(self) -> None:
         node = self.nodes[self.current]
         assert isinstance(node, AgentStepNode)
+        self.reply_owed = False
         voice = (
             node.data.overrides.voice if node.data.overrides else None
         ) or self.spec.settings.voice
@@ -879,6 +883,11 @@ class TextSession:
             result = {"ok": False, "status": "limit", "error": "Tool call limit reached."}
         else:
             if tool.wait_message:
+                # Only raise the flag: a second wait message in a row follows the first one,
+                # not the caller, and must not clear the reply the caller is still owed.
+                self.reply_owed = self.reply_owed or (
+                    bool(self.history) and self.history[-1]["role"] == "user"
+                )
                 await self._say(
                     render(tool.wait_message, self.variables), voice=self.spec.settings.voice
                 )

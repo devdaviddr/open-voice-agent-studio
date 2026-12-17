@@ -4,6 +4,7 @@ import { CircleAlert, Plus, Trash2 } from 'lucide-react'
 import { cn } from 'cn'
 import type { VariableDef } from '@/gen/agent-spec'
 import { knowledgeQuery } from '@/api/knowledge'
+import { voicesQuery } from '@/api/tts'
 import { StatusBadge } from '@/routes/knowledge-page'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -19,19 +20,9 @@ import { KINDS } from './flow-components'
 import { useShallow } from 'zustand/react/shallow'
 import { MemoriesSheet } from './memories'
 import { ToolNodeInspector } from './tool-node-inspector'
+import { StartValues } from './start-values'
 import { StepTools, ToolsSection } from './tools-section'
 import { useBuilder } from './store'
-
-type VoiceList = { default: string; voices: string[] }
-const voicesQuery = {
-  queryKey: ['voices'],
-  queryFn: async (): Promise<VoiceList> => {
-    const res = await fetch('/api/v1/voices')
-    if (!res.ok) throw new Error('Voices unavailable')
-    return res.json()
-  },
-  staleTime: Infinity,
-}
 
 function Field({
   label,
@@ -426,6 +417,18 @@ function NodeInspector({ node }: { node: FlowNode }) {
             rows={3}
             value={node.data.first_message ?? ''}
             onChange={(e) => set({ first_message: e.target.value || null })}
+          />
+        </Field>
+      )}
+      {node.type === 'start' && (
+        <Field
+          label="Initial values"
+          hint='Set when a call starts. Numbers as they are, text in quotes, such as 123456 or "Australia/Sydney".'
+        >
+          <StartValues
+            value={node.data.set ?? {}}
+            variables={variables.map((v) => v.name)}
+            onChange={(next) => set({ set: next })}
           />
         </Field>
       )}

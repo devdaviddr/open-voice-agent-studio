@@ -1,11 +1,18 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { Bot, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
-import type { AgentSummary } from '@/gen/api'
-import { agentsQuery, useCreateAgent, useDeleteAgent, useDuplicateAgent, useRenameAgent } from '@/api/agents'
+import type { AgentSummary, AgentTemplate } from '@/gen/api'
+import {
+  agentTemplatesQuery,
+  agentsQuery,
+  useCreateAgent,
+  useDeleteAgent,
+  useDuplicateAgent,
+  useRenameAgent,
+} from '@/api/agents'
 import { PageHeader } from '@/components/layout/app-shell'
 import {
   AlertDialog,
@@ -39,19 +46,14 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { assistantIntent } from '@/api/assistant'
 
-const TEMPLATES = [
-  {
-    id: 'receptionist',
-    name: 'Dental receptionist',
-    text: 'Books visits, answers clinic questions, handles emergencies.',
-  },
-  { id: 'blank', name: 'Blank', text: 'Start, one conversation step, End.' },
-  {
-    id: 'describe',
-    name: 'Describe it',
-    text: 'Tell the assistant what you need; it asks a few questions, then builds it for you.',
-  },
-] as const
+// Not a template: a blank agent that the assistant then builds from a brief (assistant FR-1).
+const DESCRIBE = {
+  id: 'describe',
+  name: 'Describe it',
+  description: 'Tell the assistant what you need; it asks a few questions, then builds it for you.',
+} as const
+
+type StartingPoint = AgentTemplate['id'] | typeof DESCRIBE.id
 
 const timeAgo = (iso: string) => {
   const s = (Date.now() - new Date(iso).getTime()) / 1000
@@ -151,7 +153,9 @@ export function AgentsPage() {
 
 function CreateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const [name, setName] = useState('')
-  const [template, setTemplate] = useState<(typeof TEMPLATES)[number]['id']>('receptionist')
+  const [template, setTemplate] = useState<StartingPoint>('receptionist')
+  const { data: templates = [] } = useQuery({ ...agentTemplatesQuery, enabled: open })
+  const startingPoints = [...templates, DESCRIBE]
   const [brief, setBrief] = useState('')
   const create = useCreateAgent()
   const navigate = useNavigate()
@@ -197,7 +201,7 @@ function CreateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
           </div>
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-medium">Start from</legend>
-            {TEMPLATES.map((t) => (
+            {startingPoints.map((t) => (
               <label
                 key={t.id}
                 className={cn(
@@ -214,7 +218,7 @@ function CreateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
                 />
                 <span>
                   <span className="block font-medium">{t.name}</span>
-                  <span className="text-muted-foreground block text-xs">{t.text}</span>
+                  <span className="text-muted-foreground block text-xs">{t.description}</span>
                 </span>
               </label>
             ))}

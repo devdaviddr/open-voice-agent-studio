@@ -107,9 +107,9 @@ jobs:
         run: scripts/ci/egress.sh block
       - name: Text e2e, offline
         run: make e2e-run
-      - name: Voice e2e (T-10), offline
+      - name: Voice e2e (T-10) and the vet question scenario in voice (v1-launch T-5), offline
         if: ${{ !cancelled() && steps.block.outcome == 'success' }}
-        run: scripts/ci/egress.sh netns uv run --frozen --no-sync pytest -q services/runtime/tests/test_voice_t10_ci_e2e.py
+        run: scripts/ci/egress.sh netns uv run --frozen --no-sync pytest -q services/runtime/tests/test_voice_t10_ci_e2e.py services/runtime/tests/test_v1_launch_t5_voice.py
       - name: No container tried to reach the internet
         if: always()
         run: scripts/ci/egress.sh report
