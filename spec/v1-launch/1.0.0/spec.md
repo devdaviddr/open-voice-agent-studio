@@ -11,7 +11,7 @@ updated: 2026-12-17
 
 > **Stage 1 · SPECIFY.** Drafted on 2026-12-17 from the maintainer's v1.0 call, with Matt Pocock's
 > `to-spec` flow mapped onto this repo's process (`docs/agents/issue-tracker.md`). Terms in bold are
-> defined in `GLOSSARY.md`. Draft: only the maintainer approves it, by merging its PR.
+> defined in `GLOSSARY.md`. Approved by the maintainer on the 2026-12-17 call.
 
 ## 1. Problem & context
 
