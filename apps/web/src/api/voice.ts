@@ -1,4 +1,5 @@
 import type { components } from '@/gen/api'
+import { formatMs, turnBreakdown } from '@/lib/latency'
 import { api } from './client'
 import { startSession, type SessionTarget } from './sessions'
 
@@ -304,6 +305,37 @@ export function transcriptItems(events: Event[]): VoiceTranscriptItem[] {
     const text = e.payload?.text
     if (typeof text !== 'string' || !text.trim()) continue
     items.push({ seq: e.seq, kind: e.type === 'user_message' ? 'user' : 'agent', text })
+  }
+  return items
+}
+
+/**
+ * Live call activity (v1-launch FR-14): stored voice events after `afterSeq` as the console shows
+ * them, the same for a microphone or a simulated call. Spoken turns become transcript rows, each
+ * `turn_latency` a latency line, and other engine events (nodes, tools, knowledge, errors) pass
+ * through flat, as the text console receives them. Speaking-state events only drive indicators.
+ */
+export type VoiceFeedItem =
+  | VoiceTranscriptItem
+  | { seq: number; kind: 'latency'; text: string }
+  | { seq: number; kind: 'event'; event: Record<string, unknown> }
+
+const QUIET_EVENTS = new Set(['speaking_started', 'speaking_stopped', 'user_speaking', 'token'])
+
+export function voiceFeed(events: Event[], afterSeq = 0): VoiceFeedItem[] {
+  const items: VoiceFeedItem[] = []
+  for (const e of events) {
+    if (e.seq <= afterSeq || QUIET_EVENTS.has(e.type)) continue
+    if (e.type === 'user_message' || e.type === 'assistant_message') {
+      items.push(...transcriptItems([e]))
+    } else if (e.type === 'turn_latency') {
+      const p = e.payload as { e2e_ms?: number | null }
+      items.push({
+        seq: e.seq,
+        kind: 'latency',
+        text: `turn latency ${formatMs(p.e2e_ms)} (${turnBreakdown({ seq: e.seq, ...e.payload })})`,
+      })
+    } else items.push({ seq: e.seq, kind: 'event', event: { type: e.type, ...e.payload } })
   }
   return items
 }
