@@ -1,107 +1,27 @@
 """Create, read, edit, duplicate and delete an agent's eval scenarios, and turn a finished
-test-console session into one (evals FR-1, FR-2, FR-3, NFR-4)."""
+test-console session into one (evals FR-1, FR-2, FR-3, NFR-4). A persona scenario also gives the
+simulated caller its lines (v1-launch T-7, FR-11)."""
 
+import logging
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ovas_api.auth import CurrentUser, Db
+from ovas_api.evals import caller
+from ovas_api.evals.scenarios import ScenarioIn, new_scenario
 from ovas_api.models import Scenario, Session, SessionEvent
 from ovas_api.routes.agents import get_agent
+from ovas_api.routes.llm import resolve_llm
+from ovas_core.engine import LlmError
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/agents/{agent_id}/scenarios", tags=["scenarios"])
-
-AudioPreset = Literal["clean", "noisy", "phone_band", "hesitant"]
-
-
-class ScriptedCaller(BaseModel):
-    """The caller says these lines in order (evals FR-2)."""
-
-    kind: Literal["scripted"]
-    turns: list[Annotated[str, Field(min_length=1, max_length=1000)]] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def _no_blank_turns(self) -> "ScriptedCaller":
-        if any(not turn.strip() for turn in self.turns):
-            raise ValueError("A scripted turn cannot be blank.")
-        return self
-
-
-class PersonaCaller(BaseModel):
-    """The workspace LLM improvises toward a goal (evals FR-2)."""
-
-    kind: Literal["persona"]
-    goal: str = Field(min_length=1, max_length=500)
-    description: str = Field(default="", max_length=2000)
-    max_turns: int = Field(default=8, ge=1, le=30)
-
-
-Caller = Annotated[ScriptedCaller | PersonaCaller, Field(discriminator="kind")]
-
-
-class ExactOutcome(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["exact"] = "exact"
-    on: Literal["outcome"]
-    equals: str
-
-
-class ExactVariable(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["exact"] = "exact"
-    on: Literal["variable"]
-    name: str = Field(min_length=1, max_length=100)
-    equals: Any = None
-    present: bool | None = None
-
-
-class ExactTool(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["exact"] = "exact"
-    on: Literal["tool"]
-    name: str = Field(min_length=1, max_length=100)
-    called: bool
-
-
-class ExactNode(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["exact"] = "exact"
-    on: Literal["node"]
-    node_id: str = Field(min_length=1, max_length=100)
-    visited: bool
-
-
-class JudgedCheck(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["judged"]
-    text: str = Field(min_length=1, max_length=1000)
-
-
-Check = ExactOutcome | ExactVariable | ExactTool | ExactNode | JudgedCheck
-
-
-class ScenarioIn(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
-    mode: Literal["text", "voice"] = "text"
-    caller: Caller
-    checks: list[Check] = Field(default_factory=list)
-    audio_presets: list[AudioPreset] = Field(default_factory=list)
-    caller_voice_id: str | None = Field(default=None, max_length=100)
-
-    @model_validator(mode="after")
-    def _match_mode_to_caller(self) -> "ScenarioIn":
-        if self.mode == "voice":
-            if self.caller.kind != "scripted":
-                raise ValueError("Voice scenarios use scripted turns.")
-            if not self.audio_presets:
-                raise ValueError("Voice scenarios need at least one audio preset.")
-        else:
-            self.audio_presets = []  # presets only mean anything for a voice run
-        return self
 
 
 class ScenarioOut(ScenarioIn):
@@ -115,6 +35,24 @@ class FromSession(BaseModel):
 
     session_id: uuid.UUID
     name: str | None = Field(default=None, max_length=120)
+
+
+class CallLine(BaseModel):
+    """One spoken turn of the call so far, as the console's transcript shows it."""
+
+    speaker: Literal["caller", "agent"]
+    text: str = Field(max_length=4000)
+
+
+class CallSoFar(BaseModel):
+    lines: list[CallLine] = Field(default_factory=list, max_length=200)
+
+
+class CallerLine(BaseModel):
+    """The persona's next line, and whether the caller hangs up after it (FR-11, FR-12)."""
+
+    say: str
+    done: bool
 
 
 def to_out(scenario: Scenario) -> ScenarioOut:
@@ -165,16 +103,7 @@ async def create_scenario(
     agent_id: uuid.UUID, body: ScenarioIn, principal: CurrentUser, db: Db
 ) -> ScenarioOut:
     await get_agent(db, principal, agent_id)
-    scenario = Scenario(
-        workspace_id=principal.workspace_id,
-        agent_id=agent_id,
-        name=body.name,
-        mode=body.mode,
-        caller=body.caller.model_dump(mode="json"),
-        checks=[check.model_dump(mode="json", exclude_none=True) for check in body.checks],
-        audio_presets=list(body.audio_presets),
-        caller_voice_id=body.caller_voice_id,
-    )
+    scenario = new_scenario(principal.workspace_id, agent_id, body)
     db.add(scenario)
     await db.commit()
     await db.refresh(scenario)
@@ -260,6 +189,36 @@ async def replace_scenario(
     await db.commit()
     await db.refresh(scenario)
     return to_out(scenario)
+
+
+@router.post("/{scenario_id}/caller-line")
+async def next_caller_line(
+    agent_id: uuid.UUID,
+    scenario_id: uuid.UUID,
+    body: CallSoFar,
+    principal: CurrentUser,
+    db: Db,
+) -> CallerLine:
+    """The simulated caller's next line from a persona scenario, given the call so far, using the
+    workspace's LLM (v1-launch T-7; FR-11, FR-12)."""
+    scenario = await get_scenario(db, principal, agent_id, scenario_id)
+    persona: dict[str, Any] = scenario.caller
+    if persona.get("kind") != "persona":
+        raise HTTPException(
+            422, "Only a persona scenario improvises its lines; this one is scripted."
+        )
+    llm = await resolve_llm(db, principal.workspace_id)
+    lines = [(line.speaker, text) for line in body.lines if (text := line.text.strip())]
+    try:
+        say, done = await caller.persona_line(llm, persona, lines)
+    except LlmError as e:  # the failure kind only: never the endpoint's reply or the key
+        log.warning("Persona caller line failed: %s", e.failure)
+        raise HTTPException(
+            502,
+            "The workspace LLM did not give the caller's next line "
+            f"({e.failure}). Check Settings → LLM, then try again.",
+        ) from None
+    return CallerLine(say=say, done=done)
 
 
 @router.post("/{scenario_id}/duplicate", status_code=201)

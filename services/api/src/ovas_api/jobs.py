@@ -4,8 +4,6 @@ The worker claims one pending row at a time with SKIP LOCKED, so several API pro
 the table. Rows left `running` by a crash are re-queued at start-up.
 """
 
-import asyncio
-import contextlib
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
@@ -16,6 +14,9 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ovas_api.evals.runner import run_eval_job
+from ovas_api.job_queue import enqueue as enqueue
+from ovas_api.job_queue import wait_for_wake
+from ovas_api.job_queue import wake as wake
 from ovas_api.knowledge.service import index_source
 from ovas_api.memory.service import extract_for_session
 from ovas_api.models import Job
@@ -39,19 +40,6 @@ HANDLERS: dict[str, Handler] = {
     "extract_memory": _extract_memory,
     "eval_run": run_eval_job,
 }
-
-_wake = asyncio.Event()
-
-
-def enqueue(db: AsyncSession, workspace_id: uuid.UUID, kind: str, payload: dict[str, Any]) -> Job:
-    """Add a job to the session; it runs after the caller commits."""
-    job = Job(workspace_id=workspace_id, kind=kind, payload=payload, status="pending")
-    db.add(job)
-    return job
-
-
-def wake() -> None:
-    _wake.set()
 
 
 async def run_next(sessions: async_sessionmaker[AsyncSession]) -> bool:
@@ -103,6 +91,4 @@ async def worker(sessions: async_sessionmaker[AsyncSession], idle_seconds: float
             await run_pending(sessions)
         except Exception:  # database hiccup: keep the worker alive
             log.exception("job worker loop failed")
-        _wake.clear()
-        with contextlib.suppress(TimeoutError):  # idle: poll again
-            await asyncio.wait_for(_wake.wait(), timeout=idle_seconds)
+        await wait_for_wake(idle_seconds)  # idle: poll again

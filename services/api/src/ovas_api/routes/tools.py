@@ -13,7 +13,7 @@ from ovas_api.connections.tokens import connection_auth
 from ovas_api.models import Secret, SessionEvent, Tool
 from ovas_api.tools import secrets as secret_store
 from ovas_api.tools.executor import ToolResult, execute
-from ovas_api.tools.templates import ToolTemplate, templates
+from ovas_api.tools.templates import ToolTemplate, new_tool, templates
 from ovas_core.tools import SampleResponse, WebhookTool, argument_errors, secret_names
 
 router = APIRouter(prefix="/v1/tools", tags=["tools"])
@@ -137,18 +137,7 @@ async def create_from_template(body: FromTemplate, principal: CurrentUser, db: D
     taken = set(
         await db.scalars(select(Tool.name).where(Tool.workspace_id == principal.workspace_id))
     )
-    name = template.definition.name
-    n = 2
-    while name in taken:
-        name = f"{template.definition.name[:60]}_{n}"
-        n += 1
-    definition = template.definition.model_copy(update={"name": name})
-    tool = Tool(
-        workspace_id=principal.workspace_id,
-        name=name,
-        definition=definition.model_dump(mode="json"),
-        template=template.id,
-    )
+    tool = new_tool(principal.workspace_id, template, taken)
     db.add(tool)
     await db.commit()
     await db.refresh(tool)

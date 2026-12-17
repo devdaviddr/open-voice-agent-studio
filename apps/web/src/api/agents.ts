@@ -8,6 +8,13 @@ export const agentsQuery = queryOptions({
   queryFn: () => unwrap(api.GET('/v1/agents')),
 })
 
+/** The templates a new agent can start from: the API's one registry (v1-launch T-2). */
+export const agentTemplatesQuery = queryOptions({
+  queryKey: ['agent-templates'],
+  queryFn: () => unwrap(api.GET('/v1/agents/templates')),
+  staleTime: Infinity, // fixed for the life of the server
+})
+
 export const agentQuery = (id: string) =>
   queryOptions({
     queryKey: ['agents', id],

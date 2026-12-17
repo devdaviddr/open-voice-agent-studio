@@ -8,8 +8,8 @@ LLM such as Ollama). MIT licensed.
 > **Status: 0.8.1.** Build agents on the canvas or by chatting with the builder assistant, give
 > them documents, memory and tools (including Gmail, Google Calendar, Notion and Obsidian), test
 > them by typing or in real-time voice conversations, check them against saved scenarios with
-> synthetic callers, and publish versions. Skills and the published reference-stack benchmark
-> are next; see the [milestones](spec/product).
+> synthetic callers, and publish versions. What's new is in the [release notes](RELEASE.md), and
+> the path to 1.0 is on the [roadmap](ROADMAP.md).
 
 ## What you can do
 
@@ -82,6 +82,7 @@ walks through your first agent.
 - [Getting started](docs/getting-started.md)
 - [Concepts](docs/concepts.md): agents, nodes, edges, variables, versions, knowledge, memory
 - [Architecture](docs/architecture.md) and the [decision records](docs/adr)
+- [Release notes](RELEASE.md) for the current release, and the [roadmap](ROADMAP.md)
 - [Changelog](CHANGELOG.md)
 
 ## Development

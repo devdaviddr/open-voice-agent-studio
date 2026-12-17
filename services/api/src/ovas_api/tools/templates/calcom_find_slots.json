@@ -17,8 +17,8 @@
       "type": "object",
       "properties": {
         "event_type_id": {"type": "integer", "description": "The Cal.com event type ID"},
-        "start": {"type": "string", "description": "First day to search, YYYY-MM-DD"},
-        "end": {"type": "string", "description": "Last day to search, YYYY-MM-DD"}
+        "start": {"type": "string", "description": "First day to search, YYYY-MM-DD (a UTC day), or a UTC time such as 2026-12-21T13:00:00Z"},
+        "end": {"type": "string", "description": "Last day to search, YYYY-MM-DD (a UTC day), or a UTC time such as 2026-12-22T12:59:59Z"}
       },
       "required": ["event_type_id", "start", "end"]
     },
