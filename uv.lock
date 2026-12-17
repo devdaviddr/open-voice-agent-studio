@@ -2309,7 +2309,7 @@ wheels = [
 
 [[package]]
 name = "ovas-api"
-version = "0.8.1"
+version = "0.9.0"
 source = { editable = "services/api" }
 dependencies = [
     { name = "alembic" },
@@ -2350,7 +2350,7 @@ requires-dist = [
 
 [[package]]
 name = "ovas-core"
-version = "0.8.1"
+version = "0.9.0"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "cel-python" },
@@ -2369,7 +2369,7 @@ requires-dist = [
 
 [[package]]
 name = "ovas-runtime"
-version = "0.8.1"
+version = "0.9.0"
 source = { editable = "services/runtime" }
 dependencies = [
     { name = "fastapi" },
@@ -2394,7 +2394,7 @@ requires-dist = [
 
 [[package]]
 name = "ovas-stt-whisper"
-version = "0.8.1"
+version = "0.9.0"
 source = { editable = "providers/stt-whisper" }
 dependencies = [
     { name = "av" },
@@ -2413,7 +2413,7 @@ requires-dist = [
 
 [[package]]
 name = "ovas-tts-kokoro"
-version = "0.8.1"
+version = "0.9.0"
 source = { editable = "providers/tts-kokoro" }
 dependencies = [
     { name = "fastapi" },
