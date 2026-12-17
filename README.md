@@ -5,10 +5,10 @@ workflow on a visual canvas, give it knowledge and memory, test it by talking to
 immutable versions. Runs fully on local models by default (Kokoro, Whisper, any OpenAI-compatible
 LLM such as Ollama). MIT licensed.
 
-> **Status: 0.8.1.** Build agents on the canvas or by chatting with the builder assistant, give
-> them documents, memory and tools (including Gmail, Google Calendar, Notion and Obsidian), test
-> them by typing or in real-time voice conversations, check them against saved scenarios with
-> synthetic callers, and publish versions. What's new is in the [release notes](RELEASE.md), and
+> **Status: 0.9.0.** Build agents on the canvas or by chatting with the builder assistant, give
+> them documents, memory and tools (including Gmail, Google Calendar, Notion, Obsidian, Slack and
+> Cal.com), test them by typing, in real-time voice conversations or with a simulated caller,
+> check them against saved scenarios, and publish versions. What's new is in the [release notes](RELEASE.md), and
 > the path to 1.0 is on the [roadmap](ROADMAP.md).
 
 ## What you can do

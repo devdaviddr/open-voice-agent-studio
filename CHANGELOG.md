@@ -4,6 +4,46 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-17
+
+The first release on the path to 1.0 (`spec/v1-launch`, capability #172): a vet clinic triage
+agent that books routine visits in Cal.com and alerts the on-call vet in Slack, and a simulated
+caller so two AI voices can hold a whole call in the console.
+
+### Added
+- Vet clinic triage template: sorts after-hours calls into emergencies, bookings and questions,
+  and adds an example clinic document to Knowledge once per workspace. Templates now come from
+  one registry (`GET /v1/agents/templates`) and are bundles of a spec, documents, gallery tools
+  and scenarios, created in one transaction.
+- Slack alert: an emergency posts to the on-call vet through the Slack gallery tool (secret
+  `SLACK_WEBHOOK_PATH`) while the caller hears a wait message; without the secret the call still
+  ends with the right advice.
+- Cal.com booking: a routine call finds free times on the caller's day (the clinic's own day, set by
+  `clinic.time_zone`), offers them, books the one
+  they pick (secret `CALCOM_API_KEY`, event type in the Start step's `calcom.event_type_id`), and
+  falls back to a booking request read back to the caller when there is no key or no free time.
+- Vet scenarios: three personas and three scripted voice scenarios on the `phone_band` preset, one
+  per path, with checks that hold with or without the Slack and Cal.com keys. CI's offline voice
+  step runs the question scenario through the real voice pipeline on fakes.
+- Simulate a caller in the test console: pick a scenario and a caller voice, and the studio speaks
+  its scripted lines, or its persona's improvised ones, as the call's microphone, taking turns with
+  the agent. Both voices play in the browser. New `POST /v1/agents/{id}/scenarios/{id}/caller-line`.
+- The Start step's initial values can be edited on the canvas.
+- Pre-release versions: `scripts/version.py set 1.0.0-rc.1` writes the semver form to the web
+  package and the PEP 440 form (`1.0.0rc1`) to the Python packages, and `check` compares them.
+- `RELEASE.md` explains the current release in plain words, with earlier notes in
+  `docs/releases/`, and `ROADMAP.md` shows the path to 1.0 and what comes after.
+
+### Fixed
+- An agent step after a tool's wait message now answers the caller's turn, also when two tools
+  with wait messages run in a row.
+- The console's live transcript during a voice call follows the right session.
+
+### Upgrading
+- No database migration. To try the vet agent's alert and booking, add the secrets
+  `SLACK_WEBHOOK_PATH` and `CALCOM_API_KEY` in Settings and set `calcom.event_type_id` in the
+  agent's Start step.
+
 ## [0.8.1] - 2026-12-17
 
 ### Fixed

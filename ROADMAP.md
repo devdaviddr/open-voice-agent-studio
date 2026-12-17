@@ -14,7 +14,7 @@ and the work is tracked under [#172](https://github.com/devdaviddr/open-voice-ag
 | Release | What it brings | Status |
 | --- | --- | --- |
 | 0.8.1 | Scenario evals with synthetic callers, engine reliability on small local models, one version across every package | Released |
-| 0.9.0 | A vet clinic triage template with its knowledge, a Slack alert for urgent cases, Cal.com booking for routine ones, vet scenarios on phone-quality audio, and a simulated caller (scripted or improvised) for two-voice test calls ([#181](https://github.com/devdaviddr/open-voice-agent-studio/issues/181)) | In progress |
+| 0.9.0 | A vet clinic triage template with its knowledge, a Slack alert for urgent cases, Cal.com booking for routine ones, vet scenarios on phone-quality audio, and a simulated caller (scripted or improvised) for two-voice test calls ([#181](https://github.com/devdaviddr/open-voice-agent-studio/issues/181)) | Released |
 | 0.9.x | Fixes found on the way to 1.0, if any | As needed |
 | 1.0.0-rc.1 | A fresh-install check in CI, a polished README and the stability promise. Feature freeze starts ([#184](https://github.com/devdaviddr/open-voice-agent-studio/issues/184)) | Planned |
 | 1.0.0-rc.N | Only fixes from the fresh install and the demo rehearsal ([#185](https://github.com/devdaviddr/open-voice-agent-studio/issues/185)) | Planned |
