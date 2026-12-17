@@ -8,31 +8,52 @@ updated: 2026-12-17
 
 # v1.0 launch: vet clinic demo and simulated caller — Task Backlog
 
-> **Stage 3 · BREAK INTO TASKS.** Tracer-bullet tickets from `to-tickets`. T-1 and T-5 have no
-> blockers and can start in parallel. Each T-N becomes one GitHub issue once the maintainer approves
-> the breakdown; blocking edges become native issue dependencies. Issues are not filed yet.
+> **Stage 3 · BREAK INTO TASKS.** Tracer-bullet tickets from `to-tickets`, grouped by release (see
+> plan §Release path). T-1, T-2, T-6 and T-8 have no blockers and can start in parallel. Tags and
+> GitHub releases are made on the maintainer's computer. Each T-N becomes one GitHub issue once the
+> maintainer approves the breakdown; blocking edges become native issue dependencies. Issues are not
+> filed yet.
 
-| # | Ticket | Serves | Blocked by | Labels | Issue |
+| # | Ticket | Release | Serves | Blocked by | Labels |
 | --- | --- | --- | --- | --- | --- |
-| T-1 | Create the vet clinic triage agent from a template, with its knowledge | FR-1, FR-2, FR-5, FR-6 | — | feature, ready-for-agent | draft |
-| T-2 | An urgent call pings the on-call vet in Slack | FR-3, FR-8 | T-1 | feature, ready-for-agent | draft |
-| T-3 | A routine call lands in the clinic calendar | FR-4, FR-8 | T-1 | feature, ready-for-agent | draft |
-| T-4 | The vet scenarios pass on phone-quality audio | FR-7 | T-2, T-3 | feature, ready-for-agent | draft |
-| T-5 | Simulate a scripted caller in the console, both voices audible | FR-9, FR-10, FR-12–FR-15 | — | feature, ready-for-agent | draft |
-| T-6 | Let the simulated caller improvise from a persona | FR-7 (personas), FR-11 | T-1, T-5 | feature, ready-for-agent | draft |
-| T-7 | Prove a fresh install works, in CI | FR-16, FR-17 | T-1 | chore, ready-for-agent | draft |
-| T-8 | Rewrite the README for v1.0 | FR-18 | T-6, T-7 | chore, ready-for-agent | draft |
-| T-9 | Record the demo clip and publish the release | — | T-4, T-6, T-8 | chore, ready-for-human | draft |
+| T-1 | Accept pre-release versions in the version tooling | 0.9.0 | FR-19 | — | chore, ready-for-agent |
+| T-2 | Create the vet clinic triage agent from a template, with its knowledge | 0.9.0 | FR-1, FR-2, FR-5, FR-6 | — | feature, ready-for-agent |
+| T-3 | An urgent call pings the on-call vet in Slack | 0.9.0 | FR-3, FR-8 | T-2 | feature, ready-for-agent |
+| T-4 | A routine call lands in the clinic calendar | 0.9.0 | FR-4, FR-8 | T-2 | feature, ready-for-agent |
+| T-5 | The vet scenarios pass on phone-quality audio | 0.9.0 | FR-7 | T-3, T-4 | feature, ready-for-agent |
+| T-6 | Simulate a scripted caller in the console, both voices audible | 0.9.0 | FR-9, FR-10, FR-12–FR-15 | — | feature, ready-for-agent |
+| T-7 | Let the simulated caller improvise from a persona | 0.9.0 | FR-7, FR-11 | T-2, T-6 | feature, ready-for-agent |
+| T-8 | Add ROADMAP.md and RELEASE.md, linked from the README | 0.9.0 | FR-23, FR-24 | — | chore, ready-for-agent |
+| T-9 | Release 0.9.0 | 0.9.0 | FR-21 | T-1 to T-8 | chore, ready-for-agent (tag: maintainer) |
+| T-10 | Prove a fresh install works, in CI | 1.0.0-rc.1 | FR-16, FR-17 | T-9 | chore, ready-for-agent |
+| T-11 | Polish the README for v1.0 | 1.0.0-rc.1 | FR-18, FR-20 | T-9, T-10 | chore, ready-for-agent |
+| T-12 | Release 1.0.0-rc.1 | 1.0.0-rc.1 | FR-21, FR-22 | T-10, T-11 | chore, ready-for-agent (tag: maintainer) |
+| T-13 | Rehearse the demo on the release candidate and record the clip | 1.0.0-rc.N | FR-22 | T-12 | chore, ready-for-human |
+| T-14 | Release 1.0.0 | 1.0.0 | FR-21, FR-22 | T-13 | chore, ready-for-agent (tag: maintainer) |
 
 ## Ticket drafts
 
-### T-1: Create the vet clinic triage agent from a template, with its knowledge
+### T-1: Accept pre-release versions in the version tooling
+
+**What to build:** `scripts/version.py set 1.0.0-rc.1` writes the semver form to the web package and
+the PEP 440 form to the Python packages; `check` treats them as equal and requires a matching
+CHANGELOG entry and tag. Today the tooling accepts only `X.Y.Z`, so no release candidate can be cut
+without this.
+
+**Acceptance criteria**
+- [ ] `set 1.0.0-rc.1` then `check --tag v1.0.0-rc.1` passes after `uv lock` (AC-11).
+- [ ] A mismatched tag or a missing `## [1.0.0-rc.1]` entry fails.
+- [ ] Plain `X.Y.Z` keeps working; the script's tests cover both.
+
+**Blocked by:** None (can start immediately).
+
+### T-2: Create the vet clinic triage agent from a template, with its knowledge
 
 **What to build:** On the agents page a builder picks "Vet clinic triage" and gets an agent whose flow
 greets the caller, sorts the call into emergency, routine booking or question, and routes to three
 paths. The clinic's knowledge document (hours, prices, what counts as an emergency, location) is added
 to the workspace knowledge base with it, once, and the question path answers from it. The emergency and
-booking paths end politely for now; T-2 and T-3 add their tools. Prefactor first: one template
+booking paths end politely for now; T-3 and T-4 add their tools. Prefactor first: one template
 registry read by both the API and the agents page, and templates that can carry knowledge and
 scenarios.
 
@@ -45,7 +66,7 @@ scenarios.
 
 **Blocked by:** None (can start immediately).
 
-### T-2: An urgent call pings the on-call vet in Slack
+### T-3: An urgent call pings the on-call vet in Slack
 
 **What to build:** On the emergency path the agent collects the pet's name and species, what
 happened and a callback number, says a wait message while it posts an alert with the gallery's Slack
@@ -58,9 +79,9 @@ the tool's error names it and the agent still finishes the call.
 - [ ] With `SLACK_WEBHOOK_PATH` unset, the error names it and the call continues (AC-3).
 - [ ] The webhook path never appears in the spec, events or logs.
 
-**Blocked by:** T-1.
+**Blocked by:** T-2.
 
-### T-3: A routine call lands in the clinic calendar
+### T-4: A routine call lands in the clinic calendar
 
 **What to build:** On the booking path the agent collects the pet, the reason and a preferred day,
 offers free times from the clinic calendar, creates the event once the caller accepts one, and reads
@@ -72,9 +93,9 @@ confirm.
 - [ ] Without it, the call ends with a booking request and the error names what to connect.
 - [ ] Engine tests cover both cases with a fake tool.
 
-**Blocked by:** T-1.
+**Blocked by:** T-2.
 
-### T-4: The vet scenarios pass on phone-quality audio
+### T-5: The vet scenarios pass on phone-quality audio
 
 **What to build:** The template brings three voice scenarios (emergency, booking, question) with exact
 or judged checks on the `phone_band` preset, and an eval run of them passes on the reference stack.
@@ -84,9 +105,9 @@ or judged checks on the `phone_band` preset, and an eval run of them passes on t
 - [ ] An eval run of the three passes 3 of 3 on the reference stack (AC-5).
 - [ ] The CI e2e job runs at least the question scenario in voice.
 
-**Blocked by:** T-2, T-3.
+**Blocked by:** T-3, T-4.
 
-### T-5: Simulate a scripted caller in the console, both voices audible
+### T-6: Simulate a scripted caller in the console, both voices audible
 
 **What to build:** In the console's voice mode a builder picks one of the agent's scenarios and
 presses "Simulate a caller". The studio speaks the scripted turns in a Kokoro voice other than the
@@ -104,7 +125,7 @@ vet agent exists.
 
 **Blocked by:** None (can start immediately).
 
-### T-6: Let the simulated caller improvise from a persona
+### T-7: Let the simulated caller improvise from a persona
 
 **What to build:** A persona scenario drives the simulated caller: each line comes from a new API
 endpoint that runs the existing persona caller with the workspace's LLM, given the call so far, and
@@ -116,9 +137,36 @@ by a panicked owner whose dog ate chocolate.
 - [ ] A persona call with the chocolate persona reaches the Slack alert and ends by itself.
 - [ ] The vet template adds the three personas.
 
-**Blocked by:** T-1, T-5.
+**Blocked by:** T-2, T-6.
 
-### T-7: Prove a fresh install works, in CI
+### T-8: Add ROADMAP.md and RELEASE.md, linked from the README
+
+**What to build:** `ROADMAP.md` shows the path to 1.0 (0.9.0, the release candidates, 1.0.0) and
+what comes after (phone numbers and SIP, Skills, MCP tools, handoff to a person, using an agent from
+another device), each item linking its issue. `RELEASE.md` explains the current release in plain
+words, with a `docs/releases/` folder for earlier ones. The README links both, and the release steps
+in the product plan say to update both in every release PR.
+
+**Acceptance criteria**
+- [ ] Both files exist and the README links them (AC-13).
+- [ ] Every roadmap item after 1.0 links its issue where one exists.
+- [ ] The release steps name both files.
+
+**Blocked by:** None (can start immediately).
+
+### T-9: Release 0.9.0
+
+**What to build:** The release PR into `develop` (version set, lock, CHANGELOG, `RELEASE.md` rewritten
+for 0.9.0, roadmap updated, README status line, spec statuses), then the `Release 0.9.0` PR into
+`main`. The maintainer tags `v0.9.0` and publishes the GitHub release on their computer.
+
+**Acceptance criteria**
+- [ ] CI is green on `main` and on the `v0.9.0` tag run (AC-12).
+- [ ] The GitHub release notes match `RELEASE.md`.
+
+**Blocked by:** T-1 to T-8.
+
+### T-10: Prove a fresh install works, in CI
 
 **What to build:** A check that clones the commit into a clean directory, runs `make up` with only
 `.env.example` values, waits for every service to report healthy, creates the vet agent and runs one
@@ -128,31 +176,58 @@ text scenario. CI runs it on pull requests to `main` and on tags. Fix whatever i
 - [ ] The check passes in CI from a clean clone with no keys (AC-8).
 - [ ] It finishes within the agreed time limit.
 
-**Blocked by:** T-1.
+**Blocked by:** T-9.
 
-### T-8: Rewrite the README for v1.0
+### T-11: Polish the README for v1.0
 
 **What to build:** The README opens with a one-line pitch, a placeholder for the demo clip, a
-three-step quick start, what's in the box and the reference stack's measured latency (p50 958 ms,
-p95 1,821 ms, first measured 2026-12-13, hardware named). The getting-started doc walks through the
-vet agent and a simulated call.
+three-step quick start, what's in the box, the reference stack's measured latency (p50 958 ms,
+p95 1,821 ms, first measured 2026-12-13, hardware named) and links to the roadmap and release notes.
+A versioning note states what 1.0.0 keeps stable until 2.0.0. The getting-started doc walks through
+the vet agent and a simulated call.
 
 **Acceptance criteria**
-- [ ] The README shows the pitch, clip placeholder, quick start and latency numbers (AC-10).
+- [ ] The README shows the pitch, clip placeholder, quick start, latency and links (AC-10).
+- [ ] The stability promise is written down and linked (FR-20).
 - [ ] The quick start matches what the fresh-install check runs.
 
-**Blocked by:** T-6, T-7.
+**Blocked by:** T-9, T-10.
 
-### T-9: Record the demo clip and publish the release
+### T-12: Release 1.0.0-rc.1
 
-**What to build:** The maintainer records the two-minute demo (build on the canvas, the two-voice
-call, calendar and Slack, transcript and evals), adds the clip to the README, tags and publishes the
-release, and posts on LinkedIn.
+**What to build:** Same release steps as T-9 for `1.0.0-rc.1`, with `RELEASE.md` saying it's a
+release candidate and what to try. The maintainer tags `v1.0.0-rc.1` and publishes it as a
+pre-release. Feature freeze starts: `develop` takes only fixes until 1.0.0.
 
 **Acceptance criteria**
-- [ ] The clip is in the README and the release is published.
+- [ ] CI is green on the `v1.0.0-rc.1` tag run and the release shows as a pre-release (AC-12).
 
-**Blocked by:** T-4, T-6, T-8.
+**Blocked by:** T-10, T-11.
+
+### T-13: Rehearse the demo on the release candidate and record the clip
+
+**What to build:** The maintainer runs the fresh install and the full two-minute demo (build on the
+canvas, the two-voice call, calendar and Slack, transcript and evals) on the rc tag, files each fault
+as a fix ticket, and once a clean run is possible records the clip. Each round of fixes is released
+as the next rc (`1.0.0-rc.2` and on) with T-12's steps.
+
+**Acceptance criteria**
+- [ ] A clean run on the latest rc, with no open fix tickets.
+- [ ] The clip is recorded.
+
+**Blocked by:** T-12.
+
+### T-14: Release 1.0.0
+
+**What to build:** The last rc's code plus the version, the CHANGELOG entry, `RELEASE.md` for 1.0.0,
+the roadmap marked up to date and the clip in the README. The maintainer tags `v1.0.0`, publishes the
+release and posts the demo.
+
+**Acceptance criteria**
+- [ ] No code changes since the last rc apart from the version, docs and clip.
+- [ ] CI is green on the `v1.0.0` tag run and the release is published (AC-12).
+
+**Blocked by:** T-13.
 
 ## Definition of done (this version)
 

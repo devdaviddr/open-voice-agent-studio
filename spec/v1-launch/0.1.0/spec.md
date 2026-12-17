@@ -38,6 +38,8 @@ phone-quality audio. The demo must run on a clean install with no API keys beyon
 - The three voice scenarios pass on the `phone_band` audio preset on the **reference stack**.
 - A fresh clone reaches a working studio with `make up` in under 15 minutes with no keys, checked in
   CI, and the README tells the v1.0 story with measured latency.
+- v1.0.0 ships through a staged, semver release path: 0.9.0 for the features, then release
+  candidates (1.0.0-rc.N) that only fix, then 1.0.0, which states what it keeps stable.
 
 ## 3. Non-goals
 
@@ -45,7 +47,8 @@ phone-quality audio. The demo must run on a clean install with no API keys beyon
 - Handoff to a person (the handoff node stays hidden).
 - MCP tools (#91) and Skills (#127–#133).
 - Checking a real clinic's availability rules beyond the calendar's free times.
-- Publishing v1.0 (the tag and GitHub release are the maintainer's).
+- Tagging and publishing releases from an agent: tags and GitHub releases are made on the
+  maintainer's computer.
 
 ## 4. User scenarios
 
@@ -144,8 +147,34 @@ the transcript and the evals passing.
 - **FR-16** A fresh-install check builds and starts the stack from a clean clone with no keys, waits
   for every service to report healthy, creates the vet agent and runs one text scenario.
 - **FR-17** CI runs the fresh-install check on pull requests to `main` and on tags.
-- **FR-18** The README leads with the v1.0 pitch, a placeholder for the demo clip, a quick start and
-  the reference stack's measured latency (p50 and p95, with the date and hardware).
+- **FR-18** The README is polished for v1.0: a one-line pitch, the demo clip (a placeholder until it
+  is recorded), a three-step quick start, what's in the box, the reference stack's measured latency
+  (p50 and p95, with the date and hardware), and links to the roadmap and the release notes.
+
+### Release notes and roadmap
+
+- **FR-23** `RELEASE.md` at the repo root explains the current release in plain words: what's new,
+  who it's for, how to upgrade and known issues. Each release PR rewrites it and moves the previous
+  one to `docs/releases/<version>.md`; the GitHub release's notes come from it. `CHANGELOG.md` stays
+  the full technical record.
+- **FR-24** `ROADMAP.md` at the repo root, linked from the README, shows the path to 1.0 (0.9.0, the
+  release candidates, 1.0.0) and what comes after: phone numbers and SIP, Skills (#127–#133), MCP tools
+  (#91), handoff to a person and using an agent from another device (#135). Each release PR marks
+  what shipped.
+
+### Release path
+
+- **FR-19** The version tooling accepts pre-release versions (`X.Y.Z-rc.N`): it writes the semver
+  form to `package.json`, the equivalent PEP 440 form to the Python packages, treats the two as equal
+  when checking, and requires a matching `## [X.Y.Z-rc.N]` CHANGELOG entry and tag.
+- **FR-20** The docs state what 1.0.0 keeps stable until 2.0.0 (the agent spec format, the `/v1`
+  HTTP API, configuration names, and upgrades through migrations) and what may still change.
+- **FR-21** Each release follows the same steps: a release PR into `develop` that sets the version,
+  locks, adds the CHANGELOG entry and updates the README status line and spec statuses; a PR from
+  `develop` into `main`; CI green including the version check; then a tag and GitHub release made by
+  the maintainer, marked as a pre-release for an rc.
+- **FR-22** From 1.0.0-rc.1 on, `develop` only takes fixes until 1.0.0 is out; 1.0.0 is the last rc's
+  code plus the version, CHANGELOG and demo clip.
 
 ## 6. Non-functional requirements
 
@@ -183,22 +212,27 @@ the transcript and the evals passing.
 - **AC-8** The fresh-install check passes in CI from a clean clone with no keys (FR-16, FR-17).
 - **AC-9** "I'd like to book Bella in for her vaccinations next Tuesday" leads to a calendar event at
   a time the caller accepted, with the secret and connection set (FR-4).
-- **AC-10** The README shows the pitch, the clip placeholder, the quick start and the latency numbers
-  (FR-18).
+- **AC-10** The README shows the pitch, the clip (or its placeholder), the quick start, the latency
+  numbers and links to the roadmap and release notes (FR-18).
+- **AC-11** `version.py set 1.0.0-rc.1` then `check --tag v1.0.0-rc.1` passes, and a mismatched tag
+  or missing CHANGELOG entry fails (FR-19).
+- **AC-12** 0.9.0, 1.0.0-rc.1 and 1.0.0 each pass CI on their tag, and rc releases show as
+  pre-releases on GitHub (FR-21).
+- **AC-13** `ROADMAP.md` and `RELEASE.md` exist, the README links both, and the 0.9.0 release PR
+  updates both (FR-23, FR-24).
 
 ## 9. Open questions
 
 1. Which calendar for the booking: Google Calendar (needs a Google connection, which on a self-hosted
    install needs the maintainer's own Google OAuth client) or Cal.com (needs an API key)? Draft
    assumes Google Calendar.
-2. Release split: ship the vet demo and simulated calls as 0.9.0 and the fresh-install fixes as
-   1.0.0, or all of it as 1.0.0?
-3. Should the recorded demo use a scripted or a persona caller? Draft supports both; a persona sounds
+2. Should the recorded demo use a scripted or a persona caller? Draft supports both; a persona sounds
    more natural, a script repeats exactly.
-4. Which LLM for the recording: the reference stack's local model or a hosted one? This sets the
+3. Which LLM for the recording: the reference stack's local model or a hosted one? This sets the
    latency viewers see.
-5. Does the fresh-install check's time limit assume a warm or a cold image cache (NFR-3)?
+4. Does the fresh-install check's time limit assume a warm or a cold image cache (NFR-3)?
 
 ## Changelog
 
-- 0.1.0 (2026-12-17): first draft.
+- 0.1.0 (2026-12-17): first draft; same day, added the staged release path (0.9.0, 1.0.0-rc.N,
+  1.0.0) after the maintainer's call.

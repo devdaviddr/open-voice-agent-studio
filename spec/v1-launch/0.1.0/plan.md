@@ -71,10 +71,43 @@ new listener protocol, and the console would show a call it didn't make.
   copied from `.env.example`, polls the API's health until every service is up, creates the vet agent
   through the API and runs one text scenario. CI job on PRs to `main` and on `v*` tags.
 
-### README (FR-18)
+### README, release notes and roadmap (FR-18, FR-23, FR-24)
 
-- Lead: one-line pitch, demo clip placeholder, three-step quick start, what's in the box, measured
-  latency from #138 (p50 958 ms, p95 1,821 ms, first measured 2026-12-13, with the hardware named).
+- README order: one-line pitch, demo clip (placeholder until recorded), three-step quick start, what's
+  in the box, measured latency from #138 (p50 958 ms, p95 1,821 ms, first measured 2026-12-13, with
+  the hardware named), links to `ROADMAP.md`, `RELEASE.md`, the docs and contributing.
+- `RELEASE.md` is for people: what's new and why it matters, upgrading, known issues. `CHANGELOG.md`
+  stays the Keep a Changelog record. The GitHub release is created from `RELEASE.md`.
+- `ROADMAP.md` has three parts: now (the path to 1.0), next (after 1.0) and later, each item linking
+  its issue where one exists.
+
+### Release path (FR-19–FR-22)
+
+| Release | What ships | Tickets | Who tags |
+| --- | --- | --- | --- |
+| 0.9.0 | Pre-release support in the version tooling, vet clinic template, Slack alert, calendar booking, vet evals, simulated caller (scripted and persona), `ROADMAP.md` and `RELEASE.md` | T-1 to T-9 | Maintainer |
+| 0.9.x | Fixes found while building 1.0, if any | as needed | Maintainer |
+| 1.0.0-rc.1 | Fresh-install check in CI, polished README, stability promise; feature freeze starts | T-10 to T-12 | Maintainer, pre-release |
+| 1.0.0-rc.N | Only fixes from the fresh install and the demo rehearsal | T-13, fixes | Maintainer, pre-release |
+| 1.0.0 | Last rc's code, plus version, CHANGELOG, release notes and the demo clip | T-14 | Maintainer |
+
+- 0.9.0 is a minor: new features, nothing that worked breaks. Fixes after it are 0.9.x patches.
+- Pre-release form: semver `1.0.0-rc.1` in `package.json`, CHANGELOG and the tag; PEP 440
+  `1.0.0rc1` in the Python packages, which is what `uv` writes to the lock file. The version check
+  compares them after normalising. Today the tooling accepts only `X.Y.Z`, so T-1 has to land before
+  any rc.
+- Release steps an agent does: a `chore(release): X` PR into `develop` that runs
+  `python3 scripts/version.py set X`, `uv lock`, adds the CHANGELOG entry, rewrites `RELEASE.md`
+  (moving the old one to `docs/releases/`), marks shipped items in `ROADMAP.md`, and updates the
+  README status line and spec statuses; then the `Release X` PR from `develop` into `main` (merge commit). CI runs
+  `make check`, which includes the version check.
+- Release steps on the maintainer's computer (an agent session here can't create tags or releases):
+  `git tag -a vX -m "X"` on `main` and `git push origin vX`; wait for CI's tag run, whose version check
+  compares the tag; then `gh release create vX --notes-file <notes>`, adding `--prerelease` for an rc.
+- Rehearsal: run the fresh install and the full demo on the rc tag; every fault becomes a fix PR into
+  `develop` and, if any landed, the next rc.
+- 1.0.0 also promises stability (FR-20): breaking the agent spec format, the `/v1` API or a
+  configuration name after 1.0.0 needs 2.0.0; stored agents keep loading through migrations.
 
 ## 3. Testing decisions
 
@@ -90,6 +123,8 @@ new listener protocol, and the console would show a call it didn't make.
   limit. Persona endpoint: API test with a fake LLM (prior art: eval runner tests).
 - Voice scenarios: the existing voice eval path in CI's e2e job, `phone_band` preset.
 - Fresh install: the CI job is the test.
+- Version tooling: extend the version script's tests (set, check, tag and CHANGELOG cases) with
+  pre-release versions.
 
 ## 4. Risks
 
