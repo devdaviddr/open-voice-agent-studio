@@ -6,6 +6,8 @@ on:
   pull_request:
   push:
     branches: [develop, main]
+    # a release tag must match the packages' version (scripts/version.py check)
+    tags: ['v*']
 
 concurrency:
   group: ci-${{ github.ref }}

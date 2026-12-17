@@ -4,6 +4,18 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.1] - 2026-12-17
+
+### Fixed
+- The Kokoro and Whisper services reported version 0.1.0 on `/health` (and so in the API's
+  `/health`) on every release up to 0.8.0. They now share the app's version and read it from
+  their installed package, as the API and runtime have since #139.
+
+### Added
+- `scripts/version.py`: `set X.Y.Z` writes one version into all six packages (then `uv lock`),
+  and `check` fails if any package, the CHANGELOG or the release tag disagrees. `make check`
+  runs it, and CI now also runs on `v*` tags so a tag that doesn't match the packages fails.
+
 ## [0.8.0] - 2026-12-16
 
 Scenario evals (E1 and E2, `spec/evals`, capability #134) and engine reliability on small
