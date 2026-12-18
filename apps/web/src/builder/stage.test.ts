@@ -289,3 +289,52 @@ describe('demo stage step tags (demo-stage T-4)', () => {
     expect(s.messages[2].nodeId).toBe('triage')
   })
 })
+
+describe('demo stage ticker (demo-stage T-5)', () => {
+  const start: StageInput = { type: 'start', caller }
+  const ev = (seq: number, e: Record<string, unknown>): StageInput => ({
+    type: 'feed',
+    item: { seq, kind: 'event', event: e },
+  })
+
+  it('lists steps, branches, details and tool results in the order they fired (AC-11)', () => {
+    const s = fold([
+      start,
+      ev(1, { type: 'node_enter', node_id: 'greet' }),
+      ev(2, { type: 'variable_set', name: 'pet', value: 'Rex' }),
+      ev(3, { type: 'edge', edge_id: 'e1', condition: null }),
+      ev(4, { type: 'node_enter', node_id: 'triage' }),
+      ev(5, { type: 'tool_call', call_id: 'c1', name: 'slack_post', arguments: {} }),
+      ev(6, { type: 'tool_result', call_id: 'c1', ok: true, status: 200, latency_ms: 340 }),
+    ])
+    expect(s.ticker.map((t) => t.kind)).toEqual(['step', 'detail', 'branch', 'step', 'tool'])
+    expect(s.ticker.at(-1)).toMatchObject({ name: 'slack_post', status: 200, latencyMs: 340, ok: true })
+  })
+
+  it('shows the condition a branch took: LLM text, CEL, else, always (AC-11)', () => {
+    const cond = (c: unknown, n: number) => ev(n, { type: 'edge', edge_id: `e${n}`, condition: c })
+    const s = fold([
+      start,
+      cond({ kind: 'llm', text: 'the dog is in danger' }, 1),
+      cond({ kind: 'cel', expr: 'urgent == true' }, 2),
+      cond({ kind: 'else' }, 3),
+      cond(null, 4),
+    ])
+    expect(s.ticker.map((t) => (t.kind === 'branch' ? t.condition : ''))).toEqual([
+      'the dog is in danger',
+      'urgent == true',
+      'else',
+      'always',
+    ])
+  })
+
+  it('does not repeat an item that is polled twice, and skips rejected details (AC-11)', () => {
+    const s = fold([
+      start,
+      ev(1, { type: 'node_enter', node_id: 'greet' }),
+      ev(1, { type: 'node_enter', node_id: 'greet' }),
+      ev(2, { type: 'variable_rejected', name: 'cb', value: '1', reason: 'short' }),
+    ])
+    expect(s.ticker).toHaveLength(1)
+  })
+})

@@ -8,7 +8,7 @@ import { useCall } from './call-store'
 import { edgeTypes, nodeTypes, PHASE_LABEL, StageCanvas } from './flow-components'
 import { useBuilder } from './store'
 import type { SimulatedCallEnd } from '@/api/simulated-caller'
-import { HOPS, type Hop, type StageMessage, type StageState, type ToolCard } from './stage'
+import { HOPS, type Hop, type StageMessage, type StageState, type TickerItem, type ToolCard } from './stage'
 import { formatMs } from '@/lib/latency'
 
 const STAGE_W = 1280
@@ -172,6 +172,60 @@ function Camera({ follow }: { follow: boolean }) {
   return null
 }
 
+/** One ticker item as a short line. */
+export function tickerText(item: TickerItem, step: (id: string) => string): string {
+  switch (item.kind) {
+    case 'step':
+      return `→ ${step(item.nodeId)}`
+    case 'branch':
+      return `branch: ${item.condition}`
+    case 'detail':
+      return `${item.name} = ${typeof item.value === 'string' ? item.value : JSON.stringify(item.value)}`
+    case 'tool':
+      return `${item.name} ${String(item.status)} · ${item.latencyMs} ms`
+  }
+}
+
+/**
+ * Under the flow (FR-14): each step entered, branch taken, detail collected and tool result, in the
+ * order they fired, the strip scrolled to the newest. Items slide in only when motion is allowed.
+ */
+export function StepTicker({
+  items,
+  nodes,
+}: {
+  items: TickerItem[]
+  nodes: { id: string; type?: string; data: unknown }[]
+}) {
+  const strip = useRef<HTMLOListElement>(null)
+  useEffect(() => {
+    const el = strip.current
+    if (el) el.scrollLeft = el.scrollWidth
+  }, [items.length])
+  return (
+    <ol
+      ref={strip}
+      aria-label="Step ticker"
+      className="flex h-11 shrink-0 items-center gap-2 overflow-x-auto"
+    >
+      {items.map((item, i) => (
+        <li
+          key={item.id}
+          data-kind={item.kind}
+          aria-current={i === items.length - 1 ? 'true' : undefined}
+          className={cn(
+            'shrink-0 rounded-full border px-3 py-1 text-xs whitespace-nowrap',
+            'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4',
+            i === items.length - 1 && 'bg-primary text-primary-foreground border-primary',
+          )}
+        >
+          {tickerText(item, (id) => stepName(nodes, id) ?? id)}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 /** The flow layout (FR-12, FR-13): the call rolling on the left, the agent's live flow on the right. */
 export function FlowLayout({ stage }: { stage: StageState }) {
   const nodes = useBuilder((s) => s.nodes)
@@ -188,91 +242,94 @@ export function FlowLayout({ stage }: { stage: StageState }) {
   }, [stage.messages.length])
   const last = stage.messages.length - 1
   return (
-    <div className="flex h-full gap-4 px-6 pt-14 pb-6">
-      <ol
-        ref={list}
-        aria-label="Conversation"
-        className="flex w-[380px] shrink-0 flex-col gap-2 overflow-y-auto pr-1"
-      >
-        {stage.messages.map((m, i) => {
-          const age = last - i
-          const step = stepName(nodes, m.nodeId)
-          return (
-            <li
-              key={m.id}
-              tabIndex={0}
-              data-side={m.side}
-              data-kind={m.kind}
-              data-step={m.nodeId}
-              onMouseEnter={() => setHighlight(m.nodeId ?? null)}
-              onMouseLeave={() => setHighlight(null)}
-              onFocus={() => setHighlight(m.nodeId ?? null)}
-              onBlur={() => setHighlight(null)}
-              // Older lines fade, never below readable (FR-12).
-              style={{ opacity: age < 3 ? 1 : age < 6 ? 0.7 : 0.45 }}
-              className={cn(
-                'rounded-xl border px-3 py-1.5 text-sm',
-                m.side === 'caller' ? 'bg-secondary mr-8' : 'bg-primary/10 ml-8',
-              )}
-            >
-              <p className="text-muted-foreground flex justify-between text-[10px] tracking-wide uppercase">
-                <span>{m.side === 'caller' ? 'Caller' : 'Agent'}</span>
-                {step && <span data-testid="line-step">{step}</span>}
-              </p>
-              {m.kind === 'tool' && m.tool ? (
-                <ToolBubble tool={m.tool} />
-              ) : m.kind === 'knowledge' && m.knowledge ? (
-                <span>
-                  Knowledge “{m.knowledge.query}”: {m.knowledge.results}{' '}
-                  {m.knowledge.results === 1 ? 'result' : 'results'}
-                </span>
-              ) : (
-                m.text
-              )}
-            </li>
-          )
-        })}
-        {stage.ending && (
-          <li role="status" className="text-muted-foreground self-center pt-2 text-sm">
-            {endingLine(stage.ending, stage.outcome)}
-          </li>
-        )}
-      </ol>
-      <div className="relative min-w-0 flex-1 rounded-xl border" aria-label="Agent flow" role="group">
-        <StageCanvas.Provider value>
-          <ReactFlowProvider>
-            <ReactFlow
-              nodes={shown}
-              edges={shownEdges}
-              nodeTypes={nodeTypes}
-              edgeTypes={edgeTypes}
-              nodesDraggable={false}
-              nodesConnectable={false}
-              elementsSelectable={false}
-              panOnDrag={false}
-              zoomOnScroll={false}
-              zoomOnPinch={false}
-              zoomOnDoubleClick={false}
-              fitView
-              fitViewOptions={{ padding: 0.15 }}
-              minZoom={0.2}
-              proOptions={{ hideAttribution: true }}
-            >
-              <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
-              <Camera follow={follow} />
-            </ReactFlow>
-          </ReactFlowProvider>
-        </StageCanvas.Provider>
-        <Button
-          size="sm"
-          variant={follow ? 'default' : 'outline'}
-          aria-pressed={follow}
-          className="absolute bottom-3 left-3 z-10"
-          onClick={() => setFollow((f) => !f)}
+    <div className="flex h-full flex-col gap-3 px-6 pt-14 pb-4">
+      <div className="flex min-h-0 flex-1 gap-4">
+        <ol
+          ref={list}
+          aria-label="Conversation"
+          className="flex w-[380px] shrink-0 flex-col gap-2 overflow-y-auto pr-1"
         >
-          Follow the active step
-        </Button>
+          {stage.messages.map((m, i) => {
+            const age = last - i
+            const step = stepName(nodes, m.nodeId)
+            return (
+              <li
+                key={m.id}
+                tabIndex={0}
+                data-side={m.side}
+                data-kind={m.kind}
+                data-step={m.nodeId}
+                onMouseEnter={() => setHighlight(m.nodeId ?? null)}
+                onMouseLeave={() => setHighlight(null)}
+                onFocus={() => setHighlight(m.nodeId ?? null)}
+                onBlur={() => setHighlight(null)}
+                // Older lines fade, never below readable (FR-12).
+                style={{ opacity: age < 3 ? 1 : age < 6 ? 0.7 : 0.45 }}
+                className={cn(
+                  'rounded-xl border px-3 py-1.5 text-sm',
+                  m.side === 'caller' ? 'bg-secondary mr-8' : 'bg-primary/10 ml-8',
+                )}
+              >
+                <p className="text-muted-foreground flex justify-between text-[10px] tracking-wide uppercase">
+                  <span>{m.side === 'caller' ? 'Caller' : 'Agent'}</span>
+                  {step && <span data-testid="line-step">{step}</span>}
+                </p>
+                {m.kind === 'tool' && m.tool ? (
+                  <ToolBubble tool={m.tool} />
+                ) : m.kind === 'knowledge' && m.knowledge ? (
+                  <span>
+                    Knowledge “{m.knowledge.query}”: {m.knowledge.results}{' '}
+                    {m.knowledge.results === 1 ? 'result' : 'results'}
+                  </span>
+                ) : (
+                  m.text
+                )}
+              </li>
+            )
+          })}
+          {stage.ending && (
+            <li role="status" className="text-muted-foreground self-center pt-2 text-sm">
+              {endingLine(stage.ending, stage.outcome)}
+            </li>
+          )}
+        </ol>
+        <div className="relative min-w-0 flex-1 rounded-xl border" aria-label="Agent flow" role="group">
+          <StageCanvas.Provider value>
+            <ReactFlowProvider>
+              <ReactFlow
+                nodes={shown}
+                edges={shownEdges}
+                nodeTypes={nodeTypes}
+                edgeTypes={edgeTypes}
+                nodesDraggable={false}
+                nodesConnectable={false}
+                elementsSelectable={false}
+                panOnDrag={false}
+                zoomOnScroll={false}
+                zoomOnPinch={false}
+                zoomOnDoubleClick={false}
+                fitView
+                fitViewOptions={{ padding: 0.15 }}
+                minZoom={0.2}
+                proOptions={{ hideAttribution: true }}
+              >
+                <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
+                <Camera follow={follow} />
+              </ReactFlow>
+            </ReactFlowProvider>
+          </StageCanvas.Provider>
+          <Button
+            size="sm"
+            variant={follow ? 'default' : 'outline'}
+            aria-pressed={follow}
+            className="absolute bottom-3 left-3 z-10"
+            onClick={() => setFollow((f) => !f)}
+          >
+            Follow the active step
+          </Button>
+        </div>
       </div>
+      <StepTicker items={stage.ticker} nodes={nodes} />
     </div>
   )
 }

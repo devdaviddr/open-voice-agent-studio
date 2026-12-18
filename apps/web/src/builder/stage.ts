@@ -57,6 +57,13 @@ export type StageMessage = {
   latency?: TurnMs
 }
 
+/** One thing the agent did, in the order it happened (FR-14). */
+export type TickerItem =
+  | { id: number; kind: 'step'; nodeId: string }
+  | { id: number; kind: 'branch'; edgeId: string; condition: string }
+  | { id: number; kind: 'detail'; name: string; value: unknown }
+  | { id: number; kind: 'tool'; name: string; ok: boolean; status: string | number; latencyMs: number }
+
 export type StageState = {
   caller: CallerCard | null
   status: CallStatus
@@ -66,6 +73,8 @@ export type StageState = {
   turn: number
   /** How the call ended, once it has. */
   ending: SimulatedCallEnd | null
+  /** Steps entered, branches taken, details collected and tool results, oldest first. */
+  ticker: TickerItem[]
   /** The step the agent is on, from `node_enter`: what a line is tagged with (FR-13). */
   node: string | null
   /** The outcome the agent ended the call with, when it did. */
@@ -85,6 +94,7 @@ export const STAGE_IDLE: StageState = {
   speaking: { caller: false, agent: false },
   turn: 0,
   ending: null,
+  ticker: [],
   node: null,
   outcome: null,
   details: [],
@@ -199,7 +209,21 @@ function withHops(have: Hop[], ...more: Hop[]): Hop[] {
 function nextEvent(s: StageState, seq: number, e: Record<string, unknown>): StageState {
   switch (e.type) {
     case 'node_enter':
-      return { ...s, node: String(e.node_id) }
+      return {
+        ...s,
+        node: String(e.node_id),
+        ticker: tick(s, { id: seq, kind: 'step', nodeId: String(e.node_id) }),
+      }
+    case 'edge':
+      return {
+        ...s,
+        ticker: tick(s, {
+          id: seq,
+          kind: 'branch',
+          edgeId: String(e.edge_id),
+          condition: conditionText(e.condition),
+        }),
+      }
     case 'variable_set': {
       // A rejected value never gets here: it arrives as `variable_rejected`, which is not shown (FR-9).
       const name = String(e.name)
@@ -207,7 +231,7 @@ function nextEvent(s: StageState, seq: number, e: Record<string, unknown>): Stag
       const details = has
         ? s.details.map((d) => (d.name === name ? { name, value: e.value } : d))
         : [...s.details, { name, value: e.value }]
-      return { ...s, details }
+      return { ...s, details, ticker: tick(s, { id: seq, kind: 'detail', name, value: e.value }) }
     }
     case 'tool_call': {
       // Only workspace tools carry a call_id; built-ins have no card (as in the console).
@@ -225,8 +249,17 @@ function nextEvent(s: StageState, seq: number, e: Record<string, unknown>): Stag
     }
     case 'tool_result': {
       if (!e.call_id) return s
+      const called = s.messages.find((m) => m.tool?.callId === e.call_id)?.tool
       return {
         ...s,
+        ticker: tick(s, {
+          id: seq,
+          kind: 'tool',
+          name: called?.name ?? String(e.name ?? 'tool'),
+          ok: Boolean(e.ok),
+          status: e.status as string | number,
+          latencyMs: Number(e.latency_ms ?? 0),
+        }),
         messages: s.messages.map((m) => {
           const t = m.tool
           if (!t || t.callId !== e.call_id || t.status !== undefined) return m
@@ -270,3 +303,16 @@ function nextEvent(s: StageState, seq: number, e: Record<string, unknown>): Stag
 
 /** The step a new line belongs to: the one active now. */
 const at = (s: StageState) => (s.node ? { nodeId: s.node } : {})
+
+/** Adds a ticker item once, however often the event is polled. */
+const tick = (s: StageState, item: TickerItem) =>
+  s.ticker.some((t) => t.id === item.id) ? s.ticker : [...s.ticker, item]
+
+/** The condition a branch took: an LLM condition's text, a CEL expression, else or always (FR-14). */
+function conditionText(c: unknown): string {
+  const cond = c as { kind?: string; text?: string; expr?: string } | null | undefined
+  if (!cond) return 'always'
+  if (cond.kind === 'llm') return cond.text ?? ''
+  if (cond.kind === 'cel') return cond.expr ?? ''
+  return 'else'
+}
