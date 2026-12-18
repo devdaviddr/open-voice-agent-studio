@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCall } from './call-store'
+import { DemoStage } from './stage-view'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
@@ -8,6 +10,7 @@ import {
   MicOff,
   Phone,
   Play,
+  Presentation,
   RotateCcw,
   Send,
   Square,
@@ -18,6 +21,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
+import { agentQuery } from '@/api/agents'
 import { useSaveSessionAsScenario } from '@/api/evals'
 import { NotRunnableError, sessionQuery, startSession, type SessionTarget } from '@/api/sessions'
 import { SttError, transcribe as speechToText } from '@/api/stt'
@@ -181,6 +185,7 @@ function ToolRow({ item }: { item: ToolItem }) {
 
 export function TestConsole({ agentId, onClose }: { agentId: string; onClose: () => void }) {
   const { data: versions } = useQuery(versionsQuery(agentId))
+  const { data: agent } = useQuery(agentQuery(agentId))
   const saveScenario = useSaveSessionAsScenario(agentId)
   const saveState = useBuilder((s) => s.saveState)
   const issues = useBuilder((s) => s.issues.length)
@@ -215,12 +220,17 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   const voice = useRef<VoiceCall | null>(null)
   // Simulated caller (v1-launch T-6, FR-9): the studio plays the caller on an ordinary voice call.
   const sim = useRef<SimulatedCall | null>(null)
-  const [simulated, setSimulated] = useState<{
-    voice: string
-    turn: number
-    total: number
-    speaking: boolean
-  } | null>(null)
+  // Its state lives in the shared call store, so the demo stage observes the same call (T-1).
+  const stage = useCall((s) => s.stage)
+  const callDispatch = useCall((s) => s.dispatch)
+  const simulated = stage.caller
+    ? {
+        voice: stage.caller.voice,
+        turn: stage.turn,
+        total: stage.caller.total,
+        speaking: stage.speaking.caller,
+      }
+    : null
   const agentVoice = useBuilder((s) => s.meta.settings?.voice?.voice_id ?? 'af_heart')
   const watchers = useRef<{ stop: () => void }[]>([])
   const out = useRef<HTMLAudioElement>(null)
@@ -230,7 +240,11 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     bottom.current?.scrollIntoView({ block: 'end' })
   }, [items])
   useEffect(() => {
-    return () => stop()
+    return () => {
+      stop()
+      useCall.getState().setStopCall(null)
+      useCall.getState().closeStage()
+    }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Live call activity: voice sessions store their turns, tool calls and latency as session events
@@ -249,6 +263,7 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     if (!fresh.length) return
     lastSeq.current = Math.max(...fresh.map((i) => i.seq))
     for (const i of fresh) {
+      callDispatch({ type: 'feed', item: i })
       if (i.kind === 'event') onEvent(i.event)
       else
         setItems((xs) => [
@@ -411,6 +426,7 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     let reachedLive = false
     return {
       onStatus: (s) => {
+        if (s !== 'idle') callDispatch({ type: 'status', status: s === 'failed' ? 'ended' : s })
         if (s === 'live') {
           reachedLive = true
           setStatus('live')
@@ -436,14 +452,15 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     setItems([])
     lastSeq.current = 0
     setSessionId(null)
-    setSimulated(null)
+    callDispatch({ type: 'reset' })
     setStatus('connecting')
   }
 
   function callFailed(e: unknown) {
     voice.current = null
     sim.current = null
-    setSimulated(null)
+    callDispatch({ type: 'reset' })
+    useCall.getState().closeStage()
     setStatus('idle')
     const message =
       e instanceof NotRunnableError
@@ -485,7 +502,16 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     resetForCall()
     const { caller } = choice
     const turnLimit = simulatedTurnLimit(caller)
-    setSimulated({ voice: choice.voice, turn: 0, total: turnLimit, speaking: false })
+    callDispatch({
+      type: 'start',
+      caller: {
+        name: choice.scenarioName,
+        voice: choice.voice,
+        kind: caller.kind,
+        goal: caller.kind === 'persona' ? caller.goal : (caller.turns[0] ?? ''),
+        total: turnLimit,
+      },
+    })
     // A persona hears the call so far as this session stored it (FR-11).
     const callSoFar = (signal: AbortSignal) => {
       const id = simCall.call.sessionId
@@ -509,18 +535,22 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
           `Simulated call live — the caller (${choice.voice}) plays “${choice.scenarioName}”.`,
           false,
         ),
-        onAgentSpeaking: (b) => setSpeaking((x) => ({ ...x, agent: b })),
-        onCallerSpeaking: (b) => setSimulated((x) => x && { ...x, speaking: b }),
-        onCallerLine: (_text, turn) => setSimulated((x) => x && { ...x, turn }),
+        onAgentSpeaking: (b) => {
+          setSpeaking((x) => ({ ...x, agent: b }))
+          callDispatch({ type: 'agentSpeaking', on: b })
+        },
+        onCallerSpeaking: (b) => callDispatch({ type: 'callerSpeaking', on: b }),
+        onCallerLine: (_text, turn) => callDispatch({ type: 'callerLine', turn }),
         onFinished: (reason) => {
           const note = simulatedEndNote(reason)
           if (note) setItems((xs) => [...xs, { kind: 'event', text: note }])
-          setSimulated((x) => x && { ...x, speaking: false })
+          callDispatch({ type: 'finished', reason })
           sim.current = null
         },
       },
     )
     sim.current = simCall
+    useCall.getState().setStopCall(stopSimulated)
     voice.current = simCall.call
     try {
       await simCall.start()
@@ -528,6 +558,13 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     } catch (e) {
       callFailed(e)
     }
+  }
+
+  /** Stop for a simulated call, from the console's bar or the demo stage (FR-3). */
+  function stopSimulated() {
+    stop()
+    setStatus('ended')
+    callDispatch({ type: 'status', status: 'ended' })
   }
 
   function stop() {
@@ -825,12 +862,12 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
             size="sm"
             variant="destructive"
             aria-label="Stop the simulated call"
-            onClick={() => {
-              stop()
-              setStatus('ended')
-            }}
+            onClick={stopSimulated}
           >
             <Square className="size-3.5 fill-current" /> Stop
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => useCall.getState().openStage()}>
+            <Presentation className="size-3.5" /> Demo stage
           </Button>
           <div
             role="status"
@@ -934,6 +971,7 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
       )}
       {/* Agent's live audio leg; attached by onRemoteStream during a voice call. */}
       <audio ref={out} autoPlay playsInline className="hidden" aria-label="Agent voice" />
+      <DemoStage agentName={agent?.name ?? 'Agent'} agentVoice={agentVoice} />
       {sessionId && (
         <div className="flex items-center justify-between gap-2 border-t px-4 py-2 text-[11px] text-muted-foreground">
           <p>
