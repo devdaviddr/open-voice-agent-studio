@@ -25,6 +25,7 @@ import { cn } from 'cn'
 import { toolsQuery } from '@/api/tools'
 import type { FlowEdge, FlowNode, NodeKind } from './convert'
 import { useShallow } from 'zustand/react/shallow'
+import { useCall } from './call-store'
 import { useBuilder } from './store'
 import type { Phase } from './activity'
 
@@ -81,6 +82,12 @@ function PhaseBadge({ phase, tool }: { phase: Phase; tool?: string | null }) {
 
 /** True inside read-only canvases (version view): hide the live draft's problems. */
 export const ReadOnlyCanvas = createContext(false)
+
+/**
+ * True inside the demo stage's flow (demo-stage FR-12): read-only like a version view, but it keeps
+ * the live activity (active step, fired edges, visited trail) and hides the draft's problems.
+ */
+export const StageCanvas = createContext(false)
 
 export const KINDS: Record<NodeKind, { name: string; icon: LucideIcon; tint: string; hint: string }> = {
   start: {
@@ -176,7 +183,12 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
   const { id, type, selected } = props
   const node = props as unknown as FlowNode
   const readOnly = useContext(ReadOnlyCanvas)
-  const issues = useBuilder(useShallow((s) => (readOnly ? [] : s.issues.filter((i) => i.node_id === id))))
+  const onStage = useContext(StageCanvas)
+  // Pointing at a line of the call highlights its step (FR-13).
+  const highlighted = useCall((s) => onStage && s.highlight === id)
+  const issues = useBuilder(
+    useShallow((s) => (readOnly || onStage ? [] : s.issues.filter((i) => i.node_id === id))),
+  )
   const phase = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.phase : null))
   const tool = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.tool : null))
   const visited = useBuilder((s) => !readOnly && s.activity.visitedNodes.includes(id))
@@ -200,6 +212,7 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
       className={cn(
         'bg-card text-card-foreground w-60 rounded-xl border shadow-sm',
         selected && 'ring-ring ring-2',
+        highlighted && 'ring-primary ring-4',
         issues.length > 0 && 'border-destructive/60',
         visited && !phase && 'border-emerald-500/50',
         phase && `ovas-phase ovas-phase-${phase}`,
@@ -260,7 +273,8 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
   const [path, x, y] = getSmoothStepPath({ ...props, borderRadius: 14 })
   const c = props.data?.condition
   const readOnly = useContext(ReadOnlyCanvas)
-  const hasIssue = useBuilder((s) => !readOnly && s.issues.some((i) => i.edge_id === props.id))
+  const onStage = useContext(StageCanvas)
+  const hasIssue = useBuilder((s) => !readOnly && !onStage && s.issues.some((i) => i.edge_id === props.id))
   const firing = useBuilder((s) =>
     !readOnly && s.activity.firing?.edgeId === props.id ? s.activity.firing.seq : 0,
   )
@@ -295,7 +309,7 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
               hasIssue && 'border-destructive text-destructive',
             )}
             style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
-            onClick={() => !readOnly && useBuilder.getState().select({ edges: [props.id] })}
+            onClick={() => !readOnly && !onStage && useBuilder.getState().select({ edges: [props.id] })}
           >
             {props.data?.order ? (
               <span className="text-muted-foreground tabular-nums">{props.data.order}</span>

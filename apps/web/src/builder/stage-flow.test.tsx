@@ -1,0 +1,104 @@
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useCall } from './call-store'
+import { DemoStage } from './stage-view'
+import { nextStage, STAGE_IDLE, type StageInput } from './stage'
+import { useBuilder } from './store'
+import { IDLE } from './activity'
+
+const caller = {
+  name: 'Chocolate emergency',
+  voice: 'am_michael',
+  kind: 'scripted' as const,
+  goal: 'My dog ate chocolate.',
+  total: 3,
+}
+const enter = (seq: number, node: string): StageInput => ({
+  type: 'feed',
+  item: { seq, kind: 'event', event: { type: 'node_enter', node_id: node } },
+})
+const node = (id: string, label: string, x: number) =>
+  ({ id, type: 'agent_step', position: { x, y: 0 }, data: { label } }) as never
+
+beforeAll(() => {
+  // React Flow measures its container; jsdom has no ResizeObserver.
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+})
+
+function seed(layout: 'side' | 'flow') {
+  const inputs: StageInput[] = [
+    { type: 'start', caller },
+    { type: 'status', status: 'live' },
+    enter(1, 'greet'),
+    { type: 'feed', item: { seq: 2, kind: 'agent', text: 'Hello, vet clinic.' } },
+    { type: 'feed', item: { seq: 3, kind: 'user', text: 'My dog ate chocolate.' } },
+    enter(4, 'triage'),
+    { type: 'feed', item: { seq: 5, kind: 'agent', text: 'How much did she eat?' } },
+  ]
+  useBuilder.setState({
+    nodes: [node('greet', 'Greeting', 0), node('triage', 'Triage', 300)],
+    edges: [],
+    activity: { ...IDLE, nodeId: 'triage', phase: 'thinking', visitedNodes: ['greet', 'triage'] },
+  })
+  useCall.setState({ stage: inputs.reduce(nextStage, STAGE_IDLE), stageOpen: true, layout })
+}
+
+afterEach(() => {
+  useCall.setState({ stage: STAGE_IDLE, stageOpen: false, layout: 'side', highlight: null })
+  useBuilder.setState({ nodes: [], edges: [], activity: IDLE })
+})
+
+describe('DemoStage flow layout (demo-stage T-4)', () => {
+  it('shows the call with each line tagged by its step beside the flow (AC-10)', () => {
+    seed('flow')
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    const lines = screen.getByLabelText('Conversation').querySelectorAll('li[data-step]')
+    expect([...lines].map((l) => l.getAttribute('data-step'))).toEqual(['greet', 'greet', 'triage'])
+    expect(screen.getAllByTestId('line-step').map((e) => e.textContent)).toEqual([
+      'Greeting',
+      'Greeting',
+      'Triage',
+    ])
+    expect(screen.getByRole('group', { name: 'Agent flow' })).toBeTruthy()
+  })
+
+  it('highlights a line’s step while it is pointed at (AC-10)', () => {
+    seed('flow')
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    const first = screen.getByText('Hello, vet clinic.').closest('li')!
+    fireEvent.mouseEnter(first)
+    expect(useCall.getState().highlight).toBe('greet')
+    fireEvent.mouseLeave(first)
+    expect(useCall.getState().highlight).toBeNull()
+  })
+
+  it('switches layouts with the buttons and keys 1 and 2, keeping the call (AC-9)', () => {
+    seed('side')
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.queryByRole('group', { name: 'Agent flow' })).toBeNull()
+    const before = useCall.getState().stage
+    fireEvent.keyDown(window, { key: '2' })
+    expect(screen.getByRole('group', { name: 'Agent flow' })).toBeTruthy()
+    fireEvent.keyDown(window, { key: '1' })
+    expect(screen.queryByRole('group', { name: 'Agent flow' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Flow (2)' }))
+    expect(screen.getByRole('group', { name: 'Agent flow' })).toBeTruthy()
+    // Layout is the only thing that moved: transcript, status and activity are as they were.
+    expect(useCall.getState().stage).toBe(before)
+    expect(useBuilder.getState().activity.nodeId).toBe('triage')
+    expect(screen.getByText('How much did she eat?')).toBeTruthy()
+  })
+
+  it('lets following be turned off to see the whole flow', () => {
+    seed('flow')
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    const follow = screen.getByRole('button', { name: 'Follow the active step' })
+    expect(follow.getAttribute('aria-pressed')).toBe('true')
+    act(() => follow.click())
+    expect(follow.getAttribute('aria-pressed')).toBe('false')
+  })
+})

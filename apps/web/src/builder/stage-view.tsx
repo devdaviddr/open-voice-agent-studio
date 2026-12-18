@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import { Bot, BookOpen, Loader2, Maximize, Phone, Square, Wrench, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from 'cn'
 import { useCall } from './call-store'
-import { PHASE_LABEL } from './flow-components'
+import { edgeTypes, nodeTypes, PHASE_LABEL, StageCanvas } from './flow-components'
 import { useBuilder } from './store'
 import type { SimulatedCallEnd } from '@/api/simulated-caller'
 import { HOPS, type Hop, type StageMessage, type StageState, type ToolCard } from './stage'
@@ -116,10 +117,7 @@ function ToolBubble({ tool }: { tool: ToolCard }) {
 function AgentCard({ details }: { details: StageState['details'] }) {
   // The same activity the canvas's active-node badge shows, so the two always agree.
   const { nodeId, phase, tool } = useBuilder((s) => s.activity)
-  const step = useBuilder((s) => {
-    const n = s.nodes.find((x) => x.id === nodeId)
-    return n && 'label' in n.data ? (n.data as { label: string }).label : (n?.type ?? null)
-  })
+  const step = useBuilder((s) => stepName(s.nodes, nodeId ?? undefined))
   const doing = phase === 'tool' && tool ? `calling ${tool}` : phase ? PHASE_LABEL[phase] : null
   return (
     <div className="flex w-full flex-col gap-2 text-sm">
@@ -141,6 +139,140 @@ function AgentCard({ details }: { details: StageState['details'] }) {
           ))}
         </dl>
       )}
+    </div>
+  )
+}
+
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+
+/** A step's name on the canvas, for tagging lines with it. */
+function stepName(nodes: { id: string; type?: string; data: unknown }[], id: string | undefined) {
+  if (!id) return null
+  const n = nodes.find((x) => x.id === id)
+  if (!n) return null
+  const d = n.data as { label?: string }
+  return d.label ?? n.type ?? id
+}
+
+/** Eases the view to the step the call just triggered, or fits the whole flow (FR-12). */
+function Camera({ follow }: { follow: boolean }) {
+  const rf = useReactFlow()
+  const nodeId = useBuilder((s) => s.activity.nodeId)
+  useEffect(() => {
+    const duration = reducedMotion() ? 0 : 600
+    const n = follow && nodeId ? rf.getNode(nodeId) : undefined
+    if (!n) {
+      void rf.fitView({ padding: 0.15, duration })
+      return
+    }
+    const w = n.measured?.width ?? 240
+    const h = n.measured?.height ?? 120
+    void rf.setCenter(n.position.x + w / 2, n.position.y + h / 2, { zoom: 1, duration })
+  }, [rf, follow, nodeId])
+  return null
+}
+
+/** The flow layout (FR-12, FR-13): the call rolling on the left, the agent's live flow on the right. */
+export function FlowLayout({ stage }: { stage: StageState }) {
+  const nodes = useBuilder((s) => s.nodes)
+  const edges = useBuilder((s) => s.edges)
+  const setHighlight = useCall((s) => s.setHighlight)
+  const [follow, setFollow] = useState(true)
+  const list = useRef<HTMLOListElement>(null)
+  // Nothing on the flow is selectable or draggable: the stage only observes (NFR-2).
+  const shown = useMemo(() => nodes.map((n) => ({ ...n, selected: false })), [nodes])
+  const shownEdges = useMemo(() => edges.map((e) => ({ ...e, selected: false })), [edges])
+  useEffect(() => {
+    const el = list.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [stage.messages.length])
+  const last = stage.messages.length - 1
+  return (
+    <div className="flex h-full gap-4 px-6 pt-14 pb-6">
+      <ol
+        ref={list}
+        aria-label="Conversation"
+        className="flex w-[380px] shrink-0 flex-col gap-2 overflow-y-auto pr-1"
+      >
+        {stage.messages.map((m, i) => {
+          const age = last - i
+          const step = stepName(nodes, m.nodeId)
+          return (
+            <li
+              key={m.id}
+              tabIndex={0}
+              data-side={m.side}
+              data-kind={m.kind}
+              data-step={m.nodeId}
+              onMouseEnter={() => setHighlight(m.nodeId ?? null)}
+              onMouseLeave={() => setHighlight(null)}
+              onFocus={() => setHighlight(m.nodeId ?? null)}
+              onBlur={() => setHighlight(null)}
+              // Older lines fade, never below readable (FR-12).
+              style={{ opacity: age < 3 ? 1 : age < 6 ? 0.7 : 0.45 }}
+              className={cn(
+                'rounded-xl border px-3 py-1.5 text-sm',
+                m.side === 'caller' ? 'bg-secondary mr-8' : 'bg-primary/10 ml-8',
+              )}
+            >
+              <p className="text-muted-foreground flex justify-between text-[10px] tracking-wide uppercase">
+                <span>{m.side === 'caller' ? 'Caller' : 'Agent'}</span>
+                {step && <span data-testid="line-step">{step}</span>}
+              </p>
+              {m.kind === 'tool' && m.tool ? (
+                <ToolBubble tool={m.tool} />
+              ) : m.kind === 'knowledge' && m.knowledge ? (
+                <span>
+                  Knowledge “{m.knowledge.query}”: {m.knowledge.results}{' '}
+                  {m.knowledge.results === 1 ? 'result' : 'results'}
+                </span>
+              ) : (
+                m.text
+              )}
+            </li>
+          )
+        })}
+        {stage.ending && (
+          <li role="status" className="text-muted-foreground self-center pt-2 text-sm">
+            {endingLine(stage.ending, stage.outcome)}
+          </li>
+        )}
+      </ol>
+      <div className="relative min-w-0 flex-1 rounded-xl border" aria-label="Agent flow" role="group">
+        <StageCanvas.Provider value>
+          <ReactFlowProvider>
+            <ReactFlow
+              nodes={shown}
+              edges={shownEdges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              nodesDraggable={false}
+              nodesConnectable={false}
+              elementsSelectable={false}
+              panOnDrag={false}
+              zoomOnScroll={false}
+              zoomOnPinch={false}
+              zoomOnDoubleClick={false}
+              fitView
+              fitViewOptions={{ padding: 0.15 }}
+              minZoom={0.2}
+              proOptions={{ hideAttribution: true }}
+            >
+              <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
+              <Camera follow={follow} />
+            </ReactFlow>
+          </ReactFlowProvider>
+        </StageCanvas.Provider>
+        <Button
+          size="sm"
+          variant={follow ? 'default' : 'outline'}
+          aria-pressed={follow}
+          className="absolute bottom-3 left-3 z-10"
+          onClick={() => setFollow((f) => !f)}
+        >
+          Follow the active step
+        </Button>
+      </div>
     </div>
   )
 }
@@ -317,6 +449,8 @@ export function DemoStage({ agentName, agentVoice }: { agentName: string; agentV
   const open = useCall((s) => s.stageOpen)
   const stage = useCall((s) => s.stage)
   const stopCall = useCall((s) => s.stopCall)
+  const layout = useCall((s) => s.layout)
+  const setLayout = useCall((s) => s.setLayout)
   const close = useCall((s) => s.closeStage)
   const scale = useFitScale()
   const root = useRef<HTMLDivElement>(null)
@@ -327,10 +461,12 @@ export function DemoStage({ agentName, agentVoice }: { agentName: string; agentV
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'Escape') close()
       else if (e.key === 'f' || e.key === 'F') toggleFullScreen(root.current)
+      else if (e.key === '1') setLayout('side')
+      else if (e.key === '2') setLayout('flow')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, close])
+  }, [open, close, setLayout])
 
   if (!open || !stage.caller) return null
   const running = stage.status === 'connecting' || stage.status === 'live'
@@ -345,8 +481,30 @@ export function DemoStage({ agentName, agentVoice }: { agentName: string; agentV
         className="relative shrink-0"
         style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})` }}
       >
-        <SideBySide stage={stage} agentName={agentName} agentVoice={agentVoice} />
-        <div className="absolute top-3 right-3 flex gap-2">
+        {layout === 'flow' ? (
+          <FlowLayout stage={stage} />
+        ) : (
+          <SideBySide stage={stage} agentName={agentName} agentVoice={agentVoice} />
+        )}
+        <div className="absolute top-3 right-3 z-10 flex gap-2">
+          <Button
+            size="sm"
+            variant={layout === 'side' ? 'default' : 'outline'}
+            aria-pressed={layout === 'side'}
+            aria-label="Side by side (1)"
+            onClick={() => setLayout('side')}
+          >
+            Side by side
+          </Button>
+          <Button
+            size="sm"
+            variant={layout === 'flow' ? 'default' : 'outline'}
+            aria-pressed={layout === 'flow'}
+            aria-label="Flow (2)"
+            onClick={() => setLayout('flow')}
+          >
+            Flow
+          </Button>
           {running && (
             <Button size="sm" variant="destructive" aria-label="Stop the call" onClick={() => stopCall?.()}>
               <Square className="size-3.5 fill-current" /> Stop

@@ -246,3 +246,46 @@ describe('demo stage details, tools and endings (demo-stage T-3)', () => {
     expect(s.outcome).toBe('booked')
   })
 })
+
+describe('demo stage step tags (demo-stage T-4)', () => {
+  const start: StageInput = { type: 'start', caller }
+  const enter = (seq: number, node: string): StageInput => ({
+    type: 'feed',
+    item: { seq, kind: 'event', event: { type: 'node_enter', node_id: node } },
+  })
+
+  it('tags each line with the step active when it was said or heard (AC-10)', () => {
+    const s = fold([
+      start,
+      enter(1, 'greet'),
+      replied(2, 'Hello, vet clinic.'),
+      said(3, 'My dog ate chocolate.'),
+      enter(4, 'triage'),
+      replied(5, 'How much did she eat?'),
+    ])
+    expect(s.messages.map((m) => [m.text, m.nodeId])).toEqual([
+      ['Hello, vet clinic.', 'greet'],
+      ['My dog ate chocolate.', 'greet'],
+      ['How much did she eat?', 'triage'],
+    ])
+  })
+
+  it('leaves a line before any step untagged, and tags tool and knowledge cards (AC-10)', () => {
+    const s = fold([
+      start,
+      said(1, 'Hi'),
+      enter(2, 'triage'),
+      {
+        type: 'feed',
+        item: { seq: 3, kind: 'event', event: { type: 'knowledge', query: 'q', results: [] } },
+      },
+      {
+        type: 'feed',
+        item: { seq: 4, kind: 'event', event: { type: 'tool_call', call_id: 'c', name: 't', arguments: {} } },
+      },
+    ])
+    expect(s.messages[0].nodeId).toBeUndefined()
+    expect(s.messages[1].nodeId).toBe('triage')
+    expect(s.messages[2].nodeId).toBe('triage')
+  })
+})
