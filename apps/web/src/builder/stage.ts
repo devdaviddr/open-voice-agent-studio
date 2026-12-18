@@ -44,6 +44,8 @@ export type StageMessage = {
   /** A spoken line, a workspace tool call or a knowledge lookup (the last two sit on the agent's side). */
   kind: 'line' | 'tool' | 'knowledge'
   side: 'caller' | 'agent'
+  /** The step active when this was said or heard (FR-13). */
+  nodeId?: string
   tool?: ToolCard
   /** A knowledge lookup's query and how many passages it found. */
   knowledge?: { query: string; results: number }
@@ -64,6 +66,8 @@ export type StageState = {
   turn: number
   /** How the call ended, once it has. */
   ending: SimulatedCallEnd | null
+  /** The step the agent is on, from `node_enter`: what a line is tagged with (FR-13). */
+  node: string | null
   /** The outcome the agent ended the call with, when it did. */
   outcome: string | null
   /** What the agent has collected so far, in the order it was first set (FR-9). */
@@ -81,6 +85,7 @@ export const STAGE_IDLE: StageState = {
   speaking: { caller: false, agent: false },
   turn: 0,
   ending: null,
+  node: null,
   outcome: null,
   details: [],
   said: [],
@@ -133,7 +138,10 @@ export function nextStage(s: StageState, input: StageInput): StageState {
         if (item.kind === 'agent')
           return {
             ...s,
-            messages: [...s.messages, { id: item.seq, kind: 'line', side: 'agent', text: item.text }],
+            messages: [
+              ...s.messages,
+              { id: item.seq, kind: 'line', side: 'agent', text: item.text, ...at(s) },
+            ],
             hops: withHops(s.hops, 'model', 'kokoro'),
           }
         // The caller's line is paired with the next stored one (plan §2); with none said, the
@@ -149,6 +157,7 @@ export function nextStage(s: StageState, input: StageInput): StageState {
               id: item.seq,
               kind: 'line',
               side: 'caller',
+              ...at(s),
               text: said ?? item.text,
               ...(heardAs && { heardAs: item.text }),
             },
@@ -189,6 +198,8 @@ function withHops(have: Hop[], ...more: Hop[]): Hop[] {
 /** Engine events the stage shows: collected details, tool calls, knowledge lookups, the end. */
 function nextEvent(s: StageState, seq: number, e: Record<string, unknown>): StageState {
   switch (e.type) {
+    case 'node_enter':
+      return { ...s, node: String(e.node_id) }
     case 'variable_set': {
       // A rejected value never gets here: it arrives as `variable_rejected`, which is not shown (FR-9).
       const name = String(e.name)
@@ -207,7 +218,10 @@ function nextEvent(s: StageState, seq: number, e: Record<string, unknown>): Stag
         args: (e.arguments as Record<string, unknown> | undefined) ?? {},
         mock: Boolean(e.mock),
       }
-      return { ...s, messages: [...s.messages, { id: seq, kind: 'tool', side: 'agent', text: '', tool }] }
+      return {
+        ...s,
+        messages: [...s.messages, { id: seq, kind: 'tool', side: 'agent', text: '', tool, ...at(s) }],
+      }
     }
     case 'tool_result': {
       if (!e.call_id) return s
@@ -236,7 +250,10 @@ function nextEvent(s: StageState, seq: number, e: Record<string, unknown>): Stag
       const knowledge = { query: String(e.query ?? ''), results }
       return {
         ...s,
-        messages: [...s.messages, { id: seq, kind: 'knowledge', side: 'agent', text: '', knowledge }],
+        messages: [
+          ...s.messages,
+          { id: seq, kind: 'knowledge', side: 'agent', text: '', knowledge, ...at(s) },
+        ],
       }
     }
     case 'ended':
@@ -250,3 +267,6 @@ function nextEvent(s: StageState, seq: number, e: Record<string, unknown>): Stag
       return s
   }
 }
+
+/** The step a new line belongs to: the one active now. */
+const at = (s: StageState) => (s.node ? { nodeId: s.node } : {})
