@@ -1,5 +1,5 @@
 import type { SimulatedCallEnd } from '@/api/simulated-caller'
-import type { VoiceFeedItem } from '@/api/voice'
+import type { TurnMs, VoiceFeedItem } from '@/api/voice'
 
 /**
  * The demo stage's reducer (demo-stage plan §2): a pure fold of what the call tells the browser
@@ -21,11 +21,20 @@ export type CallerCard = {
   total: number
 }
 
+/** The hops a line passes between the two voices, in order (FR-7). */
+export const HOPS = ['caller_voice', 'call_audio', 'whisper', 'model', 'kokoro', 'agent_voice'] as const
+export type Hop = (typeof HOPS)[number]
+
 export type StageMessage = {
   /** The stored event's seq: a line is never shown twice. */
   id: number
   side: 'caller' | 'agent'
+  /** A caller line as the caller said it; otherwise the stored text. */
   text: string
+  /** What Whisper heard, only when it differs from what the caller said (FR-8). */
+  heardAs?: string
+  /** An agent reply's turn latency by stage; a stage that was not timed is null (FR-7). */
+  latency?: TurnMs
 }
 
 export type StageState = {
@@ -37,6 +46,10 @@ export type StageState = {
   turn: number
   /** How the call ended, once it has. */
   ending: SimulatedCallEnd | null
+  /** Caller lines said but not yet matched to what Whisper stored, oldest first. */
+  said: string[]
+  /** The hops the current line has passed so far (FR-7). */
+  hops: Hop[]
 }
 
 export const STAGE_IDLE: StageState = {
@@ -46,6 +59,8 @@ export const STAGE_IDLE: StageState = {
   speaking: { caller: false, agent: false },
   turn: 0,
   ending: null,
+  said: [],
+  hops: [],
 }
 
 export type StageInput =
@@ -53,7 +68,7 @@ export type StageInput =
   | { type: 'reset' }
   | { type: 'status'; status: CallStatus }
   | { type: 'feed'; item: VoiceFeedItem }
-  | { type: 'callerLine'; turn: number }
+  | { type: 'callerLine'; text: string; turn: number }
   | { type: 'callerSpeaking'; on: boolean }
   | { type: 'agentSpeaking'; on: boolean }
   | { type: 'finished'; reason: SimulatedCallEnd }
@@ -67,11 +82,20 @@ export function nextStage(s: StageState, input: StageInput): StageState {
     case 'status':
       return { ...s, status: input.status }
     case 'callerLine':
-      return { ...s, turn: input.turn }
+      return { ...s, turn: input.turn, said: [...s.said, input.text] }
     case 'callerSpeaking':
-      return { ...s, speaking: { ...s.speaking, caller: input.on } }
+      // A new line starts its journey; it reaches Whisper once the caller's audio is over.
+      return {
+        ...s,
+        speaking: { ...s.speaking, caller: input.on },
+        hops: input.on ? ['caller_voice'] : withHops(s.hops, 'caller_voice', 'call_audio', 'whisper'),
+      }
     case 'agentSpeaking':
-      return { ...s, speaking: { ...s.speaking, agent: input.on } }
+      return {
+        ...s,
+        speaking: { ...s.speaking, agent: input.on },
+        hops: input.on ? withHops(s.hops, 'kokoro', 'agent_voice') : s.hops,
+      }
     case 'finished':
       return {
         ...s,
@@ -82,8 +106,34 @@ export function nextStage(s: StageState, input: StageInput): StageState {
       const item = input.item
       if (item.kind === 'user' || item.kind === 'agent') {
         if (s.messages.some((m) => m.id === item.seq)) return s
-        const side = item.kind === 'user' ? 'caller' : 'agent'
-        return { ...s, messages: [...s.messages, { id: item.seq, side, text: item.text }] }
+        if (item.kind === 'agent')
+          return {
+            ...s,
+            messages: [...s.messages, { id: item.seq, side: 'agent', text: item.text }],
+            hops: withHops(s.hops, 'model', 'kokoro'),
+          }
+        // The caller's line is paired with the next stored one (plan §2); with none said, the
+        // stored text is all there is and it shows as said.
+        const [said, ...rest] = s.said
+        const heardAs = said !== undefined && normalise(said) !== normalise(item.text)
+        return {
+          ...s,
+          said: rest,
+          messages: [
+            ...s.messages,
+            { id: item.seq, side: 'caller', text: said ?? item.text, ...(heardAs && { heardAs: item.text }) },
+          ],
+          hops: withHops(s.hops, 'caller_voice', 'call_audio', 'whisper', 'model'),
+        }
+      }
+      if (item.kind === 'latency') {
+        // A turn's latency closes it: it belongs to the reply it produced.
+        const i = s.messages.findLastIndex((m) => m.side === 'agent')
+        if (i < 0 || s.messages[i].latency) return s
+        return {
+          ...s,
+          messages: s.messages.map((m, j) => (j === i ? { ...m, latency: item.ms } : m)),
+        }
       }
       // The agent ended the call itself (a simulated caller reports its own endings).
       if (item.kind === 'event' && item.event.type === 'ended' && !s.ending)
@@ -93,4 +143,17 @@ export function nextStage(s: StageState, input: StageInput): StageState {
     default:
       return s
   }
+}
+
+const normalise = (t: string) =>
+  t
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** The hops passed so far, plus these, in journey order and without repeats. */
+function withHops(have: Hop[], ...more: Hop[]): Hop[] {
+  const all = new Set([...have, ...more])
+  return HOPS.filter((h) => all.has(h))
 }
