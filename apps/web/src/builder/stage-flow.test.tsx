@@ -102,3 +102,33 @@ describe('DemoStage flow layout (demo-stage T-4)', () => {
     expect(follow.getAttribute('aria-pressed')).toBe('false')
   })
 })
+
+describe('DemoStage step ticker (demo-stage T-5)', () => {
+  it('lists the items under the flow with the newest marked, a branch showing its condition (AC-11)', () => {
+    seed('flow')
+    act(() => {
+      useCall.getState().dispatch({
+        type: 'feed',
+        item: {
+          seq: 6,
+          kind: 'event',
+          event: { type: 'edge', edge_id: 'e1', condition: { kind: 'llm', text: 'dog in danger' } },
+        },
+      })
+      useCall.getState().dispatch({
+        type: 'feed',
+        item: { seq: 7, kind: 'event', event: { type: 'node_enter', node_id: 'triage' } },
+      })
+    })
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    const items = screen.getByLabelText('Step ticker').querySelectorAll('li')
+    expect([...items].map((i) => i.textContent)).toEqual([
+      '→ Greeting',
+      '→ Triage',
+      'branch: dog in danger',
+      '→ Triage',
+    ])
+    expect(items[3].getAttribute('aria-current')).toBe('true')
+    expect(items[0].getAttribute('aria-current')).toBeNull()
+  })
+})

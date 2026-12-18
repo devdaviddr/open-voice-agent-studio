@@ -232,3 +232,31 @@ describe('DemoStage agent card, tools and endings (demo-stage T-3)', () => {
     expect(screen.getByText('The agent ended the call (booked).')).toBeTruthy()
   })
 })
+
+describe('DemoStage mockup polish', () => {
+  it('shows ms per hop from the latest reply, blank for a hop that was not timed (AC-5)', () => {
+    seed([
+      { type: 'start', caller },
+      { type: 'feed', item: { seq: 1, kind: 'agent', text: 'Hello.' } },
+      {
+        type: 'feed',
+        item: { seq: 2, kind: 'latency', text: 'x', ms: { stt: null, llm: 400, tts: 90, e2e: 812 } },
+      },
+    ])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.getByTestId('hop-ms-model').textContent).toBe('400 ms')
+    expect(screen.getByTestId('hop-ms-kokoro').textContent).toBe('90 ms')
+    expect(screen.getByTestId('hop-ms-whisper').textContent).toBe('')
+    expect(screen.getByTestId('hop-ms-caller_voice').textContent).toBe('')
+  })
+
+  it('shows a waveform under the side that is speaking only (FR-6)', () => {
+    seed([
+      { type: 'start', caller },
+      { type: 'callerSpeaking', on: true },
+    ])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    const states = screen.getAllByTestId('waveform').map((w) => w.getAttribute('data-active'))
+    expect(states).toEqual(['true', 'false'])
+  })
+})
