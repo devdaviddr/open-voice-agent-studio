@@ -43,24 +43,38 @@ const HOP_LABEL: Record<Hop, string> = {
  * The hops between the two voices (FR-7): each lights as the current line passes it. Lit hops
  * differ by colour, so reduced motion loses nothing; the transition only fades when motion is allowed.
  */
-export function HopStrip({ lit }: { lit: Hop[] }) {
+export function HopStrip({
+  lit,
+  ms = {},
+}: {
+  lit: Hop[]
+  /** Milliseconds a hop took, from the turn's stored latency; a hop that was not timed stays blank. */
+  ms?: Partial<Record<Hop, number | null>>
+}) {
   return (
-    <ol aria-label="Hops" className="flex items-center justify-center gap-1 text-xs">
+    <ol aria-label="Hops" className="flex flex-wrap items-start justify-center gap-x-1 gap-y-2 text-xs">
       {HOPS.map((h, i) => (
-        <li key={h} className="flex items-center gap-1">
+        <li key={h} className="flex items-start gap-1">
           {i > 0 && (
-            <span aria-hidden className="text-muted-foreground">
+            <span aria-hidden className="text-muted-foreground pt-0.5">
               →
             </span>
           )}
-          <span
-            data-lit={lit.includes(h)}
-            className={cn(
-              'rounded-full border px-2 py-0.5 motion-safe:transition-colors',
-              lit.includes(h) ? 'bg-primary text-primary-foreground border-primary' : 'text-muted-foreground',
-            )}
-          >
-            {HOP_LABEL[h]}
+          <span className="flex flex-col items-center gap-0.5">
+            <span
+              data-lit={lit.includes(h)}
+              className={cn(
+                'rounded-full border px-2 py-0.5 motion-safe:transition-colors',
+                lit.includes(h)
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'text-muted-foreground',
+              )}
+            >
+              {HOP_LABEL[h]}
+            </span>
+            <span data-testid={`hop-ms-${h}`} className="text-muted-foreground h-4 tabular-nums">
+              {ms[h] == null ? '' : formatMs(ms[h])}
+            </span>
           </span>
         </li>
       ))}
@@ -170,6 +184,12 @@ function Camera({ follow }: { follow: boolean }) {
     void rf.setCenter(n.position.x + w / 2, n.position.y + h / 2, { zoom: 1, duration })
   }, [rf, follow, nodeId])
   return null
+}
+
+/** The latest reply's stage timings, as milliseconds per hop (FR-7). */
+function hopMs(stage: StageState): Partial<Record<Hop, number | null>> {
+  const latest = stage.messages.findLast((m) => m.latency)?.latency
+  return latest ? { whisper: latest.stt, model: latest.llm, kokoro: latest.tts } : {}
 }
 
 /** One ticker item as a short line. */
@@ -347,19 +367,38 @@ function useFitScale() {
   return scale
 }
 
-function Avatar({ icon, speaking, label }: { icon: React.ReactNode; speaking: boolean; label: string }) {
-  // Speaking shows as a ring, and pulses only when motion is allowed (FR-5).
+/** Bars that move while a side speaks. Reduced motion keeps them still, at fixed heights (FR-5). */
+function Waveform({ active }: { active: boolean }) {
   return (
-    <div
-      role="img"
-      aria-label={speaking ? `${label} is speaking` : `${label} is quiet`}
-      data-speaking={speaking}
-      className={cn(
-        'bg-muted text-muted-foreground flex size-28 items-center justify-center rounded-full ring-4 ring-transparent transition-shadow',
-        speaking && 'ring-primary text-foreground motion-safe:animate-pulse',
-      )}
-    >
-      {icon}
+    <span aria-hidden data-testid="waveform" data-active={active} className="flex h-8 items-end gap-1.5">
+      {active &&
+        [0.55, 1, 0.7, 0.9, 0.45, 0.8, 0.6].map((h, i) => (
+          <span
+            key={i}
+            className="bg-primary h-full w-1.5 origin-bottom rounded-full motion-safe:animate-[ovas-bar_0.9s_ease-in-out_infinite]"
+            style={{ transform: `scaleY(${h})`, animationDelay: `${i * 0.11}s` }}
+          />
+        ))}
+    </span>
+  )
+}
+
+function Avatar({ icon, speaking, label }: { icon: React.ReactNode; speaking: boolean; label: string }) {
+  // Speaking shows as a ring and a waveform; the ring only pulses when motion is allowed (FR-5).
+  return (
+    <div className="flex flex-col items-center gap-3">
+      <div
+        role="img"
+        aria-label={speaking ? `${label} is speaking` : `${label} is quiet`}
+        data-speaking={speaking}
+        className={cn(
+          'bg-muted text-muted-foreground flex size-36 items-center justify-center rounded-full ring-8 ring-transparent transition-shadow',
+          speaking && 'ring-primary/70 text-foreground shadow-lg motion-safe:animate-pulse',
+        )}
+      >
+        {icon}
+      </div>
+      <Waveform active={speaking} />
     </div>
   )
 }
@@ -380,7 +419,7 @@ function Side({
   children?: React.ReactNode
 }) {
   return (
-    <section aria-label={title} className="flex w-72 flex-col items-center gap-3 text-center">
+    <section aria-label={title} className="flex w-72 shrink-0 flex-col items-center gap-3 text-center">
       <Avatar icon={icon} speaking={speaking} label={title} />
       <h2 className="text-2xl font-semibold">{title}</h2>
       <p className="text-muted-foreground text-sm">{role}</p>
@@ -425,7 +464,7 @@ export function SideBySide({
         </p>
       </Side>
       <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <HopStrip lit={stage.hops} />
+        <HopStrip lit={stage.hops} ms={hopMs(stage)} />
         <ol
           ref={list}
           aria-label="Conversation"
