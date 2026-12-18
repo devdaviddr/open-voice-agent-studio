@@ -25,10 +25,28 @@ export type CallerCard = {
 export const HOPS = ['caller_voice', 'call_audio', 'whisper', 'model', 'kokoro', 'agent_voice'] as const
 export type Hop = (typeof HOPS)[number]
 
+/** A workspace tool call, as the console's tool row shows it (FR-10). */
+export type ToolCard = {
+  callId: string
+  name: string
+  args: Record<string, unknown>
+  mock: boolean
+  /** Undefined while the call is pending. */
+  ok?: boolean
+  status?: string | number
+  latencyMs?: number
+  error?: string | null
+}
+
 export type StageMessage = {
   /** The stored event's seq: a line is never shown twice. */
   id: number
+  /** A spoken line, a workspace tool call or a knowledge lookup (the last two sit on the agent's side). */
+  kind: 'line' | 'tool' | 'knowledge'
   side: 'caller' | 'agent'
+  tool?: ToolCard
+  /** A knowledge lookup's query and how many passages it found. */
+  knowledge?: { query: string; results: number }
   /** A caller line as the caller said it; otherwise the stored text. */
   text: string
   /** What Whisper heard, only when it differs from what the caller said (FR-8). */
@@ -46,6 +64,10 @@ export type StageState = {
   turn: number
   /** How the call ended, once it has. */
   ending: SimulatedCallEnd | null
+  /** The outcome the agent ended the call with, when it did. */
+  outcome: string | null
+  /** What the agent has collected so far, in the order it was first set (FR-9). */
+  details: { name: string; value: unknown }[]
   /** Caller lines said but not yet matched to what Whisper stored, oldest first. */
   said: string[]
   /** The hops the current line has passed so far (FR-7). */
@@ -59,6 +81,8 @@ export const STAGE_IDLE: StageState = {
   speaking: { caller: false, agent: false },
   turn: 0,
   ending: null,
+  outcome: null,
+  details: [],
   said: [],
   hops: [],
 }
@@ -109,7 +133,7 @@ export function nextStage(s: StageState, input: StageInput): StageState {
         if (item.kind === 'agent')
           return {
             ...s,
-            messages: [...s.messages, { id: item.seq, side: 'agent', text: item.text }],
+            messages: [...s.messages, { id: item.seq, kind: 'line', side: 'agent', text: item.text }],
             hops: withHops(s.hops, 'model', 'kokoro'),
           }
         // The caller's line is paired with the next stored one (plan §2); with none said, the
@@ -121,23 +145,27 @@ export function nextStage(s: StageState, input: StageInput): StageState {
           said: rest,
           messages: [
             ...s.messages,
-            { id: item.seq, side: 'caller', text: said ?? item.text, ...(heardAs && { heardAs: item.text }) },
+            {
+              id: item.seq,
+              kind: 'line',
+              side: 'caller',
+              text: said ?? item.text,
+              ...(heardAs && { heardAs: item.text }),
+            },
           ],
           hops: withHops(s.hops, 'caller_voice', 'call_audio', 'whisper', 'model'),
         }
       }
       if (item.kind === 'latency') {
         // A turn's latency closes it: it belongs to the reply it produced.
-        const i = s.messages.findLastIndex((m) => m.side === 'agent')
+        const i = s.messages.findLastIndex((m) => m.kind === 'line' && m.side === 'agent')
         if (i < 0 || s.messages[i].latency) return s
         return {
           ...s,
           messages: s.messages.map((m, j) => (j === i ? { ...m, latency: item.ms } : m)),
         }
       }
-      // The agent ended the call itself (a simulated caller reports its own endings).
-      if (item.kind === 'event' && item.event.type === 'ended' && !s.ending)
-        return { ...s, ending: 'agent_ended' }
+      if (item.kind === 'event') return nextEvent(s, item.seq, item.event)
       return s
     }
     default:
@@ -156,4 +184,69 @@ const normalise = (t: string) =>
 function withHops(have: Hop[], ...more: Hop[]): Hop[] {
   const all = new Set([...have, ...more])
   return HOPS.filter((h) => all.has(h))
+}
+
+/** Engine events the stage shows: collected details, tool calls, knowledge lookups, the end. */
+function nextEvent(s: StageState, seq: number, e: Record<string, unknown>): StageState {
+  switch (e.type) {
+    case 'variable_set': {
+      // A rejected value never gets here: it arrives as `variable_rejected`, which is not shown (FR-9).
+      const name = String(e.name)
+      const has = s.details.some((d) => d.name === name)
+      const details = has
+        ? s.details.map((d) => (d.name === name ? { name, value: e.value } : d))
+        : [...s.details, { name, value: e.value }]
+      return { ...s, details }
+    }
+    case 'tool_call': {
+      // Only workspace tools carry a call_id; built-ins have no card (as in the console).
+      if (!e.call_id || s.messages.some((m) => m.id === seq)) return s
+      const tool: ToolCard = {
+        callId: String(e.call_id),
+        name: String(e.name),
+        args: (e.arguments as Record<string, unknown> | undefined) ?? {},
+        mock: Boolean(e.mock),
+      }
+      return { ...s, messages: [...s.messages, { id: seq, kind: 'tool', side: 'agent', text: '', tool }] }
+    }
+    case 'tool_result': {
+      if (!e.call_id) return s
+      return {
+        ...s,
+        messages: s.messages.map((m) => {
+          const t = m.tool
+          if (!t || t.callId !== e.call_id || t.status !== undefined) return m
+          return {
+            ...m,
+            tool: {
+              ...t,
+              ok: Boolean(e.ok),
+              status: e.status as string | number,
+              latencyMs: Number(e.latency_ms ?? 0),
+              error: (e.error as string | null | undefined) ?? null,
+              mock: Boolean(e.mock ?? t.mock),
+            },
+          }
+        }),
+      }
+    }
+    case 'knowledge': {
+      if (s.messages.some((m) => m.id === seq)) return s
+      const results = Array.isArray(e.results) ? e.results.length : 0
+      const knowledge = { query: String(e.query ?? ''), results }
+      return {
+        ...s,
+        messages: [...s.messages, { id: seq, kind: 'knowledge', side: 'agent', text: '', knowledge }],
+      }
+    }
+    case 'ended':
+      // The agent ended the call itself (a simulated caller reports its own endings).
+      return {
+        ...s,
+        ending: s.ending ?? 'agent_ended',
+        outcome: typeof e.outcome === 'string' ? e.outcome : s.outcome,
+      }
+    default:
+      return s
+  }
 }

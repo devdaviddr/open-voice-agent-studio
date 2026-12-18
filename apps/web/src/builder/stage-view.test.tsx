@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useCall } from './call-store'
-import { DemoStage } from './stage-view'
+import { DemoStage, endingLine } from './stage-view'
+import { useBuilder } from './store'
+import { IDLE } from './activity'
 import { nextStage, STAGE_IDLE, type StageInput } from './stage'
 
 const caller = {
@@ -128,5 +130,105 @@ describe('DemoStage message journey (demo-stage T-2)', () => {
     expect(screen.getByTestId('heard-as').textContent).toBe('About 10 minutes ago')
     const lit = screen.getAllByText(/^(Whisper|Model)$/).map((e) => e.getAttribute('data-lit'))
     expect(lit).toContain('true')
+  })
+})
+
+describe('DemoStage agent card, tools and endings (demo-stage T-3)', () => {
+  afterEach(() => useBuilder.setState({ activity: IDLE, nodes: [] }))
+
+  it('shows the step and phase the canvas badge shows (FR-9)', () => {
+    useBuilder.setState({
+      nodes: [
+        { id: 'n1', type: 'conversation', position: { x: 0, y: 0 }, data: { label: 'Triage' } },
+      ] as never,
+      activity: { ...IDLE, nodeId: 'n1', phase: 'thinking' },
+    })
+    seed([{ type: 'start', caller }])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.getByTestId('agent-step').textContent).toBe('Triage')
+    expect(screen.getByTestId('agent-phase').textContent).toBe('thinking')
+  })
+
+  it('shows what the agent collected, and not a rejected value (AC-7)', () => {
+    seed([
+      { type: 'start', caller },
+      {
+        type: 'feed',
+        item: { seq: 1, kind: 'event', event: { type: 'variable_set', name: 'pet_name', value: 'Rex' } },
+      },
+      {
+        type: 'feed',
+        item: {
+          seq: 2,
+          kind: 'event',
+          event: { type: 'variable_rejected', name: 'callback', value: '12', reason: 'short' },
+        },
+      },
+    ])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    const list = screen.getByLabelText('Collected details')
+    expect(list.textContent).toContain('pet_name')
+    expect(list.textContent).toContain('Rex')
+    expect(list.textContent).not.toContain('callback')
+  })
+
+  it('shows a tool card going from calling to status and latency (AC-8)', () => {
+    const call: StageInput = {
+      type: 'feed',
+      item: {
+        seq: 1,
+        kind: 'event',
+        event: { type: 'tool_call', call_id: 'c1', name: 'slack_post', arguments: { text: 'Emergency' } },
+      },
+    }
+    seed([{ type: 'start', caller }, call])
+    const { rerender } = render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.getByLabelText('Calling')).toBeTruthy()
+    expect(screen.getByText(/text: Emergency/)).toBeTruthy()
+    act(() =>
+      useCall.getState().dispatch({
+        type: 'feed',
+        item: {
+          seq: 2,
+          kind: 'event',
+          event: { type: 'tool_result', call_id: 'c1', ok: true, status: 200, latency_ms: 340 },
+        },
+      }),
+    )
+    rerender(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.getByTestId('tool-state').textContent).toBe('200 · 340 ms')
+  })
+
+  it('shows a knowledge lookup with its result count', () => {
+    seed([
+      { type: 'start', caller },
+      {
+        type: 'feed',
+        item: { seq: 1, kind: 'event', event: { type: 'knowledge', query: 'hours', results: [{}, {}, {}] } },
+      },
+    ])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.getByText(/Knowledge “hours”: 3 results/)).toBeTruthy()
+  })
+
+  it('gives each of the four endings its own line (AC-3)', () => {
+    const lines = [
+      endingLine('script_done'),
+      endingLine('turn_limit'),
+      endingLine('agent_ended', 'booked'),
+      endingLine('stopped'),
+      endingLine('failed'),
+    ]
+    expect(new Set(lines).size).toBe(5)
+    expect(endingLine('agent_ended', 'booked')).toContain('booked')
+  })
+
+  it('shows the agent ending with its outcome', () => {
+    seed([
+      { type: 'start', caller },
+      { type: 'feed', item: { seq: 9, kind: 'event', event: { type: 'ended', outcome: 'booked' } } },
+    ])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.getByText('The agent ended the call (booked).')).toBeTruthy()
   })
 })

@@ -177,3 +177,72 @@ describe('demo stage message journey (demo-stage T-2)', () => {
     expect(s.hops).toEqual(['caller_voice'])
   })
 })
+
+describe('demo stage details, tools and endings (demo-stage T-3)', () => {
+  const start: StageInput = { type: 'start', caller }
+  const event = (seq: number, e: Record<string, unknown>): StageInput => ({
+    type: 'feed',
+    item: { seq, kind: 'event', event: e },
+  })
+
+  it('collects details from variable_set, in order, the latest value winning (AC-7)', () => {
+    const s = fold([
+      start,
+      event(1, { type: 'variable_set', name: 'pet_name', value: 'Rex' }),
+      event(2, { type: 'variable_set', name: 'problem', value: 'ate chocolate' }),
+      event(3, { type: 'variable_set', name: 'pet_name', value: 'Max' }),
+    ])
+    expect(s.details).toEqual([
+      { name: 'pet_name', value: 'Max' },
+      { name: 'problem', value: 'ate chocolate' },
+    ])
+  })
+
+  it('never shows a rejected value as a collected detail (AC-7)', () => {
+    const s = fold([
+      start,
+      event(1, { type: 'variable_rejected', name: 'callback', value: '12', reason: 'too short' }),
+    ])
+    expect(s.details).toEqual([])
+  })
+
+  it('shows a tool call pending, then its status and latency (AC-8)', () => {
+    const call = event(1, { type: 'tool_call', call_id: 'c1', name: 'slack_post', arguments: { text: 'hi' } })
+    const pending = fold([start, call])
+    expect(pending.messages[0]).toMatchObject({ kind: 'tool', side: 'agent' })
+    expect(pending.messages[0].tool).toMatchObject({ name: 'slack_post', args: { text: 'hi' } })
+    expect(pending.messages[0].tool?.status).toBeUndefined()
+    const done = fold(
+      [event(2, { type: 'tool_result', call_id: 'c1', ok: true, status: 200, latency_ms: 340 })],
+      pending,
+    )
+    expect(done.messages[0].tool).toMatchObject({ ok: true, status: 200, latencyMs: 340 })
+  })
+
+  it('gives each tool call its own result and ignores built-ins without a call id (AC-8)', () => {
+    const s = fold([
+      start,
+      event(1, { type: 'tool_call', call_id: 'a', name: 'one', arguments: {} }),
+      event(2, { type: 'tool_call', call_id: 'b', name: 'two', arguments: {} }),
+      event(3, { type: 'tool_call', name: 'end_session', arguments: {} }),
+      event(4, { type: 'tool_result', call_id: 'b', ok: false, status: 500, latency_ms: 9, error: 'boom' }),
+    ])
+    expect(s.messages).toHaveLength(2)
+    expect(s.messages[0].tool?.status).toBeUndefined()
+    expect(s.messages[1].tool).toMatchObject({ ok: false, status: 500, error: 'boom' })
+  })
+
+  it('shows a knowledge lookup with its query and result count', () => {
+    const s = fold([start, event(1, { type: 'knowledge', query: 'opening hours', results: [{}, {}] })])
+    expect(s.messages[0]).toMatchObject({
+      kind: 'knowledge',
+      knowledge: { query: 'opening hours', results: 2 },
+    })
+  })
+
+  it('keeps the agent outcome when the agent ends the call (AC-3)', () => {
+    const s = fold([start, event(9, { type: 'ended', outcome: 'booked' })])
+    expect(s.ending).toBe('agent_ended')
+    expect(s.outcome).toBe('booked')
+  })
+})
