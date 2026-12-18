@@ -28,7 +28,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useBuilder } from './store'
 import type { Phase } from './activity'
 
-const PHASE_LABEL: Record<Phase, string> = {
+export const PHASE_LABEL: Record<Phase, string> = {
   waiting: 'your turn',
   listening: 'listening',
   thinking: 'thinking',
