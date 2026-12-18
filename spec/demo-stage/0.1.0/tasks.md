@@ -20,7 +20,7 @@ updated: 2026-12-18
 | T-4 | Flow layout: the call rolling beside the live flow | FR-11–FR-13 | T-1 | feature, ready-for-agent | #198 |
 | T-5 | Add a step ticker under the flow layout | FR-14 | T-4 | feature, ready-for-agent | #199 |
 | T-6 | Get steps to the browser as they fire during a voice call | FR-15, FR-16 | — | feature, ready-for-agent | #195 |
-| T-7 | Release 0.10.0 | v1-launch FR-21 | T-1 to T-6 | chore, ready-for-agent (tag: maintainer) | to file |
+| T-7 | Release 0.10.0 | v1-launch FR-21 | T-1 to T-6 | chore, ready-for-agent (tag: maintainer) | #201 |
 
 The acceptance criteria for T-1 to T-6 are in their issues; each maps to the AC-N in `spec.md`.
 
