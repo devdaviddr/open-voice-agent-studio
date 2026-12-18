@@ -23,7 +23,7 @@ updated: 2026-12-18
 | T-7 | Let the simulated caller improvise from a persona | 0.9.0 | FR-7, FR-11 | T-2, T-6 | feature, ready-for-agent | #179 |
 | T-8 | Add ROADMAP.md and RELEASE.md, linked from the README | 0.9.0 | FR-23, FR-24 | — | chore, ready-for-agent | #180 |
 | T-9 | Release 0.9.0 | 0.9.0 | FR-21 | T-1 to T-8 | chore, ready-for-agent (tag: maintainer) | #181 |
-| T-10 | Prove a fresh install works, in CI | 1.0.0-rc.1 | FR-16, FR-17 | T-9, 0.10.0 released | chore, ready-for-agent | #182 |
+| T-10 | Prove a fresh install works, in CI | 1.0.0-rc.1 | FR-16, FR-17 | T-9; starts when the maintainer begins rc.1 | chore, ready-for-agent | #182 |
 | T-11 | Polish the README for v1.0 | 1.0.0-rc.1 | FR-18, FR-20 | T-9, T-10 | chore, ready-for-agent | #183 |
 | T-12 | Release 1.0.0-rc.1 | 1.0.0-rc.1 | FR-21, FR-22 | T-10, T-11 | chore, ready-for-agent (tag: maintainer) | #184 |
 | T-13 | Rehearse the demo on the release candidate and record the clip | 1.0.0-rc.N | FR-22 | T-12 | chore, ready-for-human | #185 |

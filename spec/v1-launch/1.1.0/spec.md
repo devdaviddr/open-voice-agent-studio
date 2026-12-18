@@ -230,8 +230,8 @@ Decided on the maintainer's call, 2026-12-17: Cal.com for bookings; the demo rec
 improvised (persona) caller with a scripted scenario as the backup; the recording runs on the
 reference stack's local model; the release path is 0.9.0, then 1.0.0 release candidates, then 1.0.0.
 Decided by the maintainer on 2026-12-18: 0.10.0, the demo stage (`spec/demo-stage`, #193), ships
-before 1.0.0-rc.1 so the demo clip is recorded on it; rc.1 and everything after it move back one
-step, unchanged.
+before 1.0.0-rc.1 so the demo clip is recorded on it. The release candidates stay as planned, with
+no date: the maintainer decides when rc.1 starts, and more 0.x releases may come first.
 
 ## Changelog
 

@@ -91,7 +91,8 @@ new listener protocol, and the console would show a call it didn't make.
 | 1.0.0 | Last rc's code, plus version, CHANGELOG, release notes and the demo clip | T-14 | Maintainer |
 
 - 0.9.0 is a minor: new features, nothing that worked breaks. Fixes after it are 0.9.x patches.
-- 0.10.0 is a minor too, with the same release steps; T-10 to T-12 start after it ships.
+- 0.10.0 is a minor too, with the same release steps. Shipping it doesn't start the release
+  candidates: T-10 to T-12 wait until the maintainer decides to begin rc.1.
 - Pre-release form: semver `1.0.0-rc.1` in `package.json`, CHANGELOG and the tag; PEP 440
   `1.0.0rc1` in the Python packages, which is what `uv` writes to the lock file. The version check
   compares them after normalising. Today the tooling accepts only `X.Y.Z`, so T-1 has to land before
