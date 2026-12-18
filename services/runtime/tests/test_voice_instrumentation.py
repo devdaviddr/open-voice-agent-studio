@@ -107,3 +107,48 @@ async def test_t6_audioless_reply_records_no_turn_latency() -> None:
         assert not _flushed(rig, "speaking_started")
         # The user's turn is still tracked — their speech happened.
         assert [p["state"] for p in _flushed(rig, "user_speaking")] == ["started", "stopped"]
+
+
+async def test_t6_edge_variable_and_tool_events_flush_as_they_happen() -> None:
+    """Demo stage T-6 AC-12 (FR-15): these events do not wait for a turn boundary."""
+    from ovas_runtime.api_client import ApiClient
+    from ovas_runtime.pipeline.session import VoiceEvents
+
+    batches: list[list[dict[str, Any]]] = []
+
+    async def record(_sid: str, events: list[dict[str, Any]]) -> None:
+        batches.append(events)
+
+    api = ApiClient()
+    api.events = record  # type: ignore[method-assign]
+    ev = VoiceEvents("s1", api)
+    for kind in ("edge", "variable_set", "variable_rejected", "tool_call", "tool_result"):
+        batches.clear()
+        await ev.emit(kind, {"x": 1})
+        assert [e["type"] for b in batches for e in b] == [kind]
+    batches.clear()
+    await ev.emit("speaking_started", {"ts": 1.0})  # not a flush point
+    assert batches == []
+
+
+async def test_t6_failed_flush_on_edge_requeues_events() -> None:
+    """Demo stage T-6 AC-12: a failed flush keeps the events for the next one."""
+    from ovas_runtime.api_client import ApiClient
+    from ovas_runtime.pipeline.session import VoiceEvents
+
+    sent: list[list[dict[str, Any]]] = []
+    fail = True
+
+    async def record(_sid: str, events: list[dict[str, Any]]) -> None:
+        if fail:
+            raise RuntimeError("api down")
+        sent.append(events)
+
+    api = ApiClient()
+    api.events = record  # type: ignore[method-assign]
+    ev = VoiceEvents("s1", api)
+    await ev.emit("edge", {"edge_id": "e1"})
+    assert sent == []
+    fail = False
+    await ev.emit("variable_set", {"name": "pet"})
+    assert [e["type"] for e in sent[0]] == ["edge", "variable_set"]

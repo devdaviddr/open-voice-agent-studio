@@ -19,7 +19,13 @@ import {
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { useSaveSessionAsScenario } from '@/api/evals'
-import { NotRunnableError, sessionQuery, startSession, type SessionTarget } from '@/api/sessions'
+import {
+  livePollInterval,
+  NotRunnableError,
+  sessionQuery,
+  startSession,
+  type SessionTarget,
+} from '@/api/sessions'
 import { SttError, transcribe as speechToText } from '@/api/stt'
 import {
   createSimulatedCall,
@@ -240,7 +246,7 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   const { data: voiceDetail, refetch: refetchVoice } = useQuery({
     ...sessionQuery(sessionId ?? ''),
     enabled: voiceLive && Boolean(sessionId),
-    refetchInterval: 2000,
+    refetchInterval: livePollInterval(false),
     retry: false,
   })
   useEffect(() => {
