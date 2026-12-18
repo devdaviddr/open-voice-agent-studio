@@ -77,7 +77,7 @@ describe('SimulateCallerPicker (v1-launch T-6)', () => {
     expect(started).toEqual([
       {
         scenarioName: 'Worried owner',
-        caller: { kind: 'persona', scenarioId: 'p-1', maxTurns: 8 },
+        caller: { kind: 'persona', scenarioId: 'p-1', maxTurns: 8, goal: 'Get help' },
         voice: 'af_bella',
       },
     ])

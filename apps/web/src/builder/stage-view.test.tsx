@@ -1,0 +1,102 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useCall } from './call-store'
+import { DemoStage } from './stage-view'
+import { nextStage, STAGE_IDLE, type StageInput } from './stage'
+
+const caller = {
+  name: 'Chocolate emergency',
+  voice: 'am_michael',
+  kind: 'scripted' as const,
+  goal: 'My dog ate chocolate.',
+  total: 3,
+}
+const seed = (inputs: StageInput[]) =>
+  useCall.setState({ stage: inputs.reduce(nextStage, STAGE_IDLE), stageOpen: true })
+
+afterEach(() => useCall.setState({ stage: STAGE_IDLE, stageOpen: false, stopCall: null }))
+
+describe('DemoStage side by side (demo-stage T-1)', () => {
+  it('shows both sides and each line on its own side (AC-1, AC-4)', () => {
+    seed([
+      { type: 'start', caller },
+      { type: 'status', status: 'live' },
+      { type: 'feed', item: { seq: 1, kind: 'agent', text: 'Hello, vet clinic.' } },
+      { type: 'feed', item: { seq: 2, kind: 'user', text: 'My dog ate chocolate.' } },
+      { type: 'callerLine', turn: 1 },
+    ])
+    render(<DemoStage agentName="Vet receptionist" agentVoice="af_heart" />)
+    expect(screen.getByRole('region', { name: 'Demo stage' })).toBeTruthy()
+    expect(screen.getByText('Vet receptionist')).toBeTruthy()
+    expect(screen.getByText('Voice: am_michael')).toBeTruthy()
+    expect(screen.getByText('Turn 1 of 3')).toBeTruthy()
+    expect(screen.getByText('Hello, vet clinic.').getAttribute('data-side')).toBe('agent')
+    expect(screen.getAllByText('My dog ate chocolate.')[0].closest('li')?.getAttribute('data-side')).toBe(
+      'caller',
+    )
+  })
+
+  it('marks the speaking side only (FR-6)', () => {
+    seed([
+      { type: 'start', caller },
+      { type: 'agentSpeaking', on: true },
+    ])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.getByRole('img', { name: 'Vet is speaking' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Chocolate emergency is quiet' })).toBeTruthy()
+  })
+
+  it('Esc closes the stage and leaves the call alone (AC-1)', () => {
+    const stop = vi.fn()
+    seed([
+      { type: 'start', caller },
+      { type: 'status', status: 'live' },
+    ])
+    useCall.setState({ stopCall: stop })
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useCall.getState().stageOpen).toBe(false)
+    expect(stop).not.toHaveBeenCalled()
+    expect(useCall.getState().stage.status).toBe('live')
+  })
+
+  it('Stop on the stage ends the call (AC-2)', () => {
+    const stop = vi.fn()
+    seed([
+      { type: 'start', caller },
+      { type: 'status', status: 'live' },
+    ])
+    useCall.setState({ stopCall: stop })
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Stop the call' }))
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
+  it('F asks for full screen (FR-2)', () => {
+    const request = vi.fn(() => Promise.resolve())
+    seed([{ type: 'start', caller }])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    const el = screen.getByRole('region', { name: 'Demo stage' })
+    el.requestFullscreen = request
+    fireEvent.keyDown(window, { key: 'f' })
+    expect(request).toHaveBeenCalledOnce()
+  })
+
+  it('says how the call ended and drops Stop (FR-4)', () => {
+    seed([
+      { type: 'start', caller },
+      { type: 'finished', reason: 'script_done' },
+      { type: 'status', status: 'ended' },
+    ])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.getByText('The caller hung up after its last line.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Stop the call' })).toBeNull()
+  })
+
+  it('renders nothing while closed', () => {
+    seed([{ type: 'start', caller }])
+    act(() => useCall.getState().closeStage())
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.queryByRole('region', { name: 'Demo stage' })).toBeNull()
+  })
+})
