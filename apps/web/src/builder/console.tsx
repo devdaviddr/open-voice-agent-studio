@@ -540,7 +540,7 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
           callDispatch({ type: 'agentSpeaking', on: b })
         },
         onCallerSpeaking: (b) => callDispatch({ type: 'callerSpeaking', on: b }),
-        onCallerLine: (_text, turn) => callDispatch({ type: 'callerLine', turn }),
+        onCallerLine: (text, turn) => callDispatch({ type: 'callerLine', text, turn }),
         onFinished: (reason) => {
           const note = simulatedEndNote(reason)
           if (note) setItems((xs) => [...xs, { kind: 'event', text: note }])

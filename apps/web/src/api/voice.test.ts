@@ -283,7 +283,12 @@ describe('voiceFeed (v1-launch T-6, FR-14 live call activity)', () => {
         event: { type: 'tool_call', call_id: 'c1', name: 'slack_post', arguments: {} },
       },
       { seq: 7, kind: 'event', event: { type: 'tool_result', call_id: 'c1', ok: true, status: 200 } },
-      { seq: 8, kind: 'latency', text: 'turn latency 812 ms (stt 150 · llm 400 · tts 90 ms)' },
+      {
+        seq: 8,
+        kind: 'latency',
+        text: 'turn latency 812 ms (stt 150 · llm 400 · tts 90 ms)',
+        ms: { stt: 150, llm: 400, tts: 90, e2e: 812.4 },
+      },
     ])
   })
 })

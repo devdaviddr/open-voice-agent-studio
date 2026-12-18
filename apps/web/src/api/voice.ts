@@ -309,6 +309,14 @@ export function transcriptItems(events: Event[]): VoiceTranscriptItem[] {
   return items
 }
 
+/** One turn's stored latency by stage; a stage the runtime could not time is null, never 0. */
+export type TurnMs = {
+  stt: number | null
+  llm: number | null
+  tts: number | null
+  e2e: number | null
+}
+
 /**
  * Live call activity (v1-launch FR-14): stored voice events after `afterSeq` as the console shows
  * them, the same for a microphone or a simulated call. Spoken turns become transcript rows, each
@@ -317,7 +325,7 @@ export function transcriptItems(events: Event[]): VoiceTranscriptItem[] {
  */
 export type VoiceFeedItem =
   | VoiceTranscriptItem
-  | { seq: number; kind: 'latency'; text: string }
+  | { seq: number; kind: 'latency'; text: string; ms: TurnMs }
   | { seq: number; kind: 'event'; event: Record<string, unknown> }
 
 const QUIET_EVENTS = new Set(['speaking_started', 'speaking_stopped', 'user_speaking', 'token'])
@@ -329,10 +337,16 @@ export function voiceFeed(events: Event[], afterSeq = 0): VoiceFeedItem[] {
     if (e.type === 'user_message' || e.type === 'assistant_message') {
       items.push(...transcriptItems([e]))
     } else if (e.type === 'turn_latency') {
-      const p = e.payload as { e2e_ms?: number | null }
+      const p = e.payload as {
+        e2e_ms?: number | null
+        stt_ms?: number | null
+        llm_ms?: number | null
+        tts_ms?: number | null
+      }
       items.push({
         seq: e.seq,
         kind: 'latency',
+        ms: { stt: p.stt_ms ?? null, llm: p.llm_ms ?? null, tts: p.tts_ms ?? null, e2e: p.e2e_ms ?? null },
         text: `turn latency ${formatMs(p.e2e_ms)} (${turnBreakdown({ seq: e.seq, ...e.payload })})`,
       })
     } else items.push({ seq: e.seq, kind: 'event', event: { type: e.type, ...e.payload } })

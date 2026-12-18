@@ -23,7 +23,7 @@ describe('DemoStage side by side (demo-stage T-1)', () => {
       { type: 'status', status: 'live' },
       { type: 'feed', item: { seq: 1, kind: 'agent', text: 'Hello, vet clinic.' } },
       { type: 'feed', item: { seq: 2, kind: 'user', text: 'My dog ate chocolate.' } },
-      { type: 'callerLine', turn: 1 },
+      { type: 'callerLine', text: 'My dog ate chocolate.', turn: 1 },
     ])
     render(<DemoStage agentName="Vet receptionist" agentVoice="af_heart" />)
     expect(screen.getByRole('region', { name: 'Demo stage' })).toBeTruthy()
@@ -98,5 +98,35 @@ describe('DemoStage side by side (demo-stage T-1)', () => {
     act(() => useCall.getState().closeStage())
     render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
     expect(screen.queryByRole('region', { name: 'Demo stage' })).toBeNull()
+  })
+})
+
+describe('DemoStage message journey (demo-stage T-2)', () => {
+  it('shows an agent reply latency with a blank figure for an untimed stage (AC-5)', () => {
+    seed([
+      { type: 'start', caller },
+      { type: 'feed', item: { seq: 1, kind: 'agent', text: 'Hello.' } },
+      {
+        type: 'feed',
+        item: { seq: 2, kind: 'latency', text: 'x', ms: { stt: null, llm: 400, tts: 90, e2e: 812 } },
+      },
+    ])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    const chips = screen.getByLabelText('Turn latency')
+    expect(chips.querySelector('[data-stage="Model"]')?.textContent).toContain('400 ms')
+    expect(chips.querySelector('[data-stage="Whisper"]')?.textContent?.trim()).toBe('Whisper')
+    expect(chips.textContent).not.toContain('0 ms ')
+  })
+
+  it('shows heard-as only for a differing line, and lights the hops passed (AC-6, FR-7)', () => {
+    seed([
+      { type: 'start', caller },
+      { type: 'callerLine', text: 'About ten minutes ago.', turn: 1 },
+      { type: 'feed', item: { seq: 2, kind: 'user', text: 'About 10 minutes ago' } },
+    ])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.getByTestId('heard-as').textContent).toBe('About 10 minutes ago')
+    const lit = screen.getAllByText(/^(Whisper|Model)$/).map((e) => e.getAttribute('data-lit'))
+    expect(lit).toContain('true')
   })
 })

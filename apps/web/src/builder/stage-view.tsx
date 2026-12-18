@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button'
 import { cn } from 'cn'
 import { useCall } from './call-store'
 import type { SimulatedCallEnd } from '@/api/simulated-caller'
-import type { StageState } from './stage'
+import { HOPS, type Hop, type StageMessage, type StageState } from './stage'
+import { formatMs } from '@/lib/latency'
 
 const STAGE_W = 1280
 const STAGE_H = 720
@@ -24,6 +25,63 @@ export function endingLine(reason: SimulatedCallEnd): string {
     default:
       return 'The call failed.'
   }
+}
+
+const HOP_LABEL: Record<Hop, string> = {
+  caller_voice: 'Caller voice',
+  call_audio: 'Call audio',
+  whisper: 'Whisper',
+  model: 'Model',
+  kokoro: 'Kokoro',
+  agent_voice: 'Agent voice',
+}
+
+/**
+ * The hops between the two voices (FR-7): each lights as the current line passes it. Lit hops
+ * differ by colour, so reduced motion loses nothing; the transition only fades when motion is allowed.
+ */
+export function HopStrip({ lit }: { lit: Hop[] }) {
+  return (
+    <ol aria-label="Hops" className="flex items-center justify-center gap-1 text-xs">
+      {HOPS.map((h, i) => (
+        <li key={h} className="flex items-center gap-1">
+          {i > 0 && (
+            <span aria-hidden className="text-muted-foreground">
+              →
+            </span>
+          )}
+          <span
+            data-lit={lit.includes(h)}
+            className={cn(
+              'rounded-full border px-2 py-0.5 motion-safe:transition-colors',
+              lit.includes(h) ? 'bg-primary text-primary-foreground border-primary' : 'text-muted-foreground',
+            )}
+          >
+            {HOP_LABEL[h]}
+          </span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** An agent reply's turn latency by stage; a stage that was not timed has a blank figure (FR-7). */
+function LatencyChips({ latency }: { latency: NonNullable<StageMessage['latency']> }) {
+  const chips: [string, number | null][] = [
+    ['Whisper', latency.stt],
+    ['Model', latency.llm],
+    ['Kokoro', latency.tts],
+    ['First word', latency.e2e],
+  ]
+  return (
+    <p aria-label="Turn latency" className="mt-1 flex flex-wrap gap-x-3 text-xs opacity-80">
+      {chips.map(([name, ms]) => (
+        <span key={name} data-stage={name}>
+          {name} <span className="tabular-nums">{ms === null ? '' : formatMs(ms)}</span>
+        </span>
+      ))}
+    </p>
+  )
 }
 
 /** One 16:9 canvas scaled to fit the window, so a recording frames the same at any size (FR-1). */
@@ -116,29 +174,40 @@ export function SideBySide({
           Turn {stage.turn} of {caller.total}
         </p>
       </Side>
-      <ol
-        ref={list}
-        aria-label="Conversation"
-        className="flex h-[560px] min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-2"
-      >
-        {stage.messages.map((m) => (
-          <li
-            key={m.id}
-            data-side={m.side}
-            className={cn(
-              'max-w-[80%] rounded-2xl px-4 py-2 text-lg',
-              m.side === 'caller' ? 'bg-secondary self-start' : 'bg-primary text-primary-foreground self-end',
-            )}
-          >
-            {m.text}
-          </li>
-        ))}
-        {stage.ending && (
-          <li role="status" className="text-muted-foreground self-center pt-2 text-sm">
-            {endingLine(stage.ending)}
-          </li>
-        )}
-      </ol>
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <HopStrip lit={stage.hops} />
+        <ol
+          ref={list}
+          aria-label="Conversation"
+          className="flex h-[520px] min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-2"
+        >
+          {stage.messages.map((m) => (
+            <li
+              key={m.id}
+              data-side={m.side}
+              className={cn(
+                'max-w-[80%] rounded-2xl px-4 py-2 text-lg',
+                m.side === 'caller'
+                  ? 'bg-secondary self-start'
+                  : 'bg-primary text-primary-foreground self-end',
+              )}
+            >
+              {m.text}
+              {m.heardAs !== undefined && (
+                <p className="text-xs opacity-80">
+                  Heard as: <span data-testid="heard-as">{m.heardAs}</span>
+                </p>
+              )}
+              {m.latency && <LatencyChips latency={m.latency} />}
+            </li>
+          ))}
+          {stage.ending && (
+            <li role="status" className="text-muted-foreground self-center pt-2 text-sm">
+              {endingLine(stage.ending)}
+            </li>
+          )}
+        </ol>
+      </div>
       <Side
         title={agentName}
         role="Voice agent"
