@@ -2,7 +2,7 @@
 feature: demo-stage
 title: Demo stage: watch a simulated call as two agents talking
 version: 0.1.1
-status: draft
+status: approved
 owner: devdaviddr
 created: 2026-12-18
 updated: 2026-12-19
