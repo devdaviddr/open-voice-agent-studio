@@ -192,6 +192,8 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
   const phase = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.phase : null))
   const tool = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.tool : null))
   const visited = useBuilder((s) => !readOnly && s.activity.visitedNodes.includes(id))
+  // On the stage the active step is unmistakable and the trail behind it is lit (the flow layout).
+  const current = useBuilder((s) => onStage && s.activity.nodeId === id)
   const k = KINDS[type as NodeKind]
   const Icon = k.icon
   if (type === 'note') {
@@ -215,8 +217,13 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
         highlighted && 'ring-primary ring-4',
         issues.length > 0 && 'border-destructive/60',
         visited && !phase && 'border-emerald-500/50',
+        onStage && visited && !current && 'border-2 border-emerald-500',
+        current &&
+          'ring-primary border-primary shadow-primary/30 z-10 shadow-2xl ring-4 motion-safe:transition-shadow',
         phase && `ovas-phase ovas-phase-${phase}`,
       )}
+      data-current={current || undefined}
+      data-visited={onStage && visited ? true : undefined}
     >
       {type !== 'start' && (
         <Handle type="target" position={Position.Left} className="!bg-muted-foreground !size-2.5 !border-0" />
@@ -280,13 +287,15 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
   )
   const visited = useBuilder((s) => !readOnly && s.activity.visitedEdges.includes(props.id))
   const trail = (firing || visited) && !hasIssue && !props.selected
+  // The next way out of the active step, lit before the call takes it (the flow layout).
+  const next = useBuilder((s) => onStage && !visited && s.activity.nodeId === props.source)
   return (
     <>
       <BaseEdge
         id={props.id}
         path={path}
         markerEnd={props.markerEnd}
-        className={firing ? 'ovas-edge-firing' : undefined}
+        className={cn(firing && 'ovas-edge-firing', next && 'motion-safe:animate-pulse')}
         style={{
           stroke: hasIssue
             ? 'var(--destructive)'
@@ -294,9 +303,20 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
               ? 'var(--ring)'
               : trail
                 ? 'var(--color-emerald-500)'
-                : 'var(--muted-foreground)',
-          strokeOpacity: props.selected || hasIssue || firing ? 1 : visited ? 0.8 : 0.5,
-          strokeWidth: firing ? 2.5 : props.selected || visited ? 2 : 1.25,
+                : next
+                  ? 'var(--primary)'
+                  : 'var(--muted-foreground)',
+          strokeOpacity: props.selected || hasIssue || firing || next ? 1 : visited ? 0.8 : 0.5,
+          strokeWidth: onStage
+            ? firing || visited || next
+              ? 3.5
+              : 1.5
+            : firing
+              ? 2.5
+              : props.selected || visited
+                ? 2
+                : 1.25,
+          strokeDasharray: next ? '8 6' : undefined,
         }}
       />
       {firing > 0 && <EdgePulse key={firing} path={path} />}
@@ -305,6 +325,10 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
           <div
             className={cn(
               'nodrag nopan bg-background pointer-events-auto absolute flex max-w-52 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] shadow-xs',
+              // On the stage a label wraps instead of being cut off, and is kept clear of the nodes.
+              onStage && 'max-w-48 rounded-xl py-1 text-xs',
+              onStage && visited && 'border-emerald-500',
+              onStage && next && 'border-primary text-primary',
               props.selected && 'border-ring',
               hasIssue && 'border-destructive text-destructive',
             )}
@@ -317,11 +341,15 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
             {c.kind === 'llm' && (
               <>
                 <Sparkles className="size-3 shrink-0 text-violet-500" />
-                <span className="truncate">{c.text}</span>
+                <span className={onStage ? 'break-words' : 'truncate'}>{c.text}</span>
               </>
             )}
             {c.kind === 'cel' && (
-              <span className="truncate font-mono text-sky-700 dark:text-sky-300">{c.expr || '…'}</span>
+              <span
+                className={cn('font-mono text-sky-700 dark:text-sky-300', onStage ? 'break-all' : 'truncate')}
+              >
+                {c.expr || '…'}
+              </span>
             )}
             {c.kind === 'else' && <span className="text-muted-foreground italic">else</span>}
           </div>

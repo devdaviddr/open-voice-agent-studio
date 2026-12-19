@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react'
+import {
+  Background,
+  BackgroundVariant,
+  ReactFlow,
+  ReactFlowProvider,
+  useNodesInitialized,
+  useReactFlow,
+} from '@xyflow/react'
 import { Bot, BookOpen, Loader2, Maximize, Phone, Square, Wrench, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from 'cn'
@@ -10,6 +17,7 @@ import { useBuilder } from './store'
 import type { SimulatedCallEnd } from '@/api/simulated-caller'
 import { HOPS, type Hop, type StageMessage, type StageState, type TickerItem, type ToolCard } from './stage'
 import { formatMs } from '@/lib/latency'
+import { spreadForStage } from './stage-layout'
 
 const STAGE_W = 1280
 const STAGE_H = 720
@@ -46,13 +54,22 @@ const HOP_LABEL: Record<Hop, string> = {
 export function HopStrip({
   lit,
   ms = {},
+  compact = false,
 }: {
+  /** Smaller, for the flow layout's narrow call column. */
+  compact?: boolean
   lit: Hop[]
   /** Milliseconds a hop took, from the turn's stored latency; a hop that was not timed stays blank. */
   ms?: Partial<Record<Hop, number | null>>
 }) {
   return (
-    <ol aria-label="Hops" className="flex flex-wrap items-start justify-center gap-x-1 gap-y-2 text-xs">
+    <ol
+      aria-label="Hops"
+      className={cn(
+        'flex flex-wrap items-start justify-center gap-x-1 gap-y-2 text-xs',
+        compact && 'gap-y-1 text-[10px]',
+      )}
+    >
       {HOPS.map((h, i) => (
         <li key={h} className="flex items-start gap-1">
           {i > 0 && (
@@ -65,6 +82,7 @@ export function HopStrip({
               data-lit={lit.includes(h)}
               className={cn(
                 'rounded-full border px-2 py-0.5 motion-safe:transition-colors',
+                compact && 'px-1.5',
                 lit.includes(h)
                   ? 'bg-primary text-primary-foreground border-primary'
                   : 'text-muted-foreground',
@@ -72,7 +90,13 @@ export function HopStrip({
             >
               {HOP_LABEL[h]}
             </span>
-            <span data-testid={`hop-ms-${h}`} className="text-muted-foreground h-4 tabular-nums">
+            <span
+              data-testid={`hop-ms-${h}`}
+              className={cn(
+                'text-muted-foreground h-4 tabular-nums',
+                ms[h] != null && lit.includes(h) && 'text-foreground font-medium',
+              )}
+            >
               {ms[h] == null ? '' : formatMs(ms[h])}
             </span>
           </span>
@@ -168,21 +192,115 @@ function stepName(nodes: { id: string; type?: string; data: unknown }[], id: str
   return d.label ?? n.type ?? id
 }
 
-/** Eases the view to the step the call just triggered, or fits the whole flow (FR-12). */
+/**
+ * One message of the call, the same in both layouts: a caller's or agent's line with what Whisper
+ * heard and the turn's latency, a workspace tool call, or a knowledge lookup (FR-6–FR-10).
+ */
+function MessageItem({
+  m,
+  answered,
+  compact = false,
+  step,
+  liProps,
+}: {
+  m: StageMessage
+  /** A knowledge lookup the agent has since answered from, shown quieter. */
+  answered: boolean
+  compact?: boolean
+  /** The step that said or heard this line, tagged on it in the flow layout (FR-13). */
+  step?: string | null
+  liProps?: React.HTMLAttributes<HTMLLIElement> & { 'data-step'?: string }
+}) {
+  const tag = step ? (
+    <span data-testid="line-step" className="text-muted-foreground text-[10px] tracking-wide uppercase">
+      {step}
+    </span>
+  ) : null
+  if (m.kind === 'knowledge' && m.knowledge)
+    return (
+      <li
+        {...liProps}
+        data-side="agent"
+        data-kind="knowledge"
+        className={cn(
+          'text-muted-foreground flex items-center gap-2 self-end text-sm',
+          answered && 'opacity-50',
+        )}
+      >
+        <BookOpen className="size-4" aria-hidden />
+        Knowledge “{m.knowledge.query}”: {m.knowledge.results}{' '}
+        {m.knowledge.results === 1 ? 'result' : 'results'}
+        {tag}
+      </li>
+    )
+  if (m.kind === 'tool' && m.tool)
+    return (
+      <li
+        {...liProps}
+        data-side="agent"
+        data-kind="tool"
+        className="max-w-[85%] self-end rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-2"
+      >
+        <ToolBubble tool={m.tool} />
+        {tag}
+      </li>
+    )
+  return (
+    <li
+      {...liProps}
+      data-side={m.side}
+      data-kind="line"
+      className={cn(
+        'rounded-2xl',
+        compact ? 'max-w-[88%] px-3 py-1.5 text-sm' : 'max-w-[80%] px-4 py-2 text-lg',
+        m.side === 'caller' ? 'bg-secondary self-start' : 'bg-primary text-primary-foreground self-end',
+      )}
+    >
+      {m.text}
+      {m.heardAs !== undefined && (
+        <p className="text-xs opacity-80">
+          Heard as: <span data-testid="heard-as">{m.heardAs}</span>
+        </p>
+      )}
+      {m.latency && <LatencyChips latency={m.latency} />}
+      {tag && <p className="opacity-80">{tag}</p>}
+    </li>
+  )
+}
+
+/** Slow in, slow out, so a move between two steps reads as one glide (FR-12). */
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+
+/**
+ * Glides the view to the step the call is in, framed with the steps it can go to next, so the
+ * viewer sees where it is and where it is heading. Off, or before the first step, the whole flow
+ * is framed (FR-12). Reduced motion jumps instead of gliding.
+ */
 function Camera({ follow }: { follow: boolean }) {
   const rf = useReactFlow()
+  const ready = useNodesInitialized()
   const nodeId = useBuilder((s) => s.activity.nodeId)
   useEffect(() => {
-    const duration = reducedMotion() ? 0 : 600
-    const n = follow && nodeId ? rf.getNode(nodeId) : undefined
-    if (!n) {
-      void rf.fitView({ padding: 0.15, duration })
+    if (!ready) return
+    const duration = reducedMotion() ? 0 : 900
+    const active = follow && nodeId ? rf.getNode(nodeId) : undefined
+    if (!active) {
+      void rf.fitView({ padding: 0.12, duration, ease: easeInOut })
       return
     }
-    const w = n.measured?.width ?? 240
-    const h = n.measured?.height ?? 120
-    void rf.setCenter(n.position.x + w / 2, n.position.y + h / 2, { zoom: 1, duration })
-  }, [rf, follow, nodeId])
+    const ahead = rf
+      .getEdges()
+      .filter((e) => e.source === active.id)
+      .map((e) => e.target)
+    void rf.fitView({
+      nodes: [active.id, ...ahead].map((id) => ({ id })),
+      padding: 0.25,
+      minZoom: 0.55,
+      maxZoom: 1.1,
+      duration,
+      ease: easeInOut,
+    })
+  }, [rf, ready, follow, nodeId])
   return null
 }
 
@@ -246,73 +364,95 @@ export function StepTicker({
   )
 }
 
+/** Both speakers, small, with the same ring and waveform as side by side (FR-5). */
+function SpeakerStrip({ stage, agentName }: { stage: StageState; agentName: string }) {
+  const { caller } = stage
+  if (!caller) return null
+  const speaker = (title: string, sub: string, speaking: boolean, icon: React.ReactNode) => (
+    <div className="flex min-w-0 flex-1 items-center gap-2" data-speaking={speaking}>
+      <Avatar compact icon={icon} speaking={speaking} label={title} />
+      <div className="min-w-0 text-left">
+        <p className="truncate text-sm font-semibold">{title}</p>
+        <p className="text-muted-foreground truncate text-xs">{sub}</p>
+        <p
+          aria-live="polite"
+          className={cn('text-xs', speaking ? 'text-primary font-medium' : 'text-muted-foreground')}
+        >
+          {speaking ? 'Speaking' : 'Quiet'}
+        </p>
+      </div>
+    </div>
+  )
+  return (
+    <div className="flex items-center gap-3">
+      {speaker(
+        caller.name,
+        `Turn ${stage.turn} of ${caller.total}`,
+        stage.speaking.caller,
+        <Phone className="size-6" />,
+      )}
+      {speaker(agentName, 'Voice agent', stage.speaking.agent, <Bot className="size-6" />)}
+    </div>
+  )
+}
+
 /** The flow layout (FR-12, FR-13): the call rolling on the left, the agent's live flow on the right. */
-export function FlowLayout({ stage }: { stage: StageState }) {
+export function FlowLayout({ stage, agentName = 'Agent' }: { stage: StageState; agentName?: string }) {
   const nodes = useBuilder((s) => s.nodes)
   const edges = useBuilder((s) => s.edges)
   const setHighlight = useCall((s) => s.setHighlight)
   const [follow, setFollow] = useState(true)
   const list = useRef<HTMLOListElement>(null)
-  // Nothing on the flow is selectable or draggable: the stage only observes (NFR-2).
-  const shown = useMemo(() => nodes.map((n) => ({ ...n, selected: false })), [nodes])
+  // Nothing on the flow is selectable or draggable: the stage only observes (NFR-2). It shows the
+  // steps spread out and without sticky notes, so labels stay clear of them.
+  const shown = useMemo(() => spreadForStage(nodes).map((n) => ({ ...n, selected: false })), [nodes])
   const shownEdges = useMemo(() => edges.map((e) => ({ ...e, selected: false })), [edges])
+  const lastText = stage.messages.at(-1)?.text
   useEffect(() => {
     const el = list.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [stage.messages.length])
+  }, [stage.messages.length, lastText])
   const last = stage.messages.length - 1
   return (
     <div className="flex h-full flex-col gap-3 px-6 pt-14 pb-4">
       <div className="flex min-h-0 flex-1 gap-4">
-        <ol
-          ref={list}
-          aria-label="Conversation"
-          className="flex w-[380px] shrink-0 flex-col gap-2 overflow-y-auto pr-1"
-        >
-          {stage.messages.map((m, i) => {
-            const age = last - i
-            const step = stepName(nodes, m.nodeId)
-            return (
-              <li
-                key={m.id}
-                tabIndex={0}
-                data-side={m.side}
-                data-kind={m.kind}
-                data-step={m.nodeId}
-                onMouseEnter={() => setHighlight(m.nodeId ?? null)}
-                onMouseLeave={() => setHighlight(null)}
-                onFocus={() => setHighlight(m.nodeId ?? null)}
-                onBlur={() => setHighlight(null)}
-                // Older lines fade, never below readable (FR-12).
-                style={{ opacity: age < 3 ? 1 : age < 6 ? 0.7 : 0.45 }}
-                className={cn(
-                  'rounded-xl border px-3 py-1.5 text-sm',
-                  m.side === 'caller' ? 'bg-secondary mr-8' : 'bg-primary/10 ml-8',
-                )}
-              >
-                <p className="text-muted-foreground flex justify-between text-[10px] tracking-wide uppercase">
-                  <span>{m.side === 'caller' ? 'Caller' : 'Agent'}</span>
-                  {step && <span data-testid="line-step">{step}</span>}
-                </p>
-                {m.kind === 'tool' && m.tool ? (
-                  <ToolBubble tool={m.tool} />
-                ) : m.kind === 'knowledge' && m.knowledge ? (
-                  <span>
-                    Knowledge “{m.knowledge.query}”: {m.knowledge.results}{' '}
-                    {m.knowledge.results === 1 ? 'result' : 'results'}
-                  </span>
-                ) : (
-                  m.text
-                )}
+        <div className="flex w-[400px] shrink-0 flex-col gap-3">
+          <SpeakerStrip stage={stage} agentName={agentName} />
+          <HopStrip compact lit={stage.hops} ms={hopMs(stage)} />
+          <ol
+            ref={list}
+            aria-label="Conversation"
+            className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1"
+          >
+            {stage.messages.map((m, i) => {
+              const age = last - i
+              return (
+                <MessageItem
+                  key={m.id}
+                  m={m}
+                  compact
+                  answered={stage.messages.slice(i + 1).some((n) => n.kind === 'line' && n.side === 'agent')}
+                  step={stepName(nodes, m.nodeId)}
+                  liProps={{
+                    tabIndex: 0,
+                    'data-step': m.nodeId,
+                    onMouseEnter: () => setHighlight(m.nodeId ?? null),
+                    onMouseLeave: () => setHighlight(null),
+                    onFocus: () => setHighlight(m.nodeId ?? null),
+                    onBlur: () => setHighlight(null),
+                    // Older lines fade, never below readable (FR-12).
+                    style: { opacity: age < 3 ? 1 : age < 6 ? 0.7 : 0.45 },
+                  }}
+                />
+              )
+            })}
+            {stage.ending && (
+              <li role="status" className="text-muted-foreground self-center pt-2 text-sm">
+                {endingLine(stage.ending, stage.outcome)}
               </li>
-            )
-          })}
-          {stage.ending && (
-            <li role="status" className="text-muted-foreground self-center pt-2 text-sm">
-              {endingLine(stage.ending, stage.outcome)}
-            </li>
-          )}
-        </ol>
+            )}
+          </ol>
+        </div>
         <div className="relative min-w-0 flex-1 rounded-xl border" aria-label="Agent flow" role="group">
           <StageCanvas.Provider value>
             <ReactFlowProvider>
@@ -328,8 +468,6 @@ export function FlowLayout({ stage }: { stage: StageState }) {
                 zoomOnScroll={false}
                 zoomOnPinch={false}
                 zoomOnDoubleClick={false}
-                fitView
-                fitViewOptions={{ padding: 0.15 }}
                 minZoom={0.2}
                 proOptions={{ hideAttribution: true }}
               >
@@ -368,14 +506,22 @@ function useFitScale() {
 }
 
 /** Bars that move while a side speaks. Reduced motion keeps them still, at fixed heights (FR-5). */
-function Waveform({ active }: { active: boolean }) {
+function Waveform({ active, compact = false }: { active: boolean; compact?: boolean }) {
   return (
-    <span aria-hidden data-testid="waveform" data-active={active} className="flex h-8 items-end gap-1.5">
+    <span
+      aria-hidden
+      data-testid="waveform"
+      data-active={active}
+      className={cn('flex items-end', compact ? 'h-5 gap-1' : 'h-8 gap-1.5')}
+    >
       {active &&
         [0.55, 1, 0.7, 0.9, 0.45, 0.8, 0.6].map((h, i) => (
           <span
             key={i}
-            className="bg-primary h-full w-1.5 origin-bottom rounded-full motion-safe:animate-[ovas-bar_0.9s_ease-in-out_infinite]"
+            className={cn(
+              'bg-primary h-full origin-bottom rounded-full motion-safe:animate-[ovas-bar_0.9s_ease-in-out_infinite]',
+              compact ? 'w-1' : 'w-1.5',
+            )}
             style={{ transform: `scaleY(${h})`, animationDelay: `${i * 0.11}s` }}
           />
         ))}
@@ -383,22 +529,33 @@ function Waveform({ active }: { active: boolean }) {
   )
 }
 
-function Avatar({ icon, speaking, label }: { icon: React.ReactNode; speaking: boolean; label: string }) {
+function Avatar({
+  icon,
+  speaking,
+  label,
+  compact = false,
+}: {
+  icon: React.ReactNode
+  speaking: boolean
+  label: string
+  compact?: boolean
+}) {
   // Speaking shows as a ring and a waveform; the ring only pulses when motion is allowed (FR-5).
   return (
-    <div className="flex flex-col items-center gap-3">
+    <div className={cn('flex flex-col items-center', compact ? 'gap-1' : 'gap-3')}>
       <div
         role="img"
         aria-label={speaking ? `${label} is speaking` : `${label} is quiet`}
         data-speaking={speaking}
         className={cn(
-          'bg-muted text-muted-foreground flex size-36 items-center justify-center rounded-full ring-8 ring-transparent transition-shadow',
+          'bg-muted text-muted-foreground flex items-center justify-center rounded-full ring-transparent transition-shadow',
+          compact ? 'size-14 ring-4' : 'size-36 ring-8',
           speaking && 'ring-primary/70 text-foreground shadow-lg motion-safe:animate-pulse',
         )}
       >
         {icon}
       </div>
-      <Waveform active={speaking} />
+      <Waveform active={speaking} compact={compact} />
     </div>
   )
 }
@@ -470,53 +627,13 @@ export function SideBySide({
           aria-label="Conversation"
           className="flex h-[520px] min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-2"
         >
-          {stage.messages.map((m, i) =>
-            m.kind === 'knowledge' && m.knowledge ? (
-              // Looked up, then out of the way once the agent has answered from it.
-              <li
-                key={m.id}
-                data-side="agent"
-                data-kind="knowledge"
-                className={cn(
-                  'text-muted-foreground flex items-center gap-2 self-end text-sm',
-                  stage.messages.slice(i + 1).some((n) => n.kind === 'line' && n.side === 'agent') &&
-                    'opacity-50',
-                )}
-              >
-                <BookOpen className="size-4" aria-hidden />
-                Knowledge “{m.knowledge.query}”: {m.knowledge.results}{' '}
-                {m.knowledge.results === 1 ? 'result' : 'results'}
-              </li>
-            ) : m.kind === 'tool' && m.tool ? (
-              <li
-                key={m.id}
-                data-side="agent"
-                data-kind="tool"
-                className="max-w-[80%] self-end rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-2"
-              >
-                <ToolBubble tool={m.tool} />
-              </li>
-            ) : (
-              <li
-                key={m.id}
-                data-side={m.side}
-                className={cn(
-                  'max-w-[80%] rounded-2xl px-4 py-2 text-lg',
-                  m.side === 'caller'
-                    ? 'bg-secondary self-start'
-                    : 'bg-primary text-primary-foreground self-end',
-                )}
-              >
-                {m.text}
-                {m.heardAs !== undefined && (
-                  <p className="text-xs opacity-80">
-                    Heard as: <span data-testid="heard-as">{m.heardAs}</span>
-                  </p>
-                )}
-                {m.latency && <LatencyChips latency={m.latency} />}
-              </li>
-            ),
-          )}
+          {stage.messages.map((m, i) => (
+            <MessageItem
+              key={m.id}
+              m={m}
+              answered={stage.messages.slice(i + 1).some((n) => n.kind === 'line' && n.side === 'agent')}
+            />
+          ))}
           {stage.ending && (
             <li role="status" className="text-muted-foreground self-center pt-2 text-sm">
               {endingLine(stage.ending, stage.outcome)}
@@ -578,7 +695,7 @@ export function DemoStage({ agentName, agentVoice }: { agentName: string; agentV
         style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})` }}
       >
         {layout === 'flow' ? (
-          <FlowLayout stage={stage} />
+          <FlowLayout stage={stage} agentName={agentName} />
         ) : (
           <SideBySide stage={stage} agentName={agentName} agentVoice={agentVoice} />
         )}

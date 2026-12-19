@@ -53,6 +53,10 @@ export type StageMessage = {
   text: string
   /** What Whisper heard, only when it differs from what the caller said (FR-8). */
   heardAs?: string
+  /** The stored transcripts of one caller turn: Whisper may deliver a turn in several (FR-8). */
+  parts?: { seq: number; text: string }[]
+  /** What the caller said, when the stage was told; kept so a later transcript can still be compared. */
+  saidText?: string
   /** An agent reply's turn latency by stage; a stage that was not timed is null (FR-7). */
   latency?: TurnMs
 }
@@ -144,7 +148,7 @@ export function nextStage(s: StageState, input: StageInput): StageState {
     case 'feed': {
       const item = input.item
       if (item.kind === 'user' || item.kind === 'agent') {
-        if (s.messages.some((m) => m.id === item.seq)) return s
+        if (s.messages.some((m) => m.id === item.seq || m.parts?.some((p) => p.seq === item.seq))) return s
         if (item.kind === 'agent')
           return {
             ...s,
@@ -154,6 +158,26 @@ export function nextStage(s: StageState, input: StageInput): StageState {
             ],
             hops: withHops(s.hops, 'model', 'kokoro'),
           }
+        // More transcript for the turn already on the stage (Whisper delivers a long line in
+        // pieces): it updates that one line, never adds another (FR-8).
+        const last = s.messages.at(-1)
+        if (last && last.kind === 'line' && last.side === 'caller' && s.said.length === 0) {
+          const parts = [
+            ...(last.parts ?? [{ seq: last.id, text: last.text }]),
+            { seq: item.seq, text: item.text },
+          ]
+          const heard = joinParts(parts.map((p) => p.text))
+          const saidText = last.saidText
+          const differs = saidText !== undefined && normalise(saidText) !== normalise(heard)
+          const merged: StageMessage = {
+            ...last,
+            parts,
+            text: saidText ?? heard,
+            heardAs: differs ? heard : undefined,
+          }
+          if (!differs) delete merged.heardAs
+          return { ...s, messages: [...s.messages.slice(0, -1), merged] }
+        }
         // The caller's line is paired with the next stored one (plan §2); with none said, the
         // stored text is all there is and it shows as said.
         const [said, ...rest] = s.said
@@ -169,6 +193,8 @@ export function nextStage(s: StageState, input: StageInput): StageState {
               side: 'caller',
               ...at(s),
               text: said ?? item.text,
+              parts: [{ seq: item.seq, text: item.text }],
+              ...(said !== undefined && { saidText: said }),
               ...(heardAs && { heardAs: item.text }),
             },
           ],
@@ -198,6 +224,20 @@ const normalise = (t: string) =>
     .replace(/[^\p{L}\p{N}\s]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
+
+/**
+ * One turn's transcripts as one line. A transcript that contains the one before it replaces it
+ * (a growing partial); one already contained is dropped; anything else continues the line.
+ */
+function joinParts(parts: string[]): string {
+  return parts.reduce((heard, part) => {
+    if (!heard) return part
+    const [h, p] = [normalise(heard), normalise(part)]
+    if (p.includes(h)) return part
+    if (h.includes(p)) return heard
+    return `${heard} ${part}`
+  }, '')
+}
 
 /** The hops passed so far, plus these, in journey order and without repeats. */
 function withHops(have: Hop[], ...more: Hop[]): Hop[] {
