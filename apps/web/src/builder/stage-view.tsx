@@ -5,6 +5,7 @@ import {
   BackgroundVariant,
   ReactFlow,
   ReactFlowProvider,
+  getViewportForBounds,
   useNodesInitialized,
   useReactFlow,
 } from '@xyflow/react'
@@ -47,6 +48,16 @@ const HOP_LABEL: Record<Hop, string> = {
   agent_voice: 'Agent voice',
 }
 
+/** The same hops, short enough for six equal columns. */
+const HOP_SHORT: Record<Hop, string> = {
+  caller_voice: 'Caller',
+  call_audio: 'Audio',
+  whisper: 'Whisper',
+  model: 'Model',
+  kokoro: 'Kokoro',
+  agent_voice: 'Agent',
+}
+
 /**
  * The hops between the two voices (FR-7): each lights as the current line passes it. Lit hops
  * differ by colour, so reduced motion loses nothing; the transition only fades when motion is allowed.
@@ -56,45 +67,47 @@ export function HopStrip({
   ms = {},
   compact = false,
 }: {
-  /** Smaller, for the flow layout's narrow call column. */
-  compact?: boolean
   lit: Hop[]
   /** Milliseconds a hop took, from the turn's stored latency; a hop that was not timed stays blank. */
   ms?: Partial<Record<Hop, number | null>>
+  /** Six equal columns for the flow layout's narrow call column, each figure under its own pill. */
+  compact?: boolean
 }) {
   return (
     <ol
       aria-label="Hops"
       className={cn(
-        'flex flex-wrap items-start justify-center gap-x-1 gap-y-2 text-xs',
-        compact && 'gap-y-1 text-[10px]',
+        compact
+          ? 'grid grid-cols-6 gap-1 text-[11px]'
+          : 'flex flex-wrap items-start justify-center gap-x-1 gap-y-2 text-xs',
       )}
     >
       {HOPS.map((h, i) => (
-        <li key={h} className="flex items-start gap-1">
+        <li key={h} className={cn('flex items-start gap-1', compact && 'min-w-0 justify-center')}>
           {i > 0 && !compact && (
             <span aria-hidden className="text-muted-foreground pt-0.5">
               →
             </span>
           )}
-          <span className="flex flex-col items-center gap-0.5">
+          <span className={cn('flex flex-col items-center gap-0.5', compact && 'w-full min-w-0')}>
             <span
               data-lit={lit.includes(h)}
+              title={HOP_LABEL[h]}
               className={cn(
                 'rounded-full border px-2 py-0.5 motion-safe:transition-colors',
-                compact && 'px-1.5',
+                compact && 'w-full truncate px-1 text-center',
                 lit.includes(h)
                   ? 'bg-primary text-primary-foreground border-primary'
                   : 'text-muted-foreground',
               )}
             >
-              {HOP_LABEL[h]}
+              {compact ? HOP_SHORT[h] : HOP_LABEL[h]}
             </span>
             <span
               data-testid={`hop-ms-${h}`}
               className={cn(
                 'text-muted-foreground h-4 tabular-nums',
-                ms[h] != null && lit.includes(h) && 'text-foreground font-medium',
+                ms[h] != null && 'text-foreground font-medium',
               )}
             >
               {ms[h] == null ? '' : formatMs(ms[h])}
@@ -271,36 +284,44 @@ function MessageItem({
 /** Slow in, slow out, so a move between two steps reads as one glide (FR-12). */
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
+/** The smallest zoom at which a step's text still reads on the stage. */
+const READABLE_ZOOM = 0.75
+
 /**
- * Glides the view to the step the call is in, framed with the steps it can go to next, so the
- * viewer sees where it is and where it is heading. Off, or before the first step, the whole flow
- * is framed (FR-12). Reduced motion jumps instead of gliding.
+ * Glides the view to the step the call is in, framed with the steps it can go to next while the
+ * text stays readable (never below READABLE_ZOOM, so a far step is left out rather than shrinking
+ * everything). Before the first step, or with following off, the whole flow is framed (FR-12,
+ * FR-18). Reduced motion jumps instead of gliding.
  */
-function Camera({ follow }: { follow: boolean }) {
+function Camera({ follow, width, height }: { follow: boolean; width: number; height: number }) {
   const rf = useReactFlow()
   const ready = useNodesInitialized()
   const nodeId = useBuilder((s) => s.activity.nodeId)
   useEffect(() => {
-    if (!ready) return
-    const duration = reducedMotion() ? 0 : 900
+    if (!ready || !width || !height) return
+    const duration = reducedMotion() ? 0 : 1100
+    const motion = { duration, ease: easeInOut, interpolate: 'smooth' as const }
     const active = follow && nodeId ? rf.getNode(nodeId) : undefined
     if (!active) {
-      void rf.fitView({ padding: 0.12, duration, ease: easeInOut })
+      void rf.fitView({ padding: 0.12, ...motion })
       return
     }
+    // Start with the active step, and add where it leads while the frame stays readable.
     const ahead = rf
       .getEdges()
       .filter((e) => e.source === active.id)
-      .map((e) => e.target)
-    void rf.fitView({
-      nodes: [active.id, ...ahead].map((id) => ({ id })),
-      padding: 0.25,
-      minZoom: 0.55,
-      maxZoom: 1.1,
-      duration,
-      ease: easeInOut,
-    })
-  }, [rf, ready, follow, nodeId])
+      .map((e) => rf.getNode(e.target))
+      .filter((n) => n !== undefined)
+    let framed = [active]
+    let view = getViewportForBounds(rf.getNodesBounds(framed), width, height, 0.2, 1.1, 0.12)
+    for (const n of ahead) {
+      const next = getViewportForBounds(rf.getNodesBounds([...framed, n]), width, height, 0.2, 1.1, 0.12)
+      if (next.zoom < READABLE_ZOOM) continue
+      framed = [...framed, n]
+      view = next
+    }
+    void rf.setViewport(view, motion)
+  }, [rf, ready, width, height, follow, nodeId])
   return null
 }
 
@@ -364,36 +385,90 @@ export function StepTicker({
   )
 }
 
-/** Both speakers, small, with the same ring and waveform as side by side (FR-5). */
+/** The flow panel's size in pixels, kept current, so the camera frames steps for the room it has. */
+function usePanelSize() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => setSize({ width: el.clientWidth, height: el.clientHeight })
+    read()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, size] as const
+}
+
+/** One speaker's card: avatar with its ring and waveform, the full name, and a clear speaking state. */
+function SpeakerCard({
+  title,
+  sub,
+  speaking,
+  icon,
+}: {
+  title: string
+  sub: string
+  speaking: boolean
+  icon: React.ReactNode
+}) {
+  return (
+    <div
+      data-speaking={speaking}
+      className={cn(
+        'flex min-w-0 flex-1 flex-col gap-2 rounded-xl border p-3 motion-safe:transition-colors',
+        speaking ? 'border-primary bg-primary/5' : 'bg-card',
+      )}
+    >
+      <div className="flex items-center gap-3">
+        <Avatar compact icon={icon} speaking={speaking} label={title} />
+        <div className="min-w-0 flex-1 text-left">
+          <p className="line-clamp-2 text-sm leading-tight font-semibold break-words" title={title}>
+            {title}
+          </p>
+          <p className="text-muted-foreground truncate text-xs">{sub}</p>
+        </div>
+      </div>
+      <p
+        aria-live="polite"
+        className={cn(
+          'flex items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-xs font-medium',
+          speaking ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn(
+            'size-1.5 rounded-full',
+            speaking ? 'bg-primary-foreground motion-safe:animate-pulse' : 'bg-muted-foreground/60',
+          )}
+        />
+        {speaking ? 'Speaking' : 'Listening'}
+      </p>
+    </div>
+  )
+}
+
+/** Both speakers, with the same ring and waveform as side by side (FR-5, FR-17). */
 function SpeakerStrip({ stage, agentName }: { stage: StageState; agentName: string }) {
   const { caller } = stage
   if (!caller) return null
-  const speaker = (title: string, sub: string, speaking: boolean, icon: React.ReactNode) => (
-    <div className="flex min-w-0 flex-1 items-center gap-2" data-speaking={speaking}>
-      <Avatar compact icon={icon} speaking={speaking} label={title} />
-      <div className="min-w-0 text-left">
-        <p className="truncate text-sm font-semibold" title={title}>
-          {title}
-        </p>
-        <p className="text-muted-foreground truncate text-xs">{sub}</p>
-        <p
-          aria-live="polite"
-          className={cn('text-xs', speaking ? 'text-primary font-medium' : 'text-muted-foreground')}
-        >
-          {speaking ? 'Speaking' : 'Quiet'}
-        </p>
-      </div>
-    </div>
-  )
   return (
-    <div className="flex items-center gap-3">
-      {speaker(
-        caller.name,
-        `Turn ${stage.turn} of ${caller.total}`,
-        stage.speaking.caller,
-        <Phone className="size-6" />,
-      )}
-      {speaker(agentName, 'Voice agent', stage.speaking.agent, <Bot className="size-6" />)}
+    <div className="flex items-stretch gap-3">
+      <SpeakerCard
+        title={caller.name}
+        sub={`Turn ${stage.turn} of ${caller.total}`}
+        speaking={stage.speaking.caller}
+        icon={<Phone className="size-5" />}
+      />
+      <SpeakerCard
+        title={agentName}
+        sub="Voice agent"
+        speaking={stage.speaking.agent}
+        icon={<Bot className="size-5" />}
+      />
     </div>
   )
 }
@@ -405,6 +480,7 @@ export function FlowLayout({ stage, agentName = 'Agent' }: { stage: StageState; 
   const setHighlight = useCall((s) => s.setHighlight)
   const [follow, setFollow] = useState(true)
   const list = useRef<HTMLOListElement>(null)
+  const [panel, size] = usePanelSize()
   // Nothing on the flow is selectable or draggable: the stage only observes (NFR-2). It shows the
   // steps spread out and without sticky notes, so labels stay clear of them.
   const shown = useMemo(() => spreadForStage(nodes).map((n) => ({ ...n, selected: false })), [nodes])
@@ -455,7 +531,12 @@ export function FlowLayout({ stage, agentName = 'Agent' }: { stage: StageState; 
             )}
           </ol>
         </div>
-        <div className="relative min-w-0 flex-1 rounded-xl border" aria-label="Agent flow" role="group">
+        <div
+          ref={panel}
+          className="relative min-w-0 flex-1 rounded-xl border"
+          aria-label="Agent flow"
+          role="group"
+        >
           <StageCanvas.Provider value>
             <ReactFlowProvider>
               <ReactFlow
@@ -474,7 +555,7 @@ export function FlowLayout({ stage, agentName = 'Agent' }: { stage: StageState; 
                 proOptions={{ hideAttribution: true }}
               >
                 <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
-                <Camera follow={follow} />
+                <Camera follow={follow} width={size.width} height={size.height} />
               </ReactFlow>
             </ReactFlowProvider>
           </StageCanvas.Provider>
@@ -551,7 +632,7 @@ function Avatar({
         data-speaking={speaking}
         className={cn(
           'bg-muted text-muted-foreground flex items-center justify-center rounded-full ring-transparent transition-shadow',
-          compact ? 'size-14 ring-4' : 'size-36 ring-8',
+          compact ? 'size-11 ring-4' : 'size-36 ring-8',
           speaking && 'ring-primary/70 text-foreground shadow-lg motion-safe:animate-pulse',
         )}
       >

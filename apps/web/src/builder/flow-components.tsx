@@ -2,6 +2,7 @@ import { createContext, memo, useContext } from 'react'
 import {
   BaseEdge,
   EdgeLabelRenderer,
+  getBezierPath,
   getSmoothStepPath,
   Handle,
   Position,
@@ -277,10 +278,15 @@ function ToolCallBody({ toolId }: { toolId?: string }) {
 }
 
 export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEdge>) {
-  const [path, x, y] = getSmoothStepPath({ ...props, borderRadius: 14 })
+  const onStage = useContext(StageCanvas)
+  // On the stage an edge is one smooth curve from handle to handle, with no jogs where two steps
+  // sit at slightly different heights; the builder keeps its stepped routing.
+  const [path, mx, my] = onStage
+    ? getBezierPath({ ...props, curvature: 0.35 })
+    : getSmoothStepPath({ ...props, borderRadius: 14 })
+  const [x, y] = onStage ? clearOfSteps(path, props.sourceX, props.targetX, mx, my) : [mx, my]
   const c = props.data?.condition
   const readOnly = useContext(ReadOnlyCanvas)
-  const onStage = useContext(StageCanvas)
   const hasIssue = useBuilder((s) => !readOnly && !onStage && s.issues.some((i) => i.edge_id === props.id))
   const firing = useBuilder((s) =>
     !readOnly && s.activity.firing?.edgeId === props.id ? s.activity.firing.seq : 0,
@@ -295,7 +301,7 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
         id={props.id}
         path={path}
         markerEnd={props.markerEnd}
-        className={cn(firing && 'ovas-edge-firing', next && 'motion-safe:animate-pulse')}
+        className={cn(firing && !onStage && 'ovas-edge-firing')}
         style={{
           stroke: hasIssue
             ? 'var(--destructive)'
@@ -316,9 +322,10 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
               : props.selected || visited
                 ? 2
                 : 1.25,
-          strokeDasharray: next ? '8 6' : undefined,
+          strokeLinecap: 'round',
         }}
       />
+      {next && <path d={path} className="ovas-edge-flow" aria-hidden />}
       {firing > 0 && <EdgePulse key={firing} path={path} />}
       {c && (
         <EdgeLabelRenderer>
@@ -358,6 +365,26 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
     </>
   )
 })
+
+/**
+ * Where an edge's label sits on the stage. Usually the middle of the curve; but an edge that runs
+ * past a whole column of steps would put its middle on one of them, so its label goes in the clear
+ * run just after the step it leaves (the layout leaves that run free).
+ */
+const COLUMN_PITCH = 440
+function clearOfSteps(path: string, sx: number, tx: number, mx: number, my: number): [number, number] {
+  if (Math.abs(tx - sx) < COLUMN_PITCH + 40 || typeof document === 'undefined') return [mx, my]
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  el.setAttribute('d', path)
+  if (typeof el.getTotalLength !== 'function') return [mx, my]
+  const total = el.getTotalLength()
+  const want = sx + (Math.sign(tx - sx) * (COLUMN_PITCH - 240)) / 2
+  for (let i = 0; i <= 40; i++) {
+    const p = el.getPointAtLength((total * i) / 40)
+    if ((tx > sx && p.x >= want) || (tx < sx && p.x <= want)) return [p.x, p.y]
+  }
+  return [mx, my]
+}
 
 /** A dot that travels along a firing edge once; skipped with reduced motion (MVP FR-24). */
 function EdgePulse({ path }: { path: string }) {
