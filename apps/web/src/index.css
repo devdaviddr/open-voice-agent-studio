@@ -164,6 +164,11 @@
     transform: scaleY(1);
   }
 }
+@keyframes ovas-flow {
+  to {
+    stroke-dashoffset: -18.1;
+  }
+}
 @keyframes ovas-dash {
   to {
     stroke-dashoffset: -24;
@@ -233,6 +238,17 @@
 .ovas-dots > span:nth-child(3) {
   animation-delay: 0.4s;
 }
+.ovas-edge-flow {
+  /* Beads running along a solid edge: the line stays one piece; only the beads move. */
+  fill: none;
+  stroke: white;
+  stroke-opacity: 0.85;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 18;
+  animation: ovas-flow 0.9s linear infinite;
+  pointer-events: none;
+}
 .ovas-edge-firing {
   stroke-dasharray: 8 4;
   animation: ovas-dash 0.45s linear infinite;
@@ -242,6 +258,7 @@
   .ovas-phase,
   .ovas-bars > span,
   .ovas-dots > span,
+  .ovas-edge-flow,
   .ovas-edge-firing {
     animation: none !important;
   }
