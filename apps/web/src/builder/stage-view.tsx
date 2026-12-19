@@ -72,7 +72,7 @@ export function HopStrip({
     >
       {HOPS.map((h, i) => (
         <li key={h} className="flex items-start gap-1">
-          {i > 0 && (
+          {i > 0 && !compact && (
             <span aria-hidden className="text-muted-foreground pt-0.5">
               →
             </span>
@@ -372,7 +372,9 @@ function SpeakerStrip({ stage, agentName }: { stage: StageState; agentName: stri
     <div className="flex min-w-0 flex-1 items-center gap-2" data-speaking={speaking}>
       <Avatar compact icon={icon} speaking={speaking} label={title} />
       <div className="min-w-0 text-left">
-        <p className="truncate text-sm font-semibold">{title}</p>
+        <p className="truncate text-sm font-semibold" title={title}>
+          {title}
+        </p>
         <p className="text-muted-foreground truncate text-xs">{sub}</p>
         <p
           aria-live="polite"

@@ -304,7 +304,7 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
               : trail
                 ? 'var(--color-emerald-500)'
                 : next
-                  ? 'var(--primary)'
+                  ? 'var(--color-violet-500)'
                   : 'var(--muted-foreground)',
           strokeOpacity: props.selected || hasIssue || firing || next ? 1 : visited ? 0.8 : 0.5,
           strokeWidth: onStage
@@ -328,7 +328,7 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
               // On the stage a label wraps instead of being cut off, and is kept clear of the nodes.
               onStage && 'max-w-48 rounded-xl py-1 text-xs',
               onStage && visited && 'border-emerald-500',
-              onStage && next && 'border-primary text-primary',
+              onStage && next && 'border-violet-500 text-violet-600 dark:text-violet-300',
               props.selected && 'border-ring',
               hasIssue && 'border-destructive text-destructive',
             )}
