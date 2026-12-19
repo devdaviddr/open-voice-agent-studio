@@ -86,6 +86,18 @@ describe('DemoStage flow layout (demo-stage T-4)', () => {
     expect(screen.getByText('Hello, vet clinic.').closest('li')?.getAttribute('data-side')).toBe('agent')
   })
 
+  it('keeps the active step and the path marked after the call ends (demo-stage T-8, AC-15)', () => {
+    seed('flow')
+    // The console clears its activity when a call ends; the stage's own record stays.
+    useBuilder.setState({ activity: IDLE })
+    useCall.setState({
+      stage: nextStage(useCall.getState().stage, { type: 'finished', reason: 'agent_ended' }),
+    })
+    const { container } = render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(container.ownerDocument.querySelector('[data-current]')).toBeTruthy()
+    expect(container.ownerDocument.querySelector('[data-visited]')).toBeTruthy()
+  })
+
   it('draws the flow without sticky notes (demo-stage T-8, AC-15)', () => {
     seed('flow')
     useBuilder.setState({

@@ -5,6 +5,7 @@ import {
   getBezierPath,
   getSmoothStepPath,
   Handle,
+  useInternalNode,
   Position,
   type EdgeProps,
   type NodeProps,
@@ -192,9 +193,11 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
   )
   const phase = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.phase : null))
   const tool = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.tool : null))
-  const visited = useBuilder((s) => !readOnly && s.activity.visitedNodes.includes(id))
-  // On the stage the active step is unmistakable and the trail behind it is lit (the flow layout).
-  const current = useBuilder((s) => onStage && s.activity.nodeId === id)
+  // On the stage the call's own record decides: the step it is in stays marked after the call ends,
+  // and the trail behind it is lit (the flow layout).
+  const visited = useBuilder((s) => !readOnly && !onStage && s.activity.visitedNodes.includes(id))
+  const current = useCall((s) => onStage && s.stage.node === id)
+  const trailed = useCall((s) => onStage && s.stage.ticker.some((t) => t.kind === 'step' && t.nodeId === id))
   const k = KINDS[type as NodeKind]
   const Icon = k.icon
   if (type === 'note') {
@@ -218,13 +221,13 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
         highlighted && 'ring-primary ring-4',
         issues.length > 0 && 'border-destructive/60',
         visited && !phase && 'border-emerald-500/50',
-        onStage && visited && !current && 'border-2 border-emerald-500',
+        trailed && !current && 'border-2 border-emerald-500',
         current &&
           'ring-primary border-primary shadow-primary/30 z-10 shadow-2xl ring-4 motion-safe:transition-shadow',
         phase && `ovas-phase ovas-phase-${phase}`,
       )}
       data-current={current || undefined}
-      data-visited={onStage && visited ? true : undefined}
+      data-visited={trailed ? true : undefined}
     >
       {type !== 'start' && (
         <Handle type="target" position={Position.Left} className="!bg-muted-foreground !size-2.5 !border-0" />
@@ -279,22 +282,41 @@ function ToolCallBody({ toolId }: { toolId?: string }) {
 
 export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEdge>) {
   const onStage = useContext(StageCanvas)
+  const from = useInternalNode(props.source)
+  const to = useInternalNode(props.target)
+  // The stage is scaled with CSS, which skews where React Flow measures a handle; a step's own
+  // size is not skewed, so an edge on the stage starts and ends where the handles are drawn.
+  const ends =
+    onStage && from?.measured.width && from.measured.height && to?.measured.height
+      ? {
+          sourceX: from.internals.positionAbsolute.x + from.measured.width,
+          sourceY: from.internals.positionAbsolute.y + from.measured.height / 2,
+          targetX: to.internals.positionAbsolute.x,
+          targetY: to.internals.positionAbsolute.y + to.measured.height / 2,
+        }
+      : {}
   // On the stage an edge is one smooth curve from handle to handle, with no jogs where two steps
   // sit at slightly different heights; the builder keeps its stepped routing.
   const [path, mx, my] = onStage
-    ? getBezierPath({ ...props, curvature: 0.35 })
+    ? getBezierPath({ ...props, ...ends, curvature: 0.35 })
     : getSmoothStepPath({ ...props, borderRadius: 14 })
-  const [x, y] = onStage ? clearOfSteps(path, props.sourceX, props.targetX, mx, my) : [mx, my]
+  const [x, y] = onStage
+    ? clearOfSteps(path, ends.sourceX ?? props.sourceX, ends.targetX ?? props.targetX, mx, my)
+    : [mx, my]
   const c = props.data?.condition
   const readOnly = useContext(ReadOnlyCanvas)
   const hasIssue = useBuilder((s) => !readOnly && !onStage && s.issues.some((i) => i.edge_id === props.id))
   const firing = useBuilder((s) =>
     !readOnly && s.activity.firing?.edgeId === props.id ? s.activity.firing.seq : 0,
   )
-  const visited = useBuilder((s) => !readOnly && s.activity.visitedEdges.includes(props.id))
+  const visitedInTest = useBuilder((s) => !readOnly && !onStage && s.activity.visitedEdges.includes(props.id))
+  const takenOnStage = useCall(
+    (s) => onStage && s.stage.ticker.some((t) => t.kind === 'branch' && t.edgeId === props.id),
+  )
+  const visited = visitedInTest || takenOnStage
   const trail = (firing || visited) && !hasIssue && !props.selected
   // The next way out of the active step, lit before the call takes it (the flow layout).
-  const next = useBuilder((s) => onStage && !visited && s.activity.nodeId === props.source)
+  const next = useCall((s) => onStage && !s.stage.ending && !takenOnStage && s.stage.node === props.source)
   return (
     <>
       <BaseEdge

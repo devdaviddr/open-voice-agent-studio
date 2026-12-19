@@ -296,7 +296,8 @@ const READABLE_ZOOM = 0.75
 function Camera({ follow, width, height }: { follow: boolean; width: number; height: number }) {
   const rf = useReactFlow()
   const ready = useNodesInitialized()
-  const nodeId = useBuilder((s) => s.activity.nodeId)
+  // The step the call is in stays framed after the call ends, rather than zooming out to all of it.
+  const nodeId = useCall((s) => s.stage.node)
   useEffect(() => {
     if (!ready || !width || !height) return
     const duration = reducedMotion() ? 0 : 1100
@@ -425,7 +426,7 @@ function SpeakerCard({
       <div className="flex items-center gap-3">
         <Avatar compact icon={icon} speaking={speaking} label={title} />
         <div className="min-w-0 flex-1 text-left">
-          <p className="line-clamp-2 text-sm leading-tight font-semibold break-words" title={title}>
+          <p className="line-clamp-3 text-sm leading-tight font-semibold break-words" title={title}>
             {title}
           </p>
           <p className="text-muted-foreground truncate text-xs">{sub}</p>
