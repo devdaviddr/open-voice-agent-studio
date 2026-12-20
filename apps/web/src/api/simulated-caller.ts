@@ -235,8 +235,10 @@ export function createSimulatedCall(
       const text = await opts.lines({ turn, signal: abort.signal })
       if (abort.signal.aborted) return
       if (text === null) return finish('script_done')
-      handlers.onCallerLine?.(text, turn)
-      await say(text)
+      // The agent may have started its reply while the line was being written and voiced (a slow
+      // model answers late): then the line is dropped, not spoken over it, and written afresh,
+      // with the whole reply to go on, once the agent is quiet again (FR-12).
+      if (!(await say(text, () => handlers.onCallerLine?.(text, turn)))) turn -= 1
     } catch (e) {
       if (abort.signal.aborted) return // Stop cut the request short.
       handlers.onError?.(`The simulated caller could not speak: ${(e as Error).message}`)
@@ -250,14 +252,17 @@ export function createSimulatedCall(
     }
   }
 
-  async function say(text: string) {
+  /** Voice and play one line; false when the agent began to speak first, so nothing was said. */
+  async function say(text: string, onStart: () => void): Promise<boolean> {
     const signal = abort.signal
-    if (!ctx || !mic) return
+    if (!ctx || !mic) return true
     const clip = await synth(text, opts.voice, signal)
     const data = await clip.arrayBuffer()
-    if (signal.aborted) return
+    if (signal.aborted) return true
     const buffer = await ctx.decodeAudioData(data)
-    if (signal.aborted) return
+    if (signal.aborted) return true
+    if (agentSpeaking) return false
+    onStart()
     const source = ctx.createBufferSource()
     source.buffer = buffer
     // One clip, two outputs: into the call as its microphone, and out of the speakers (FR-13).
@@ -271,6 +276,7 @@ export function createSimulatedCall(
     })
     playing = null
     handlers.onCallerSpeaking?.(false)
+    return true
   }
 
   /** Hang up: the closed peer is the runtime's cue to end and store the session (FR-14). */

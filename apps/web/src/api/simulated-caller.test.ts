@@ -250,6 +250,35 @@ describe('createSimulatedCall (v1-launch T-6)', () => {
     expect(c.ctx.said()).toHaveLength(1)
   })
 
+  it('drops a line the agent started to talk over while it was being written, and writes it again after the reply (FR-12)', async () => {
+    // A slow model answers after the caller's patience (10 s) has run out: the caller starts on its
+    // next line, the agent's reply then begins, and the line must not be spoken over it.
+    const source = scriptedLines(['My dog ate chocolate.', 'About ten minutes ago.'])
+    let agentNow: ((speaking: boolean) => void) | null = null
+    const slow: LineSource = async (ctx) => {
+      if (ctx.turn === 2 && agentNow && !slowOnce.done) {
+        slowOnce.done = true
+        agentNow(true) // the reply begins while this line is being fetched
+      }
+      return source(ctx)
+    }
+    const slowOnce = { done: false }
+    const c = setup({ lines: slow })
+    await c.sim.start()
+    c.peer.connect()
+    agentNow = c.agent
+    await c.agentReply()
+    await vi.advanceTimersByTimeAsync(1500)
+    c.ctx.playing()?.finish() // line 1 said; the agent is still thinking
+    await vi.advanceTimersByTimeAsync(10_500) // patience runs out: line 2 is fetched, the agent starts
+    expect(c.ctx.said()).toEqual(['My dog ate chocolate.']) // line 2 was not spoken over the reply
+    expect(c.lines.map((l) => l.turn)).toEqual([1])
+    c.agent(false)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(c.ctx.said()).toEqual(['My dog ate chocolate.', 'About ten minutes ago.'])
+    expect(c.lines.map((l) => l.turn)).toEqual([1, 2]) // written again as turn 2, not turn 3
+  })
+
   it('takes its next turn after a long silence when the agent answered while its line still played (0.9.0 review)', async () => {
     const c = setup()
     await c.sim.start()
