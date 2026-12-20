@@ -72,6 +72,8 @@ class LatencyTurn(BaseModel):
     first_audio_ts: float | None
     stt_ms: float | None
     llm_ms: float | None
+    # The engine's time before the reply's first words; absent before 0.12.0 (natural-call FR-5).
+    pre_reply_ms: float | None = None
     tts_ms: float | None
     e2e_ms: float | None
 
@@ -188,6 +190,7 @@ def _latency_turn(e: SessionEvent) -> LatencyTurn:
         first_audio_ts=payload.get("first_audio_ts"),
         stt_ms=payload.get("stt_ms"),
         llm_ms=payload.get("llm_ms"),
+        pre_reply_ms=payload.get("pre_reply_ms"),
         tts_ms=payload.get("tts_ms"),
         e2e_ms=payload.get("e2e_ms"),
     )

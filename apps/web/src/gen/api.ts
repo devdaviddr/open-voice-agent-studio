@@ -2462,6 +2462,8 @@ export interface components {
       first_audio_ts: number | null
       /** Llm Ms */
       llm_ms: number | null
+      /** Pre Reply Ms */
+      pre_reply_ms?: number | null
       /** Seq */
       seq: number
       /** Speech End Ts */

@@ -3,7 +3,7 @@
 One ``TurnInstrumentation`` rides each voice pipeline as a pipecat observer and
 composes the spec's data-model events (spec §7)::
 
-    turn_latency      {speech_end_ts, first_audio_ts, stt_ms, llm_ms, tts_ms, e2e_ms}
+    turn_latency      {speech_end_ts, first_audio_ts, stt_ms, llm_ms, pre_reply_ms, tts_ms, e2e_ms}
     speaking_started  |  speaking_stopped   (agent)
     user_speaking     {state: started|stopped}   (user)
 
@@ -40,6 +40,7 @@ from pipecat.frames.frames import (
     InterruptionFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
+    LLMTextFrame,
     MetricsFrame,
     TTSAudioRawFrame,
     TTSStoppedFrame,
@@ -71,6 +72,7 @@ class _Turn:
     stt_ms: float | None = None
     llm_start_ts: float | None = None
     llm_ms: float | None = None
+    pre_reply_ms: float | None = None  # engine turn start -> first reply text (natural-call FR-5)
     tts_ms: float | None = None
     first_audio_ts: float | None = None
 
@@ -113,6 +115,10 @@ class TurnInstrumentation(BaseObserver):
         elif isinstance(frame, LLMFullResponseStartFrame):
             if self._turn is not None and self._turn.llm_start_ts is None:
                 self._turn.llm_start_ts = now
+        elif isinstance(frame, LLMTextFrame):
+            t = self._turn
+            if t is not None and t.llm_start_ts is not None and t.pre_reply_ms is None:
+                t.pre_reply_ms = _ms(now - t.llm_start_ts)
         elif isinstance(frame, LLMFullResponseEndFrame):
             if self._turn is not None and self._turn.llm_start_ts is not None:
                 self._turn.llm_ms = _ms(now - self._turn.llm_start_ts)
@@ -165,6 +171,7 @@ class TurnInstrumentation(BaseObserver):
                 "first_audio_ts": turn.first_audio_ts,
                 "stt_ms": turn.stt_ms,
                 "llm_ms": turn.llm_ms,
+                "pre_reply_ms": turn.pre_reply_ms,
                 "tts_ms": turn.tts_ms,
                 "e2e_ms": _ms(turn.first_audio_ts - turn.speech_end_ts),
             },

@@ -18,6 +18,8 @@ export interface LatencyRow {
   seq: number
   stt_ms?: number | null
   llm_ms?: number | null
+  /** The engine's time before the reply's first words (natural-call FR-5). */
+  pre_reply_ms?: number | null
   tts_ms?: number | null
   e2e_ms?: number | null
 }
@@ -27,6 +29,7 @@ export function turnBreakdown(row: LatencyRow): string {
   const parts: string[] = []
   if (row.stt_ms != null) parts.push(`stt ${Math.round(row.stt_ms)}`)
   if (row.llm_ms != null) parts.push(`llm ${Math.round(row.llm_ms)}`)
+  if (row.pre_reply_ms != null) parts.push(`pre-reply ${Math.round(row.pre_reply_ms)}`)
   if (row.tts_ms != null) parts.push(`tts ${Math.round(row.tts_ms)}`)
   return parts.length ? `${parts.join(' · ')} ms` : 'no provider timings'
 }

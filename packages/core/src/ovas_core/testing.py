@@ -1,5 +1,6 @@
 """Test helpers: a scripted stand-in for the LLM, used by engine and runtime tests."""
 
+import asyncio
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
@@ -21,6 +22,7 @@ class FakeLlm:
         self.extract = extract or (lambda props: {k: None for k in props})
         self.fail = fail
         self.stream_calls: list[dict[str, Any]] = []
+        self._taken: dict[asyncio.Task[Any], str | ToolCall] = {}
         self.json_calls: list[dict[str, Any]] = []
 
     async def stream(
@@ -30,11 +32,20 @@ class FakeLlm:
             {"messages": messages, "model": model, "tools": tools, "max_tokens": max_tokens}
         )
         reply = self.replies.pop(0) if self.replies else "OK."
+        if self.replies is not None and (task := asyncio.current_task()) is not None:
+            self._taken[task] = reply
         if isinstance(reply, ToolCall):
             yield LlmChunk(tool_call=reply)
             return
         for word in reply.split(" "):
             yield LlmChunk(text=word + " ")
+
+    def discarded(self, task: "asyncio.Task[Any]") -> None:
+        """The engine threw away the reply a held stream in `task` took (natural-call FR-4): a
+        scripted model puts it back, so the script stays in step whatever the timing."""
+        reply = self._taken.pop(task, None)
+        if reply is not None:
+            self.replies.insert(0, reply)
 
     async def json(self, messages, *, model, schema, max_tokens=None) -> dict[str, Any]:
         self.json_calls.append(

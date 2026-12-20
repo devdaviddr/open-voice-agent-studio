@@ -9,6 +9,7 @@ passing through Router and Extract nodes, and the node it lands on replies. Othe
 node replies. Unconditional edges from an Agent step fire once the step has replied at least once.
 """
 
+import asyncio
 import contextlib
 import copy
 import json
@@ -66,6 +67,27 @@ class LlmChunk:
 
     text: str = ""
     tool_call: ToolCall | None = None
+
+
+@dataclass
+class _HeldReply:
+    """A reply started while the step's exit was judged; its chunks wait in `queue` until the
+    engine knows the call stays in the step (natural-call FR-4)."""
+
+    tools: Any
+    started: float
+    queue: "asyncio.Queue[LlmChunk | BaseException | None]"
+    task: "asyncio.Task[None]" = field(init=False)
+    messages: list[dict[str, Any]] = field(default_factory=list)
+
+    async def chunks(self) -> AsyncIterator[LlmChunk]:
+        while True:
+            item = await self.queue.get()
+            if item is None:
+                return
+            if isinstance(item, BaseException):
+                raise item
+            yield item
 
 
 class LlmError(Exception):
@@ -348,11 +370,22 @@ class TextSession:
         # the caller speaking on) comes before any exit is judged: the step has said nothing yet,
         # so "the caller understood" cannot be true, whatever a small model answers.
         owed = isinstance(node, AgentStepNode) and self.reply_owed
-        moved = None if owed else await self._take_edge(node)
+        # natural-call FR-4: where only a model-judged exit can move the call on, write the reply
+        # while the exit is judged, holding it back until the judgement is in.
+        held = None if owed else self._hold_reply(node)
+        try:
+            moved = None if owed else await self._take_edge(node)
+        except BaseException:
+            if held is not None:
+                self._discard(held)
+            raise
         if moved:
+            if held is not None:
+                self._discard(held)
+                self._count("reply", "discarded")
             await self._advance(moved)
         else:
-            await self._respond()
+            await self._respond(held)
 
     async def abandon_turn(self) -> bool:
         """Take back the caller's turn in progress, cut short before the agent said anything
@@ -468,7 +501,7 @@ class TextSession:
         stats = self.usage["llm_by_call"].setdefault(
             call, {"calls": 0, "retries": 0, "fallbacks": 0}
         )
-        stats[key] += 1
+        stats[key] = stats.get(key, 0) + 1
 
     async def _structured(
         self,
@@ -549,29 +582,99 @@ class TextSession:
             {"text": text, "node_id": self.current, "voice": voice.model_dump(), "llm": None},
         )
 
-    async def _respond(self) -> None:
+    def _hold_reply(self, node: Any) -> "_HeldReply | None":
+        """Start this step's reply now and keep its chunks back (natural-call FR-4, NFR-2).
+
+        Only where a model-judged exit is the one way the call can move on: an Agent step with
+        LLM-judged exits, no rule-based exit true now, and no unconditional exit that would fire.
+        Steps that look knowledge up before replying are left alone (the lookup shows in the call).
+        """
+        if not isinstance(node, AgentStepNode):
+            return None
+        edges = self.out.get(node.id, [])
+        if not any(isinstance(e.condition, LlmCondition) for e in edges):
+            return None
+        if any(
+            isinstance(e.condition, CelCondition) and cel_true(e.condition.expr, self.variables)
+            for e in edges
+        ):
+            return None
+        if self.replies_in_node > 0 and any(
+            e.condition is None or isinstance(e.condition, ElseCondition) for e in edges
+        ):
+            return None
+        if node.data.auto_knowledge_top_k and self.search_knowledge:
+            return None
+        tools = self._tools(node)
+        queue: asyncio.Queue[LlmChunk | BaseException | None] = asyncio.Queue()
+
+        async def pump() -> None:
+            try:
+                messages = await self._reply_messages(node)
+                held.messages = messages
+                async for chunk in self.llm.stream(
+                    messages,
+                    model=self._model(node),
+                    temperature=self._temperature(node),
+                    tools=tools,
+                    max_tokens=cap_for("reply"),
+                ):
+                    queue.put_nowait(chunk)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # surfaces where the reply is consumed, as the sequential path
+                queue.put_nowait(e)
+                return
+            queue.put_nowait(None)
+
+        self.usage["llm_calls"] += 1
+        held = _HeldReply(tools=tools, started=time.monotonic(), queue=queue)
+        held.task = asyncio.create_task(pump())
+        return held
+
+    def _discard(self, held: _HeldReply) -> None:
+        """Drop a held reply. A model that keeps a script (the tests' fake) may take it back."""
+        held.task.cancel()
+        hook = getattr(self.llm, "discarded", None)
+        if callable(hook):
+            hook(held.task)
+
+    async def _reply_messages(self, node: AgentStepNode) -> list[dict[str, Any]]:
+        system = await self._system_prompt(node)
+        return [{"role": "system", "content": system}, *self._history()]
+
+    async def _respond(self, held: "_HeldReply | None" = None) -> None:
         node = self.nodes[self.current]
         assert isinstance(node, AgentStepNode)
         self.reply_owed = False
         voice = (
             node.data.overrides.voice if node.data.overrides else None
         ) or self.spec.settings.voice
-        system = await self._system_prompt(node)
-        tools = self._tools(node)
-        messages: list[dict[str, Any]] = [{"role": "system", "content": system}, *self._history()]
-        started = time.monotonic()
+        if held is not None:
+            started, tools = held.started, held.tools
+        else:
+            started, tools = time.monotonic(), self._tools(node)
+        messages: list[dict[str, Any]] = (
+            [] if held is not None else await self._reply_messages(node)
+        )
         first_token: float | None = None
         text = ""
         for _ in range(4):  # tool-call rounds
             calls: list[ToolCall] = []
-            self.usage["llm_calls"] += 1
-            async for chunk in self.llm.stream(
-                messages,
-                model=self._model(node),
-                temperature=self._temperature(node),
-                tools=tools,
-                max_tokens=cap_for("reply"),
-            ):
+            if held is not None:
+                chunks = held.chunks()
+                held_now, held = held, None
+            else:
+                held_now = None
+                self.usage["llm_calls"] += 1
+                chunks = self.llm.stream(
+                    messages,
+                    model=self._model(node),
+                    temperature=self._temperature(node),
+                    tools=tools,
+                    max_tokens=cap_for("reply"),
+                )
+            async for chunk in chunks:
                 if chunk.text:
                     if first_token is None:
                         first_token = time.monotonic()
@@ -579,6 +682,8 @@ class TextSession:
                     await self.emit("token", {"text": chunk.text})
                 if chunk.tool_call:
                     calls.append(chunk.tool_call)
+            if held_now is not None:
+                messages = held_now.messages
             if not calls:
                 break
             messages.append(
