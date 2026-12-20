@@ -312,3 +312,9 @@ export function stepLabels(spec: AgentSpec | undefined): Record<string, string> 
   }
   return out
 }
+
+/** How much the orb grows: with the measured level while someone is talking, at rest otherwise (FR-9). */
+export function orbScale(state: OrbState, level: number): number {
+  if (state !== 'speaking' && state !== 'listening') return 1
+  return 1 + Math.min(1, Math.max(0, level)) * 0.3
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from 'react'
+import { memo, useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, RotateCcw, Send, Volume2, VolumeX } from 'lucide-react'
@@ -11,8 +11,10 @@ import { versionQuery } from '@/api/versions'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { watchLevel } from './audio-level'
+import { initialChat, nextChat, ORB_LABEL, stepLabels, type ChatLine } from './chat'
+import { Orb } from './orb'
 import { Panel } from './panel'
-import { initialChat, nextChat, ORB_LABEL, stepLabels, type ChatState } from './chat'
 
 /** The chat view (live-chat FR-1–FR-5, FR-7, FR-10): talk to an agent's live version. */
 export function ChatPage({ agentId }: { agentId: string }) {
@@ -52,9 +54,15 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
 
   // One text session against live per round; replies are read aloud in the agent's voice (FR-3–FR-5).
   useEffect(() => {
+    let stopLevel: (() => void) | null = null
     const r = createReadAloud({
       enabled: () => speakRef.current,
-      onPlaying: (playing) => dispatch({ type: 'audio', playing }),
+      onPlaying: (playing, el) => {
+        dispatch({ type: 'audio', playing })
+        // The orb follows the reply's measured level while it plays (live-chat FR-9).
+        stopLevel?.()
+        stopLevel = playing && el ? watchLevel(el, (value) => dispatch({ type: 'level', value })) : null
+      },
     })
     reader.current = r
     let closed = false
@@ -87,6 +95,7 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
       opened?.end()
       session.current = null
       r.stop()
+      stopLevel?.()
     }
   }, [agentId, round])
 
@@ -112,7 +121,7 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
 
   return (
     <div className="bg-background grid h-screen grid-cols-[320px_minmax(0,1fr)_380px]">
-      <aside className="flex flex-col border-r">
+      <aside className="flex flex-col overflow-hidden border-r">
         <div className="flex items-center gap-2 p-3">
           <Button
             variant="ghost"
@@ -127,7 +136,7 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
           </Badge>
         </div>
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
-          <OrbPlaceholder state={state} />
+          <Orb state={state.orb} level={state.level} />
           <h1 className="text-2xl font-semibold">{name}</h1>
           <p className="text-muted-foreground text-sm" aria-live="polite">
             {ORB_LABEL[state.orb]}
@@ -150,7 +159,7 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
             <RotateCcw className="size-4" /> New chat
           </Button>
         </header>
-        <Lines state={state} />
+        <Lines lines={state.lines} ended={state.ended} />
         {error && (
           <p role="alert" className="text-destructive px-6 pb-2 text-sm">
             {error}
@@ -182,15 +191,16 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
   )
 }
 
-function Lines({ state }: { state: ChatState }) {
+// Memoised: the level updates the page many times a second while audio plays.
+const Lines = memo(function Lines({ lines, ended }: { lines: ChatLine[]; ended: boolean }) {
   const end = useRef<HTMLDivElement>(null)
-  const last = state.lines.at(-1)
+  const last = lines.at(-1)
   useEffect(() => {
     void end.current?.scrollIntoView?.({ block: 'end' })
-  }, [state.lines.length, last?.text])
+  }, [lines.length, last?.text])
   return (
     <ol aria-label="Conversation" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-6">
-      {state.lines.map((l) => (
+      {lines.map((l) => (
         <li
           key={l.id}
           data-who={l.who}
@@ -202,7 +212,7 @@ function Lines({ state }: { state: ChatState }) {
           {l.text}
         </li>
       ))}
-      {state.ended && (
+      {ended && (
         <li role="status" className="text-muted-foreground self-center pt-2 text-sm">
           The agent ended the chat.
         </li>
@@ -210,15 +220,4 @@ function Lines({ state }: { state: ChatState }) {
       <div ref={end} />
     </ol>
   )
-}
-
-/** A still orb until T-3 animates it. */
-function OrbPlaceholder({ state }: { state: ChatState }) {
-  return (
-    <div
-      role="img"
-      aria-label={`${ORB_LABEL[state.orb]}`}
-      className="size-36 rounded-full bg-gradient-to-br from-violet-400 to-indigo-600 shadow-xl"
-    />
-  )
-}
+})
