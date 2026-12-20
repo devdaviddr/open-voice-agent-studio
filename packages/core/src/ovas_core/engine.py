@@ -331,7 +331,11 @@ class TextSession:
         if isinstance(node, ExtractNode):
             await self._run_extract(node)
             return
-        moved = await self._take_edge(node)
+        # A reply the caller is still owed (a wait message was said, then the turn was cut short by
+        # the caller speaking on) comes before any exit is judged: the step has said nothing yet,
+        # so "the caller understood" cannot be true, whatever a small model answers.
+        owed = isinstance(node, AgentStepNode) and self.reply_owed
+        moved = None if owed else await self._take_edge(node)
         if moved:
             await self._advance(moved)
         else:
