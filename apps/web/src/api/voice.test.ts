@@ -290,6 +290,21 @@ describe('transcriptItems (voice FR-8 live transcript)', () => {
       { seq: 3, kind: 'agent', text: 'Hi there' },
     ])
   })
+
+  it('leaves out a piece the caller went on from, keeping the whole line (natural-call FR-2)', () => {
+    const at = new Date().toISOString()
+    expect(
+      transcriptItems([
+        { seq: 1, type: 'assistant_message', payload: { text: 'Hello.' }, at },
+        { seq: 2, type: 'user_message', payload: { text: "It's 0491." }, at },
+        { seq: 3, type: 'turn_abandoned', payload: { reason: 'caller_continued' }, at },
+        { seq: 4, type: 'user_message', payload: { text: "It's 0491. Is she okay?" }, at },
+      ]),
+    ).toEqual([
+      { seq: 1, kind: 'agent', text: 'Hello.' },
+      { seq: 4, kind: 'user', text: "It's 0491. Is she okay?" },
+    ])
+  })
 })
 
 describe('voiceFeed (v1-launch T-6, FR-14 live call activity)', () => {

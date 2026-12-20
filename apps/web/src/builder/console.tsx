@@ -142,6 +142,9 @@ function describe(e: Record<string, unknown>): Item | null {
     }
     case 'summary':
       return { kind: 'event', text: `summarised ${e.dropped_messages} older messages` }
+    case 'turn_abandoned':
+      // natural-call FR-2: the agent waits for the caller's whole line.
+      return { kind: 'event', text: 'the caller went on: answering the whole line' }
     case 'error':
       return { kind: 'event', tone: 'error', text: String(e.message) }
     default:

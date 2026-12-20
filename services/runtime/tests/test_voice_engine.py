@@ -351,3 +351,51 @@ async def test_t4_end_session_tool_ends_exactly_like_text_mode() -> None:
         # Parity: the scripted "Goodbye!" is never streamed in either mode.
         assert all(p["text"] == "Hello there." for p in rig.of("assistant_message"))
         assert "Goodbye!" not in rig.spoken()
+
+
+class SlowJudgeLlm(FakeLlm):
+    """A model whose exit judgement takes a while, like a small local model's structured call."""
+
+    async def json(self, messages, *, model, schema, max_tokens=None):  # type: ignore[override]
+        await asyncio.sleep(0.6)
+        return await super().json(messages, model=model, schema=schema, max_tokens=max_tokens)
+
+
+def judged_graph() -> Any:
+    nodes, edges = base_graph()
+    nodes.append(step("a2", "Escalate", "Escalate."))
+    edges.append(
+        Edge(id="e2", source="a1", target="a2", condition=LlmCondition(text="wants a human"))
+    )
+    return make_spec(nodes, edges)
+
+
+async def test_a_line_said_in_pieces_reaches_the_engine_as_one_turn() -> None:
+    """natural-call AC-1, AC-2: the caller goes on while the agent is still working on the first
+    piece (nothing spoken yet). The agent must answer the whole line, and the cut-short turn
+    leaves nothing behind."""
+    llm = SlowJudgeLlm(replies=["Got it."], choices=[0, 0])
+    async with Rig(judged_graph(), llm) as rig:
+        await rig.wait_for(rig.saw_message("Hello there."))
+        await rig.say("It's 0491 571 156.")
+        await asyncio.sleep(0.45)  # the turn closed and the engine is judging the step's exit
+        await rig.say("Is she going to be okay?")
+        await rig.wait_for(rig.saw_message("Got it."))
+        users = [m["content"] for m in rig.engine.history if m["role"] == "user"]
+        assert users == ["It's 0491 571 156. Is she going to be okay?"]
+        assert len(rig.of("turn_abandoned")) == 1
+        assert rig.engine.current == "a1"
+
+
+async def test_a_new_line_after_the_agent_spoke_is_its_own_turn() -> None:
+    """natural-call AC-1 (second half), FR-3."""
+    llm = SlowJudgeLlm(replies=["Got it.", "Sure."], choices=[0, 0])
+    async with Rig(judged_graph(), llm) as rig:
+        await rig.wait_for(rig.saw_message("Hello there."))
+        await rig.say("It's 0491 571 156.")
+        await rig.wait_for(rig.saw_message("Got it."))
+        await rig.say("Is she going to be okay?")
+        await rig.wait_for(rig.saw_message("Sure."))
+        users = [m["content"] for m in rig.engine.history if m["role"] == "user"]
+        assert users == ["It's 0491 571 156.", "Is she going to be okay?"]
+        assert not rig.of("turn_abandoned")

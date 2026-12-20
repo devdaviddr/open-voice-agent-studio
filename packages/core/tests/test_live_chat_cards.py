@@ -183,3 +183,61 @@ async def test_a_reply_still_owed_is_given_before_the_exit_condition_is_judged()
     assert [m["text"] for m in rec.of("assistant_message")][-1] == "Bring her in now."
     assert not rec.of("ended")
     assert session.current == "main"
+
+
+# --- natural-call T-2: taking back a turn cut short --------------------------------------------
+
+
+def _extract_spec() -> AgentSpec:
+    """Start → main (step) --"gave a name"--> grab (extract `name`) → next (step)."""
+    spec = blank_spec().model_dump(mode="json")
+    spec["variables"] = [{"name": "name", "type": "string"}]
+    pos = {"x": 0, "y": 0}
+    spec["graph"]["nodes"] += [
+        {
+            "id": "grab",
+            "type": "extract",
+            "position": pos,
+            "data": {"label": "Grab", "outputs": ["name"]},
+        },
+        {"id": "next", "type": "agent_step", "position": pos, "data": {"label": "Next"}},
+    ]
+    spec["graph"]["edges"] = [e for e in spec["graph"]["edges"] if e["id"] != "e-main-end"] + [
+        {
+            "id": "e-gave",
+            "source": "main",
+            "target": "grab",
+            "condition": {"kind": "llm", "text": "gave a name"},
+        },
+        {"id": "e-grab", "source": "grab", "target": "next"},
+    ]
+    return AgentSpec.model_validate(spec)
+
+
+async def test_a_turn_cut_short_is_taken_back() -> None:  # natural-call AC-2
+    llm = FakeLlm(replies=["Thanks, Ana."], choices=[1], extract=lambda props: {"name": "Ana"})
+    session, rec = await run(_extract_spec(), llm)
+    before = (session.current, dict(session.variables), list(session.history))
+    await session.user_message("I'm Ana")  # fires the edge, sets `name`, moves to `next`
+    assert session.current == "next" and session.variables["name"] == "Ana"
+    assert await session.abandon_turn() is True
+    assert (session.current, dict(session.variables), list(session.history)) == before
+    assert rec.of("turn_abandoned") == [{"reason": "caller_continued"}]
+
+
+async def test_a_turn_that_started_a_tool_is_kept() -> None:  # natural-call AC-2, FR-2
+    spec = AgentSpec.model_validate(blank_spec().model_dump(mode="json"))
+    llm = FakeLlm(
+        replies=[
+            ToolCall(id="c1", name="set_variable", arguments={"name": "x", "value": 1}),
+            "Ok.",
+        ],
+        choices=[0],
+    )
+    session, rec = await run(spec, llm)
+    await session.user_message("hello")
+    assert rec.of("tool_call")
+    current, history = session.current, list(session.history)
+    assert await session.abandon_turn() is False
+    assert (session.current, list(session.history)) == (current, history)
+    assert not rec.of("turn_abandoned")

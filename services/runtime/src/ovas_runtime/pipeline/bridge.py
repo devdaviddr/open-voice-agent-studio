@@ -18,6 +18,7 @@ pipecat 1.18 contract notes (verified against the pinned install):
   only consumes lifecycle frames, so swallowing them stalls the pipeline.
 """
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
@@ -72,6 +73,12 @@ class EngineLLMService(LLMService):
         self._emit = emit
         self._started = False
         self._spoken_user_turns = 0
+        # natural-call FR-1–FR-3: the first user turn of the caller's line the agent has not yet
+        # begun to answer, whether the agent pushed any reply text this engine turn, and whether
+        # the last engine turn was cancelled (the caller went on) before it pushed any.
+        self._line_start = 0
+        self._said = False
+        self._cut_short = False
 
     async def stream(self, text: str) -> None:
         """Push one assistant text chunk downstream (called by the event composer).
@@ -79,6 +86,7 @@ class EngineLLMService(LLMService):
         Must happen between LLMFullResponseStart/EndFrames: TTS sentence
         aggregation and the assistant aggregator's turn depend on that window.
         """
+        self._said = True
         await self._push_llm_text(text)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
@@ -103,12 +111,31 @@ class EngineLLMService(LLMService):
                 self._started = True
                 await self._engine.start()
             elif len(user_turns) > self._spoken_user_turns:
+                # The caller went on before the agent said anything: take that turn back and hand
+                # over the whole line instead of its newest piece (FR-1, FR-2). Once a tool has
+                # started the turn stands, and the new speech is a turn of its own (FR-3).
+                if not (self._cut_short and await self._engine.abandon_turn()):
+                    self._line_start = self._spoken_user_turns
+                self._cut_short = False
                 self._spoken_user_turns = len(user_turns)
-                text = str(_msg_field(user_turns[-1], "content") or "")
+                pieces = (
+                    str(_msg_field(m, "content") or "").strip()
+                    for m in user_turns[self._line_start :]
+                )
+                text = " ".join(p for p in pieces if p)
                 if self._emit is not None:
                     await self._emit("user_message", {"text": text})
                 if text.strip():
-                    await self._engine.user_message(text)
+                    self._said = False
+                    try:
+                        await self._engine.user_message(text)
+                    except asyncio.CancelledError:
+                        # A barge-in cancelled the turn; it can be taken back only if the agent
+                        # had not begun to answer.
+                        self._cut_short = not self._said
+                        raise
+                    if self._said:
+                        self._line_start = self._spoken_user_turns
             # else: a context run with no new user turn (e.g. post-interruption
             # re-run): stay silent rather than repeat the engine turn.
         finally:

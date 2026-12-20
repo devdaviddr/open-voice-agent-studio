@@ -57,3 +57,13 @@ async def test_judge_tolerates_a_sparse_reply():  # evals FR-5
     llm = FakeLlm(extract=lambda props: {})
     result: Any = await judge(llm, None, "anything", [])
     assert result == (False, "")
+
+
+def test_transcript_leaves_out_a_piece_the_caller_went_on_from():  # natural-call FR-2
+    events = [
+        {"type": "assistant_message", "payload": {"text": "Hello."}},
+        {"type": "user_message", "payload": {"text": "It's 0491."}},
+        {"type": "turn_abandoned", "payload": {"reason": "caller_continued"}},
+        {"type": "user_message", "payload": {"text": "It's 0491. Is she okay?"}},
+    ]
+    assert transcript(events) == [("agent", "Hello."), ("caller", "It's 0491. Is she okay?")]

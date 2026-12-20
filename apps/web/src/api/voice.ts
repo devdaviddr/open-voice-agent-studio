@@ -309,6 +309,12 @@ export type VoiceTranscriptItem = { seq: number; kind: 'user' | 'agent'; text: s
 export function transcriptItems(events: Event[]): VoiceTranscriptItem[] {
   const items: VoiceTranscriptItem[] = []
   for (const e of events) {
+    if (e.type === 'turn_abandoned') {
+      // The caller went on: the piece before is part of the whole line stored next (natural-call FR-2).
+      const last = items.findLastIndex((i) => i.kind === 'user')
+      if (last >= 0) items.splice(last, 1)
+      continue
+    }
     if (e.type !== 'user_message' && e.type !== 'assistant_message') continue
     const text = e.payload?.text
     if (typeof text !== 'string' || !text.trim()) continue
