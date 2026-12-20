@@ -67,6 +67,8 @@ Save scenarios, typed or spoken on phone-quality audio, and get a pass rate for 
 - **Test** in a console beside the canvas: typed, spoken, or with a simulated caller that follows a
   script or improvises from a persona. Open the **demo stage** to watch that call full window, side
   by side or beside the live flow.
+- **Chat** with a published agent in a view of its own: an animated orb that listens and speaks, and a
+  panel that shows what the conversation is about as it happens.
 - **Evaluate** against saved scenarios, several repeats each, with checks on outcomes, variables,
   tools and the path taken.
 - **Publish** immutable versions, compare them, and roll back.

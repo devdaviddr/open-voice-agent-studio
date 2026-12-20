@@ -2,7 +2,7 @@
 feature: live-chat
 title: Live chat: talk to a published agent with an animated orb and a reacting panel
 version: 1.0.0
-status: approved
+status: implemented
 owner: devdaviddr
 created: 2026-12-20
 updated: 2026-12-20
