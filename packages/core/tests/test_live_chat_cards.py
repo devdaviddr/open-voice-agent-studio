@@ -1,6 +1,8 @@
 """Behaviour tests for the ``show_card`` tool: card models and the engine (live-chat T-5)."""
 
+import asyncio
 import json
+import time
 from typing import Any
 
 from ovas_core.cards import (
@@ -241,3 +243,60 @@ async def test_a_turn_that_started_a_tool_is_kept() -> None:  # natural-call AC-
     assert await session.abandon_turn() is False
     assert (session.current, list(session.history)) == (current, history)
     assert not rec.of("turn_abandoned")
+
+
+# --- natural-call T-3: judge the exit and write the reply at once ------------------------------
+
+
+class _SlowLlm(FakeLlm):
+    """A model whose exit judgement and first reply token each take 300 ms."""
+
+    async def json(self, messages, *, model, schema, max_tokens=None):  # type: ignore[override]
+        await asyncio.sleep(0.3)
+        return await super().json(messages, model=model, schema=schema, max_tokens=max_tokens)
+
+    async def stream(self, messages, *, model, temperature, tools=None, max_tokens=None):  # type: ignore[override]
+        await asyncio.sleep(0.3)
+        async for chunk in super().stream(
+            messages, model=model, temperature=temperature, tools=tools, max_tokens=max_tokens
+        ):
+            yield chunk
+
+
+async def test_the_reply_is_written_while_the_exit_is_judged() -> None:  # natural-call AC-3
+    spec = AgentSpec.model_validate(blank_spec().model_dump(mode="json"))
+    session, rec = await run(spec, _SlowLlm(replies=["Bring her in now."], choices=[0]))
+    t0 = time.monotonic()
+    first: list[float] = []
+
+    async def stamp(kind: str, payload: dict[str, Any]) -> None:
+        if kind == "token" and not first:
+            first.append(time.monotonic() - t0)
+        await rec(kind, payload)
+
+    session.emit = stamp
+    await session.user_message("Bella ate chocolate.")
+    assert first and first[0] < 0.5  # one 300 ms wait, not two in a row
+    assert [m["text"] for m in rec.of("assistant_message")][-1] == "Bring her in now."
+    assert session.history[-1] == {"role": "assistant", "content": "Bring her in now."}
+
+
+async def test_a_held_reply_is_discarded_when_the_exit_fires() -> None:  # natural-call AC-3, FR-6
+    spec = AgentSpec.model_validate(blank_spec().model_dump(mode="json"))
+    session, rec = await run(spec, _SlowLlm(replies=["Bring her in now."], choices=[1]))
+    said_before = len(rec.of("assistant_message"))
+    await session.user_message("Thanks, bye.")
+    assert session.current == "end"
+    assert not [p for p in rec.of("token") if "Bring" in p["text"]]
+    assert len(rec.of("assistant_message")) == said_before
+    assert all(m["content"] != "Bring her in now." for m in session.history)
+    assert session.usage["llm_by_call"]["reply"]["discarded"] == 1
+
+
+async def test_no_reply_is_held_in_a_step_without_a_judged_exit() -> None:  # natural-call NFR-2
+    spec = blank_spec().model_dump(mode="json")
+    spec["graph"]["edges"] = [e for e in spec["graph"]["edges"] if e["id"] != "e-main-end"]
+    session, rec = await run(AgentSpec.model_validate(spec), FakeLlm(replies=["Hi."]))
+    await session.user_message("hello")
+    assert "reply" not in session.usage["llm_by_call"]
+    assert [m["text"] for m in rec.of("assistant_message")][-1] == "Hi."

@@ -15,7 +15,15 @@ from ovas_runtime.pipeline.testing import ChirpTTS
 
 from .test_voice_engine import Rig, base_graph, make_spec
 
-LATENCY_KEYS = {"speech_end_ts", "first_audio_ts", "stt_ms", "llm_ms", "tts_ms", "e2e_ms"}
+LATENCY_KEYS = {
+    "speech_end_ts",
+    "first_audio_ts",
+    "stt_ms",
+    "llm_ms",
+    "pre_reply_ms",
+    "tts_ms",
+    "e2e_ms",
+}
 
 
 def _flushed(rig: Rig, kind: str) -> list[dict[str, Any]]:
@@ -40,6 +48,9 @@ async def test_t6_turn_latency_event_carries_the_breakdown() -> None:
         # Provider durations from the seams we own: the engine's response window
         # and the TTS service's own TTFB metric (audio started, so it exists).
         assert payload["llm_ms"] is not None and payload["llm_ms"] >= 0.0
+        # natural-call AC-4: the engine's time before the reply's first text, within its window.
+        assert payload["pre_reply_ms"] is not None
+        assert 0.0 <= payload["pre_reply_ms"] <= payload["llm_ms"]
         assert payload["tts_ms"] is not None and payload["tts_ms"] >= 0.0
         # No VAD audio in a headless rig, so the STT service never starts its
         # speech-end TTFB clock; in a live call the adapter reports it (adapters

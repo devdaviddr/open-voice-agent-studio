@@ -92,6 +92,7 @@ async def test_t6_latency_view_and_p50_for_voice_session(owner):
             "first_audio_ts": 2.4,
             "stt_ms": 150.0,
             "llm_ms": 200.0,
+            "pre_reply_ms": 120.0,
             "tts_ms": 50.0,
             "e2e_ms": 400.0,
         },
@@ -125,6 +126,8 @@ async def test_t6_latency_view_and_p50_for_voice_session(owner):
     assert [t["e2e_ms"] for t in view["turns"]] == [400.0, 900.0, 650.0]
     assert view["turns"][2]["stt_ms"] is None and view["turns"][2]["llm_ms"] == 400.0
     assert view["turns"][0]["seq"] == 1 and view["turns"][2]["at"]
+    # natural-call FR-5: the pre-reply time comes through; older events without it read as null.
+    assert view["turns"][0]["pre_reply_ms"] == 120.0 and view["turns"][1]["pre_reply_ms"] is None
     assert view["p50_ms"] == 650.0  # nearest-rank p50 of [400, 650, 900]
 
     listed = (await owner.get("/v1/sessions", params={"agent_id": agent_id})).json()
