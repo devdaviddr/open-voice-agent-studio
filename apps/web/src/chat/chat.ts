@@ -8,7 +8,8 @@ import type { AgentSpec } from '@/gen/agent-spec'
 
 export type OrbState = 'ready' | 'listening' | 'thinking' | 'speaking'
 
-export type ChatLine = { id: number; who: 'you' | 'agent'; text: string; streaming: boolean }
+/** `note` lines are the view's own, e.g. where a call started and ended. */
+export type ChatLine = { id: number; who: 'you' | 'agent' | 'note'; text: string; streaming: boolean }
 
 /** A card the agent chose to show in the panel (show_card, live-chat FR-12). */
 export type ShownCard =
@@ -56,6 +57,8 @@ export type ChatInput =
   /** read-aloud switched on / off */
   | { type: 'speak'; on: boolean }
   | { type: 'reset' }
+  /** a line of the view's own in the transcript */
+  | { type: 'note'; text: string }
 
 export function initialChat(speakReplies = true): ChatState {
   return {
@@ -149,6 +152,13 @@ export function nextChat(s: ChatState, input: ChatInput): ChatState {
 
     case 'reset':
       return initialChat(s.speakReplies)
+
+    case 'note':
+      return {
+        ...s,
+        lines: [...s.lines, { id: s.nextId, who: 'note', text: input.text, streaming: false }],
+        nextId: s.nextId + 1,
+      }
 
     case 'event':
       return applyEvent(s, input.event)

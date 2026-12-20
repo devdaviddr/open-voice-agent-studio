@@ -24,6 +24,35 @@ vi.mock('@/api/text-session', () => ({
   }),
 }))
 
+// Push-to-talk and Call: capture what the page wires up, no microphone or WebRTC.
+const voice = vi.hoisted(() => ({
+  ptt: null as null | { onText: (t: string) => void; onListening?: (on: boolean) => void },
+  calls: [] as { opts: unknown; handlers: { onStatus?: (s: string) => void } }[],
+  ended: 0,
+}))
+vi.mock('@/builder/use-push-to-talk', () => ({
+  usePushToTalk: (o: { onText: (t: string) => void; onListening?: (on: boolean) => void }) => {
+    voice.ptt = o
+    return { state: 'idle', start: vi.fn(async () => {}), stop: vi.fn() }
+  },
+}))
+vi.mock('@/api/voice', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/voice')>()),
+  createVoiceCall: (opts: unknown, handlers: { onStatus?: (s: string) => void }) => {
+    voice.calls.push({ opts, handlers })
+    return {
+      sessionId: 'v1',
+      localStream: null,
+      start: async () => handlers.onStatus?.('live'),
+      end: () => {
+        voice.ended++
+        handlers.onStatus?.('ended')
+      },
+      setMuted: () => {},
+    }
+  },
+}))
+
 const me = {
   id: '1',
   email: 'ana@example.com',
@@ -45,7 +74,10 @@ const version = {
   number: 3,
   message: 'v3',
   created_at: '2026-12-20T00:00:00Z',
-  spec: { graph: { nodes: [{ id: 'greet', type: 'agent_step', data: { label: 'Greeting' } }], edges: [] } },
+  spec: {
+    settings: { language: 'en' },
+    graph: { nodes: [{ id: 'greet', type: 'agent_step', data: { label: 'Greeting' } }], edges: [] },
+  },
 }
 
 function renderAt(path: string, live: number | null) {
@@ -136,5 +168,35 @@ describe('chat view', () => {
     expect(screen.getByRole('region', { name: 'Pick a time' })).toHaveAttribute('aria-current', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Tuesday 2pm' }))
     expect(session.sent).toEqual(['Tuesday 2pm'])
+  })
+
+  it('sends a push-to-talk turn through the same session as typed ones (live-chat AC-3)', async () => {
+    renderAt('/agents/a1/chat', 3)
+    await vi.waitFor(() => expect(session.handlers).not.toBeNull())
+    act(() => session.handlers?.onOpen?.())
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Typed first' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    act(() => voice.ptt?.onListening?.(true))
+    expect(screen.getByRole('img', { name: 'Listening' })).toBeInTheDocument()
+    act(() => voice.ptt?.onText('Spoken second'))
+    expect(session.sent).toEqual(['Typed first', 'Spoken second'])
+    expect(screen.getByRole('button', { name: 'Talk' })).toBeEnabled()
+  })
+
+  it('calls the live version and keeps the message box off until End call (live-chat AC-5)', async () => {
+    renderAt('/agents/a1/chat', 3)
+    await vi.waitFor(() => expect(session.handlers).not.toBeNull())
+    act(() => session.handlers?.onOpen?.())
+    fireEvent.click(screen.getByRole('button', { name: 'Call' }))
+    const box = screen.getByRole('textbox', { name: 'Message' })
+    await vi.waitFor(() => expect(box).toBeDisabled())
+    expect(voice.calls.at(-1)?.opts).toEqual({ agentId: 'a1', target: 'live' })
+    expect(box).toHaveAttribute('placeholder', 'On a call. End call to type again.')
+    fireEvent.click(screen.getByRole('button', { name: 'End call' }))
+    expect(voice.ended).toBe(1)
+    expect(screen.getAllByText('Call started')).toHaveLength(1)
+    expect(screen.getAllByText('Call ended')).toHaveLength(1)
+    expect(box).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Call' })).toBeInTheDocument()
   })
 })
