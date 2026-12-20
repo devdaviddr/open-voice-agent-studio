@@ -30,6 +30,15 @@ async def test_persona_line_carries_goal_description_and_call_so_far():  # evals
     assert "agent: Hello, how can I help?" in prompt and "caller: I need a callback." in prompt
 
 
+async def test_persona_talks_in_short_natural_turns_and_closes_politely():  # live-chat realism
+    llm = FakeLlm(extract=lambda props: {"say": "Okay.", "done": False})
+    await next_caller_line(llm, "m", {"goal": "g"}, [])
+    system = llm.json_calls[0]["messages"][0]["content"]
+    assert "one or two short sentences" in system  # no monologues
+    assert "do not end early" in system.lower() and "brief thanks and goodbye" in system
+    assert "never while the agent is still helping" in system  # no abrupt hang-up mid-help
+
+
 async def test_persona_line_is_clipped_and_defaults_are_safe():  # evals FR-2
     llm = FakeLlm(extract=lambda props: {"say": "x" * 5000})
     say, done = await next_caller_line(llm, None, {"goal": "g"}, [])
