@@ -8,7 +8,7 @@ record of each release is in the [changelog](CHANGELOG.md), and the current rele
 
 The goal for 1.0 is a studio you can install from a clean clone, build a real agent in, and watch
 handle a whole call: two AI voices, one playing the caller and one the agent, with the booking and
-the urgent alert happening for real. The plan is in [`spec/v1-launch`](spec/v1-launch/1.0.0/spec.md)
+the urgent alert happening for real. The plan is in [`spec/v1-launch`](spec/v1-launch/1.1.0/spec.md)
 and the work is tracked under [#172](https://github.com/devdaviddr/open-voice-agent-studio/issues/172).
 
 | Release | What it brings | Status |
@@ -16,6 +16,7 @@ and the work is tracked under [#172](https://github.com/devdaviddr/open-voice-ag
 | 0.8.1 | Scenario evals with synthetic callers, engine reliability on small local models, one version across every package | Released |
 | 0.9.0 | A vet clinic triage template with its knowledge, a Slack alert for urgent cases, Cal.com booking for routine ones, vet scenarios on phone-quality audio, and a simulated caller (scripted or improvised) for two-voice test calls ([#181](https://github.com/devdaviddr/open-voice-agent-studio/issues/181)) | Released |
 | 0.9.x | Fixes found on the way to 1.0, if any | As needed |
+| 0.10.0 | A demo stage: watch a simulated call full window, the caller and the agent side by side with the conversation between them, or the call rolling beside the agent's flow as each step fires ([#193](https://github.com/devdaviddr/open-voice-agent-studio/issues/193)) | Released |
 | 1.0.0-rc.1 | A fresh-install check in CI, a polished README and the stability promise. Feature freeze starts ([#184](https://github.com/devdaviddr/open-voice-agent-studio/issues/184)) | Planned |
 | 1.0.0-rc.N | Only fixes from the fresh install and the demo rehearsal ([#185](https://github.com/devdaviddr/open-voice-agent-studio/issues/185)) | Planned |
 | 1.0.0 | The last release candidate's code, the release notes and the demo clip ([#186](https://github.com/devdaviddr/open-voice-agent-studio/issues/186)) | Planned |

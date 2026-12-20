@@ -13,7 +13,9 @@ import { Label } from '@/components/ui/label'
  */
 export type SimulateCallerChoice = {
   scenarioName: string
-  caller: { kind: 'scripted'; turns: string[] } | { kind: 'persona'; scenarioId: string; maxTurns: number }
+  caller:
+    | { kind: 'scripted'; turns: string[] }
+    | { kind: 'persona'; scenarioId: string; maxTurns: number; goal: string }
   voice: string
 }
 
@@ -41,7 +43,7 @@ export function SimulateCallerPicker({
     const caller: SimulateCallerChoice['caller'] =
       s.caller.kind === 'scripted'
         ? { kind: 'scripted', turns: [...s.caller.turns] }
-        : { kind: 'persona', scenarioId: s.id, maxTurns: s.caller.max_turns }
+        : { kind: 'persona', scenarioId: s.id, maxTurns: s.caller.max_turns, goal: s.caller.goal }
     const label = caller.kind === 'persona' ? `${s.name} (persona)` : s.name
     return { id: s.id, name: s.name, label, voice: s.caller_voice_id, caller }
   })

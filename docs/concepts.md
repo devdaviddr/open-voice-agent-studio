@@ -1,5 +1,25 @@
 # Concepts
 
+The ideas behind the studio, in the order you meet them when you build an agent.
+
+**Contents**
+
+- [Workspace](#workspace)
+- [Agent](#agent)
+- [Nodes](#nodes)
+- [Edges and conditions](#edges-and-conditions)
+- [Variables](#variables)
+- [Draft, versions and live](#draft-versions-and-live)
+- [Sessions](#sessions)
+- [Knowledge](#knowledge)
+- [Memory](#memory)
+- [Builder assistant](#builder-assistant)
+- [Tools and secrets](#tools-and-secrets)
+- [Connections](#connections)
+- [Voice in the console](#voice-in-the-console)
+- [Scenarios and evals](#scenarios-and-evals)
+- [Simulated caller](#simulated-caller)
+
 ## Workspace
 
 Everything belongs to a workspace: agents, documents, sessions and the LLM settings. The first
@@ -159,3 +179,26 @@ Replies can be read aloud with Kokoro, in the agent's or step's voice. **Push-to
 clip in the browser, transcribes it with Whisper and sends the text as the caller's turn.
 **Voice mode** runs a real-time, interruptible conversation over WebRTC: turn-taking and barge-in
 follow the agent's settings, and each turn's latency is stored with the session.
+
+## Scenarios and evals
+
+A **scenario** is a call the agent should handle, kept with the agent. Its caller is either
+**scripted**, a list of lines said in order, or a **persona**: a goal and a description that the
+workspace LLM plays, improvising its lines. Its **checks** say what should happen: the outcome, the
+values of variables, the tools called and the nodes visited, plus optional judged checks, where the
+LLM reads the transcript and gives a verdict with its reasoning.
+
+A **voice scenario** is spoken in a second Kokoro voice and sent through the real voice pipeline,
+on one or more audio presets: `clean`, `noisy`, `phone_band` or `hesitant`.
+
+An **eval run** plays every scenario against the draft or a published version several times and
+reports a pass rate for each. Repeats that error (the LLM was unreachable, say) are kept apart from
+failures and left out of the rate.
+
+## Simulated caller
+
+In the console's **Voice** mode, **Simulate a caller** has the studio play one of the agent's
+scenarios as the caller: it speaks the scripted lines, or the persona's improvised ones, in the
+caller voice you pick, as the call's microphone, and takes turns with the agent until the call
+ends. Both voices play in the browser. It tests the real call path, so what you hear is what a
+caller would hear.

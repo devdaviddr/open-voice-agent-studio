@@ -102,6 +102,22 @@ class VoiceServices:
     engine: TextSession | None = None
 
 
+FLUSH_ON = frozenset(
+    {
+        "assistant_message",
+        "user_message",
+        "ended",
+        "node_enter",
+        "turn_latency",
+        "edge",
+        "variable_set",
+        "variable_rejected",
+        "tool_call",
+        "tool_result",
+    }
+)
+
+
 class VoiceEvents:
     """One voice session's engine-event sink: speak replies, store everything else.
 
@@ -209,7 +225,9 @@ class VoiceEvents:
         # Flush at turn boundaries so a refresh/crash mid-call loses at most the
         # turn in flight (same guarantee as the text stream). T-6: turn_latency
         # closes a turn, so it flushes the speaking-state frames that rode with it.
-        if kind in ("assistant_message", "user_message", "ended", "node_enter", "turn_latency"):
+        # Demo stage T-6 (FR-15): branches, collected details and tool events flush as they
+        # happen too, so the console and an open stage see them within one poll.
+        if kind in FLUSH_ON:
             await self.flush()
 
     async def flush(self) -> None:

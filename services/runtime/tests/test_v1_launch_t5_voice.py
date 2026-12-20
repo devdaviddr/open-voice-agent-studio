@@ -8,11 +8,13 @@ CI runs this file in the offline voice step, beside the T-10 e2e.
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 from pipecat.frames.frames import TranscriptionFrame
 from pipecat.utils.time import time_now_iso8601
 
 from ovas_core.templates import TEMPLATES, VET_CLINIC_VOICE_SCENARIOS
 from ovas_core.testing import FakeLlm
+from ovas_runtime import eval_voice
 from ovas_runtime.pipeline.testing import FakeSTT
 
 from .test_eval_voice import rig, run_voice  # noqa: F401  (rig is a fixture)
@@ -25,36 +27,56 @@ from .test_eval_voice import rig, run_voice  # noqa: F401  (rig is a fixture)
 
 
 class LinesSTT(FakeSTT):
-    """Fake STT that hears each scripted line in turn, once real audio for it arrives.
+    """Fake STT that hears each scripted line in turn, once the caller has played it.
 
-    VAD can split one spoken line into two segments on a slow machine, so the next line is only
-    heard after the agent has replied since the last one; a second segment of the same line
-    yields nothing, like silence.
+    VAD can split one spoken line into two segments on a slow machine, and the second can arrive
+    after the agent has already replied. So line N is only heard once the caller has played N
+    lines (`spoken`); any further segment yields nothing, like silence (#209).
     """
 
-    def __init__(self, lines: list[str], replies: Callable[[], int]) -> None:
+    def __init__(self, lines: list[str], spoken: Callable[[], int]) -> None:
         super().__init__()
         self.lines = list(lines)
-        self.replies = replies
-        self.replies_at_last_line: int | None = None
+        self.spoken = spoken
+        self.heard = 0
 
     async def run_stt(self, audio: bytes):  # type: ignore[no-untyped-def]
-        if not audio or not self.lines:
+        if not audio or self.heard >= min(self.spoken(), len(self.lines)):
             return
-        now = self.replies()
-        if self.replies_at_last_line is not None and now <= self.replies_at_last_line:
-            return
-        self.replies_at_last_line = now
+        self.heard += 1
         yield TranscriptionFrame(
-            text=self.lines.pop(0), user_id="caller", timestamp=time_now_iso8601()
+            text=self.lines[self.heard - 1], user_id="caller", timestamp=time_now_iso8601()
         )
+
+
+def played_lines(monkeypatch: pytest.MonkeyPatch) -> Callable[[], int]:
+    """Counts the lines the eval's caller has played into the call."""
+    count = {"n": 0}
+    push = eval_voice.CallerTrack.push
+
+    def counted(self: eval_voice.CallerTrack, pcm48: bytes) -> None:
+        count["n"] += 1
+        push(self, pcm48)
+
+    monkeypatch.setattr(eval_voice.CallerTrack, "push", counted)
+    return lambda: count["n"]
+
+
+async def test_a_late_segment_of_a_line_is_not_heard_as_the_next_line():  # evals FR-10, #209
+    spoken = {"n": 1}
+    stt = LinesSTT(["first", "second"], lambda: spoken["n"])
+    heard = [f.text async for f in stt.run_stt(b"a")]
+    late = [f.text async for f in stt.run_stt(b"b")]  # same line, after the agent replied
+    spoken["n"] = 2
+    second = [f.text async for f in stt.run_stt(b"c")]
+    assert (heard, late, second) == (["first"], [], ["second"])
 
 
 def fills(values: dict[str, Any]):
     return lambda props: {k: values.get(k, "") for k in props}
 
 
-async def test_the_question_scenario_runs_in_voice_to_the_answered_end(rig):  # noqa: F811
+async def test_the_question_scenario_runs_in_voice_to_the_answered_end(rig, monkeypatch):  # noqa: F811
     sink, use = rig
     turns: list[str] = QUESTION["caller"]["turns"]
     llm = FakeLlm(
@@ -62,7 +84,7 @@ async def test_the_question_scenario_runs_in_voice_to_the_answered_end(rig):  # 
         choices=[1, 1],
         extract=fills({"call_type": "question"}),
     )
-    stt = LinesSTT(turns, lambda: len(sink.of("assistant_message")))
+    stt = LinesSTT(turns, played_lines(monkeypatch))
     use(stt, llm, TEMPLATES["vet_clinic"].build())
     body = {"turns": turns, "voice": {"preset": QUESTION["audio_presets"][0]}}
     data = (await run_voice(body)).json()

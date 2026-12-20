@@ -1,6 +1,6 @@
 [project]
 name = "ovas-tts-kokoro"
-version = "0.9.0"
+version = "0.10.0"
 description = "Kokoro-82M text-to-speech service for Open Voice Agent Studio"
 requires-python = ">=3.12"
 dependencies = [

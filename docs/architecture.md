@@ -1,5 +1,17 @@
 # Architecture
 
+How the services fit together and what happens on a turn. Design decisions are recorded in the [decision records](adr).
+
+**Contents**
+
+- [Data](#data)
+- [A turn](#a-turn)
+- [Tools](#tools)
+- [Builder assistant](#builder-assistant)
+- [Background jobs](#background-jobs)
+- [Models](#models)
+- [Quality gates](#quality-gates)
+
 ```
  browser ── studio (apps/web, Vite) ──/api──▶ api (services/api) ──▶ Postgres + pgvector
                     │                          │  ├─▶ tts-kokoro  (read-aloud)

@@ -2,8 +2,10 @@ import { createContext, memo, useContext } from 'react'
 import {
   BaseEdge,
   EdgeLabelRenderer,
+  getBezierPath,
   getSmoothStepPath,
   Handle,
+  useInternalNode,
   Position,
   type EdgeProps,
   type NodeProps,
@@ -25,10 +27,11 @@ import { cn } from 'cn'
 import { toolsQuery } from '@/api/tools'
 import type { FlowEdge, FlowNode, NodeKind } from './convert'
 import { useShallow } from 'zustand/react/shallow'
+import { useCall } from './call-store'
 import { useBuilder } from './store'
 import type { Phase } from './activity'
 
-const PHASE_LABEL: Record<Phase, string> = {
+export const PHASE_LABEL: Record<Phase, string> = {
   waiting: 'your turn',
   listening: 'listening',
   thinking: 'thinking',
@@ -81,6 +84,12 @@ function PhaseBadge({ phase, tool }: { phase: Phase; tool?: string | null }) {
 
 /** True inside read-only canvases (version view): hide the live draft's problems. */
 export const ReadOnlyCanvas = createContext(false)
+
+/**
+ * True inside the demo stage's flow (demo-stage FR-12): read-only like a version view, but it keeps
+ * the live activity (active step, fired edges, visited trail) and hides the draft's problems.
+ */
+export const StageCanvas = createContext(false)
 
 export const KINDS: Record<NodeKind, { name: string; icon: LucideIcon; tint: string; hint: string }> = {
   start: {
@@ -176,10 +185,19 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
   const { id, type, selected } = props
   const node = props as unknown as FlowNode
   const readOnly = useContext(ReadOnlyCanvas)
-  const issues = useBuilder(useShallow((s) => (readOnly ? [] : s.issues.filter((i) => i.node_id === id))))
+  const onStage = useContext(StageCanvas)
+  // Pointing at a line of the call highlights its step (FR-13).
+  const highlighted = useCall((s) => onStage && s.highlight === id)
+  const issues = useBuilder(
+    useShallow((s) => (readOnly || onStage ? [] : s.issues.filter((i) => i.node_id === id))),
+  )
   const phase = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.phase : null))
   const tool = useBuilder((s) => (!readOnly && s.activity.nodeId === id ? s.activity.tool : null))
-  const visited = useBuilder((s) => !readOnly && s.activity.visitedNodes.includes(id))
+  // On the stage the call's own record decides: the step it is in stays marked after the call ends,
+  // and the trail behind it is lit (the flow layout).
+  const visited = useBuilder((s) => !readOnly && !onStage && s.activity.visitedNodes.includes(id))
+  const current = useCall((s) => onStage && s.stage.node === id)
+  const trailed = useCall((s) => onStage && s.stage.ticker.some((t) => t.kind === 'step' && t.nodeId === id))
   const k = KINDS[type as NodeKind]
   const Icon = k.icon
   if (type === 'note') {
@@ -200,10 +218,16 @@ export const FlowNodeView = memo(function FlowNodeView(props: NodeProps<FlowNode
       className={cn(
         'bg-card text-card-foreground w-60 rounded-xl border shadow-sm',
         selected && 'ring-ring ring-2',
+        highlighted && 'ring-primary ring-4',
         issues.length > 0 && 'border-destructive/60',
         visited && !phase && 'border-emerald-500/50',
+        trailed && !current && 'border-2 border-emerald-500',
+        current &&
+          'ring-primary border-primary shadow-primary/30 z-10 shadow-2xl ring-4 motion-safe:transition-shadow',
         phase && `ovas-phase ovas-phase-${phase}`,
       )}
+      data-current={current || undefined}
+      data-visited={trailed ? true : undefined}
     >
       {type !== 'start' && (
         <Handle type="target" position={Position.Left} className="!bg-muted-foreground !size-2.5 !border-0" />
@@ -257,22 +281,49 @@ function ToolCallBody({ toolId }: { toolId?: string }) {
 }
 
 export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEdge>) {
-  const [path, x, y] = getSmoothStepPath({ ...props, borderRadius: 14 })
+  const onStage = useContext(StageCanvas)
+  const from = useInternalNode(props.source)
+  const to = useInternalNode(props.target)
+  // The stage is scaled with CSS, which skews where React Flow measures a handle; a step's own
+  // size is not skewed, so an edge on the stage starts and ends where the handles are drawn.
+  const ends =
+    onStage && from?.measured.width && from.measured.height && to?.measured.height
+      ? {
+          sourceX: from.internals.positionAbsolute.x + from.measured.width,
+          sourceY: from.internals.positionAbsolute.y + from.measured.height / 2,
+          targetX: to.internals.positionAbsolute.x,
+          targetY: to.internals.positionAbsolute.y + to.measured.height / 2,
+        }
+      : {}
+  // On the stage an edge is one smooth curve from handle to handle, with no jogs where two steps
+  // sit at slightly different heights; the builder keeps its stepped routing.
+  const [path, mx, my] = onStage
+    ? getBezierPath({ ...props, ...ends, curvature: 0.35 })
+    : getSmoothStepPath({ ...props, borderRadius: 14 })
+  const [x, y] = onStage
+    ? clearOfSteps(path, ends.sourceX ?? props.sourceX, ends.targetX ?? props.targetX, mx, my)
+    : [mx, my]
   const c = props.data?.condition
   const readOnly = useContext(ReadOnlyCanvas)
-  const hasIssue = useBuilder((s) => !readOnly && s.issues.some((i) => i.edge_id === props.id))
+  const hasIssue = useBuilder((s) => !readOnly && !onStage && s.issues.some((i) => i.edge_id === props.id))
   const firing = useBuilder((s) =>
     !readOnly && s.activity.firing?.edgeId === props.id ? s.activity.firing.seq : 0,
   )
-  const visited = useBuilder((s) => !readOnly && s.activity.visitedEdges.includes(props.id))
+  const visitedInTest = useBuilder((s) => !readOnly && !onStage && s.activity.visitedEdges.includes(props.id))
+  const takenOnStage = useCall(
+    (s) => onStage && s.stage.ticker.some((t) => t.kind === 'branch' && t.edgeId === props.id),
+  )
+  const visited = visitedInTest || takenOnStage
   const trail = (firing || visited) && !hasIssue && !props.selected
+  // The next way out of the active step, lit before the call takes it (the flow layout).
+  const next = useCall((s) => onStage && !s.stage.ending && !takenOnStage && s.stage.node === props.source)
   return (
     <>
       <BaseEdge
         id={props.id}
         path={path}
         markerEnd={props.markerEnd}
-        className={firing ? 'ovas-edge-firing' : undefined}
+        className={cn(firing && !onStage && 'ovas-edge-firing')}
         style={{
           stroke: hasIssue
             ? 'var(--destructive)'
@@ -280,22 +331,38 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
               ? 'var(--ring)'
               : trail
                 ? 'var(--color-emerald-500)'
-                : 'var(--muted-foreground)',
-          strokeOpacity: props.selected || hasIssue || firing ? 1 : visited ? 0.8 : 0.5,
-          strokeWidth: firing ? 2.5 : props.selected || visited ? 2 : 1.25,
+                : next
+                  ? 'var(--color-violet-500)'
+                  : 'var(--muted-foreground)',
+          strokeOpacity: props.selected || hasIssue || firing || next ? 1 : visited ? 0.8 : 0.5,
+          strokeWidth: onStage
+            ? firing || visited || next
+              ? 3.5
+              : 1.5
+            : firing
+              ? 2.5
+              : props.selected || visited
+                ? 2
+                : 1.25,
+          strokeLinecap: 'round',
         }}
       />
+      {next && <path d={path} className="ovas-edge-flow" aria-hidden />}
       {firing > 0 && <EdgePulse key={firing} path={path} />}
       {c && (
         <EdgeLabelRenderer>
           <div
             className={cn(
               'nodrag nopan bg-background pointer-events-auto absolute flex max-w-52 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] shadow-xs',
+              // On the stage a label wraps instead of being cut off, and is kept clear of the nodes.
+              onStage && 'max-w-48 rounded-xl py-1 text-xs',
+              onStage && visited && 'border-emerald-500',
+              onStage && next && 'border-violet-500 text-violet-600 dark:text-violet-300',
               props.selected && 'border-ring',
               hasIssue && 'border-destructive text-destructive',
             )}
             style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
-            onClick={() => !readOnly && useBuilder.getState().select({ edges: [props.id] })}
+            onClick={() => !readOnly && !onStage && useBuilder.getState().select({ edges: [props.id] })}
           >
             {props.data?.order ? (
               <span className="text-muted-foreground tabular-nums">{props.data.order}</span>
@@ -303,11 +370,15 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
             {c.kind === 'llm' && (
               <>
                 <Sparkles className="size-3 shrink-0 text-violet-500" />
-                <span className="truncate">{c.text}</span>
+                <span className={onStage ? 'break-words' : 'truncate'}>{c.text}</span>
               </>
             )}
             {c.kind === 'cel' && (
-              <span className="truncate font-mono text-sky-700 dark:text-sky-300">{c.expr || '…'}</span>
+              <span
+                className={cn('font-mono text-sky-700 dark:text-sky-300', onStage ? 'break-all' : 'truncate')}
+              >
+                {c.expr || '…'}
+              </span>
             )}
             {c.kind === 'else' && <span className="text-muted-foreground italic">else</span>}
           </div>
@@ -316,6 +387,26 @@ export const ConditionEdge = memo(function ConditionEdge(props: EdgeProps<FlowEd
     </>
   )
 })
+
+/**
+ * Where an edge's label sits on the stage. Usually the middle of the curve; but an edge that runs
+ * past a whole column of steps would put its middle on one of them, so its label goes in the clear
+ * run just after the step it leaves (the layout leaves that run free).
+ */
+const COLUMN_PITCH = 440
+function clearOfSteps(path: string, sx: number, tx: number, mx: number, my: number): [number, number] {
+  if (Math.abs(tx - sx) < COLUMN_PITCH + 40 || typeof document === 'undefined') return [mx, my]
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  el.setAttribute('d', path)
+  if (typeof el.getTotalLength !== 'function') return [mx, my]
+  const total = el.getTotalLength()
+  const want = sx + (Math.sign(tx - sx) * (COLUMN_PITCH - 240)) / 2
+  for (let i = 0; i <= 40; i++) {
+    const p = el.getPointAtLength((total * i) / 40)
+    if ((tx > sx && p.x >= want) || (tx < sx && p.x <= want)) return [p.x, p.y]
+  }
+  return [mx, my]
+}
 
 /** A dot that travels along a firing edge once; skipped with reduced motion (MVP FR-24). */
 function EdgePulse({ path }: { path: string }) {
