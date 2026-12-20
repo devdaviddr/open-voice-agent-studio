@@ -152,3 +152,25 @@ async def test_t6_failed_flush_on_edge_requeues_events() -> None:
     fail = False
     await ev.emit("variable_set", {"name": "pet"})
     assert [e["type"] for e in sent[0]] == ["edge", "variable_set"]
+
+
+async def test_idle_time_does_not_count_the_agent_speaking_or_the_caller_mid_sentence() -> None:
+    """A call is idle only when nobody is talking (the stage showed a call ended at turn 3 of 8)."""
+    from ovas_runtime.api_client import ApiClient
+    from ovas_runtime.pipeline.session import VoiceEvents
+
+    ev = VoiceEvents("s1", ApiClient())
+    ev.last_user_activity = 100.0
+    assert ev.quiet_for(now=140.0) == 40.0  # nothing said for 40 s: idle
+
+    await ev.emit("speaking_started", {"ts": 1.0})
+    assert ev.quiet_for(now=500.0) == 0.0  # the agent is mid-reply, however long it takes
+
+    await ev.emit("speaking_stopped", {"ts": 2.0})
+    ev.last_user_activity = 600.0
+    assert ev.quiet_for(now=610.0) == 10.0  # the silence counts from the end of the reply
+
+    await ev.emit("user_speaking", {"state": "started", "ts": 3.0})
+    assert ev.quiet_for(now=1000.0) == 0.0  # the caller is mid-sentence, not yet transcribed
+    await ev.emit("user_speaking", {"state": "stopped", "ts": 4.0})
+    assert ev.quiet_for(now=ev.last_user_activity + 5.0) == 5.0

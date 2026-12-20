@@ -142,6 +142,10 @@ class VoiceEvents:
         self._streamed_tokens = False
         self.ended = False
         self.last_user_activity = time.monotonic()
+        # Someone is talking right now: the agent mid-reply or the caller mid-sentence. The idle
+        # limit measures silence, so it does not run while either side speaks.
+        self._agent_speaking = False
+        self._user_speaking = False
         # Sees every event as it happens, before it is batched for the API: the eval player
         # (evals FR-10) waits on the agent's speaking state without polling stored events.
         self.listener: Emit | None = None
@@ -200,6 +204,12 @@ class VoiceEvents:
             except Exception:
                 log.exception("could not re-apply turn strategies for node %s", node_id)
 
+    def quiet_for(self, now: float | None = None) -> float:
+        """Seconds of silence: 0 while the agent or the caller is speaking (idle limit)."""
+        if self._agent_speaking or self._user_speaking:
+            return 0.0
+        return (time.monotonic() if now is None else now) - self.last_user_activity
+
     async def emit(self, kind: str, payload: dict[str, Any]) -> None:
         if self.listener is not None and kind != "token":
             try:
@@ -211,7 +221,15 @@ class VoiceEvents:
             if self._bridge is not None:
                 await self._bridge.stream(str(payload.get("text", "")))
             return
-        if kind == "user_message":
+        if kind == "speaking_started":
+            self._agent_speaking = True
+        elif kind == "speaking_stopped":
+            self._agent_speaking = False
+            self.last_user_activity = time.monotonic()
+        elif kind == "user_speaking":
+            self._user_speaking = payload.get("state") == "started"
+            self.last_user_activity = time.monotonic()
+        elif kind == "user_message":
             self.last_user_activity = time.monotonic()
         if kind == "node_enter":
             await self._reapply_media_settings(str(payload.get("node_id", "")))
@@ -503,7 +521,7 @@ class VoiceSessionManager:
                 if vs.closed or vs.events.ended:
                     return
                 now = time.monotonic()
-                if now - vs.events.last_user_activity > limits.idle_timeout_seconds:
+                if vs.events.quiet_for(now) > limits.idle_timeout_seconds:
                     log.info("voice session %s: idle timeout", vs.session_id)
                     await vs.engine.end("idle_timeout")
                     return
