@@ -228,6 +228,7 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   const sim = useRef<SimulatedCall | null>(null)
   // Its state lives in the shared call store, so the demo stage observes the same call (T-1).
   const stage = useCall((s) => s.stage)
+  const stageOpen = useCall((s) => s.stageOpen)
   const callDispatch = useCall((s) => s.dispatch)
   const simulated = stage.caller
     ? {
@@ -260,7 +261,7 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   const { data: voiceDetail, refetch: refetchVoice } = useQuery({
     ...sessionQuery(sessionId ?? ''),
     enabled: voiceLive && Boolean(sessionId),
-    refetchInterval: livePollInterval(false),
+    refetchInterval: livePollInterval(stageOpen), // 500 ms with the stage open, else 2 s (FR-16)
     retry: false,
   })
   useEffect(() => {
