@@ -41,6 +41,13 @@ def transcript(events: list[dict[str, Any]]) -> list[tuple[str, str]]:
     """(speaker, text) pairs, "caller" or "agent", from stored session events in order."""
     lines: list[tuple[str, str]] = []
     for event in events:
+        if event.get("type") == "turn_abandoned":
+            # The caller went on: that piece is part of the whole line stored next
+            # (natural-call FR-2).
+            last = max((i for i, (who, _) in enumerate(lines) if who == "caller"), default=None)
+            if last is not None:
+                del lines[last]
+            continue
         payload = event.get("payload") or {}
         text = str(payload.get("text") or "").strip()
         if not text:

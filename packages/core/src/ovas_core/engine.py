@@ -10,6 +10,7 @@ node replies. Unconditional edges from an Agent step fire once the step has repl
 """
 
 import contextlib
+import copy
 import json
 import re
 import time
@@ -282,6 +283,9 @@ class TextSession:
     # A Tool call node's wait message came between the caller's turn and the next step, which
     # still owes them a reply (v1-launch T-3).
     reply_owed: bool = False
+    # The state before the caller's turn now in progress, so a turn cut short by the caller going
+    # on can be taken back (natural-call FR-2); `None` once it may not be (a tool started).
+    _turn_snapshot: dict[str, Any] | None = None
 
     history: list[dict[str, Any]] = field(default_factory=list)
     summary: str = ""
@@ -324,6 +328,15 @@ class TextSession:
         if self.ended:
             await self.emit("error", {"message": "The session has ended."})
             return
+        self._turn_snapshot = {
+            "current": self.current,
+            "replies_in_node": self.replies_in_node,
+            "reply_owed": self.reply_owed,
+            "variables": copy.deepcopy(self.variables),
+            "history": list(self.history),
+            "summary": self.summary,
+            "goto": self.goto,
+        }
         self.usage["turns"] += 1
         self.history.append({"role": "user", "content": text})
         await self._compact_history()
@@ -340,6 +353,33 @@ class TextSession:
             await self._advance(moved)
         else:
             await self._respond()
+
+    async def abandon_turn(self) -> bool:
+        """Take back the caller's turn in progress, cut short before the agent said anything
+        (natural-call FR-2): step, variables and history go back to how they were before it.
+
+        False, and nothing changes, once a tool has started in the turn (it may have acted) or the
+        session has ended. Model-call counts stay: those calls happened.
+        """
+        snap = self._turn_snapshot
+        self._turn_snapshot = None
+        if snap is None or self.ended:
+            return False
+        self.current = snap["current"]
+        self.replies_in_node = snap["replies_in_node"]
+        self.reply_owed = snap["reply_owed"]
+        self.variables.clear()  # in place: others may hold this dict
+        self.variables.update(snap["variables"])
+        self.history = snap["history"]
+        self.summary = snap["summary"]
+        self.goto = snap["goto"]
+        await self.emit("turn_abandoned", {"reason": "caller_continued"})
+        return True
+
+    async def _emit_tool_call(self, payload: dict[str, Any]) -> None:
+        """Report a tool starting; from here the caller's turn can no longer be taken back."""
+        self._turn_snapshot = None
+        await self.emit("tool_call", payload)
 
     async def end(self, outcome: str = "hung_up") -> None:
         if not self.ended:
@@ -686,7 +726,7 @@ class TextSession:
         if call.name in workspace:
             tool_id, tool = workspace[call.name]
             return await self._run_workspace_tool(call, tool_id, tool, node)
-        await self.emit("tool_call", {"name": call.name, "arguments": call.arguments})
+        await self._emit_tool_call({"name": call.name, "arguments": call.arguments})
         if call.name == "end_session":
             self.ended = True
             self.outcome = "ended_by_agent"
@@ -738,7 +778,7 @@ class TextSession:
         else:
             outcome = {}
         if outcome:
-            await self.emit("tool_call", {**ids, "arguments": call.arguments, "mock": False})
+            await self._emit_tool_call({**ids, "arguments": call.arguments, "mock": False})
             await self.emit("tool_result", {**ids, **outcome, "latency_ms": 0})
             return json.dumps(outcome)
 
@@ -753,7 +793,7 @@ class TextSession:
             ) or self.spec.settings.voice
             await self._say(render(tool.wait_message, self.variables), voice=voice)
         mock = bool(tool.mock and tool.mock.enabled)
-        await self.emit("tool_call", {**ids, "arguments": call.arguments, "mock": mock})
+        await self._emit_tool_call({**ids, "arguments": call.arguments, "mock": mock})
         self.usage["tool_calls"] += 1
         result = await self.call_tool(tool_id, call.arguments, node.id)
         ok = bool(result.get("ok"))
@@ -812,7 +852,7 @@ class TextSession:
         del self.pending_confirm[tool_id]
         if await self._caller_agreed():
             return None
-        await self.emit("tool_call", {**ids, "arguments": arguments, "mock": False})
+        await self._emit_tool_call({**ids, "arguments": arguments, "mock": False})
         await self.emit("tool_result", {**ids, "ok": False, "status": "declined", "latency_ms": 0})
         return json.dumps(
             {
@@ -906,13 +946,13 @@ class TextSession:
                     render(tool.wait_message, self.variables), voice=self.spec.settings.voice
                 )
             mock = bool(tool.mock and tool.mock.enabled)
-            await self.emit("tool_call", {**ids, "arguments": arguments, "mock": mock})
+            await self._emit_tool_call({**ids, "arguments": arguments, "mock": mock})
             self.usage["tool_calls"] += 1
             assert tool_id is not None
             result = await self.call_tool(tool_id, arguments, node.id)
             result.setdefault("mock", mock)
         if "mock" not in result:
-            await self.emit("tool_call", {**ids, "arguments": arguments, "mock": False})
+            await self._emit_tool_call({**ids, "arguments": arguments, "mock": False})
         ok = bool(result.get("ok"))
         await self.emit(
             "tool_result",
