@@ -41,11 +41,10 @@ services:
       OVAS_NOTION_AUTHORIZE_URL: http://localhost:${E2E_STUB_PORT:-8200}/v1/oauth/authorize
       OVAS_NOTION_TOKEN_URL: http://stub-llm:8200/v1/oauth/token
       OVAS_NOTION_API_BASE_URL: http://stub-llm:8200
-      # This stack has no TTS or STT service. Point at a closed local port so calls to them fail
-      # at once, as before, without looking up tts-kokoro or stt-whisper in DNS: that lookup
-      # leaves the stack and trips the offline egress check.
-      OVAS_TTS_URL: http://127.0.0.1:9
-      OVAS_STT_URL: http://127.0.0.1:9
+      # No Kokoro or Whisper here: the stub fakes both (demo-stage AC-13), so a simulated voice
+      # call runs end to end without models to download.
+      OVAS_TTS_URL: http://stub-llm:8200
+      OVAS_STT_URL: http://stub-llm:8200
     depends_on:
       stub-llm: { condition: service_healthy }
 
@@ -54,8 +53,8 @@ services:
     environment:
       OVAS_DEFAULT_LLM_URL: http://stub-llm:8200/v1
       OVAS_DEFAULT_LLM_MODEL: stub
-      OVAS_TTS_URL: http://127.0.0.1:9
-      OVAS_STT_URL: http://127.0.0.1:9
+      OVAS_TTS_URL: http://stub-llm:8200
+      OVAS_STT_URL: http://stub-llm:8200
 
   web:
     ports: !override ["${E2E_WEB_PORT:-5173}:5173"]

@@ -21,6 +21,14 @@ Behaviour, deterministic:
   the tool result is back, it answers "From the tool: …" with the start of the result.
 Streaming requests get Server-Sent Events in OpenAI's chunk format.
 
+Fake Kokoro and Whisper (demo-stage AC-13): `/tts` answers every request with one recorded caller
+line (`fixtures/canned_caller.wav`, real speech so the runtime's VAD hears it), `/voices` lists two
+voices, and `/stt` hears the line the studio's simulated caller last asked `/tts` to say (those
+come through the API without a `lang`; the runtime's own requests carry one). The caller says one
+line and waits for the agent, so the last line is the one being heard, and a call that stopped
+mid-line leaves nothing behind for the next. Point
+OVAS_TTS_URL and OVAS_STT_URL at the stub (docker-compose.e2e.yml does).
+
 Fake Google and Notion (integrations NFR-3, AC-7): every path the stub does not answer itself goes
 to the fake OAuth + API provider in `services/api/tests/fake_provider.py`, mounted at the root. So
 the same server signs in (`/o/oauth2/v2/auth`, `/token`, `/v1/oauth/authorize`,
@@ -43,7 +51,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 app = FastAPI(title="stub LLM")
 log = logging.getLogger("stub_llm")
@@ -457,6 +465,31 @@ def _fake_provider_app() -> Any | None:
     sys.modules[spec.name] = module  # dataclasses look their module up while it loads
     spec.loader.exec_module(module)
     return module.app
+
+
+CALLER_WAV = Path(__file__).resolve().parent / "fixtures" / "canned_caller.wav"
+VOICES = ["af_heart", "am_michael"]
+_caller_line: dict[str, str] = {}  # "last": the line the simulated caller is saying
+
+
+@app.get("/voices")
+def voices() -> dict:
+    return {"default": VOICES[0], "voices": VOICES}
+
+
+@app.post("/tts")
+async def tts(request: Request) -> Response:
+    """Fake Kokoro: the same recorded line for any text; a caller's text is kept for /stt."""
+    body = await request.json()
+    if "lang" not in body:  # through the API proxy: the simulated caller speaking
+        _caller_line["last"] = str(body.get("text") or "")
+    return Response(CALLER_WAV.read_bytes(), media_type="audio/wav")
+
+
+@app.post("/stt")
+async def stt() -> dict:
+    """Fake Whisper: hears the simulated caller's last line once, then silence."""
+    return {"text": _caller_line.pop("last", "")}
 
 
 # Last, so the stub's own routes (/health, /v1/models, /v1/chat/completions, /echo) win.
