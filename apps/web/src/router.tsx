@@ -16,6 +16,7 @@ import { connectionErrorMessage, connectionNotice } from '@/lib/connections'
 import { AppShell } from '@/components/layout/app-shell'
 import { AuthPage } from './routes/auth-page'
 import { BuilderPage } from './builder/builder-page'
+import { LiveChatPrototype } from './chat-prototype/live-chat-prototype'
 import { AgentsPage } from './routes/agents-page'
 import { KnowledgePage } from './routes/knowledge-page'
 import { ToolEditorPage } from './routes/tool-editor'
@@ -180,6 +181,29 @@ const settingsRoute = createRoute({
   },
 })
 
+// PROTOTYPE, throwaway: live-chat UI variants (?variant=A|B|C). Never merge.
+const chatPrototypeRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/agents/$agentId/chat-prototype',
+  validateSearch: (s: Record<string, unknown>) => ({
+    variant: typeof s.variant === 'string' ? s.variant : 'A',
+  }),
+  loader: ({ context, params }) => context.queryClient.ensureQueryData(agentQuery(params.agentId)),
+  component: function ChatPrototype() {
+    const { agentId } = chatPrototypeRoute.useParams()
+    const { variant } = chatPrototypeRoute.useSearch()
+    const navigate = chatPrototypeRoute.useNavigate()
+    const agent = chatPrototypeRoute.useLoaderData()
+    return (
+      <LiveChatPrototype
+        agentName={agent.name}
+        variant={variant}
+        setVariant={(v) => void navigate({ params: { agentId }, search: { variant: v } })}
+      />
+    )
+  },
+})
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   signUpRoute,
@@ -197,6 +221,7 @@ const routeTree = rootRoute.addChildren([
       settingsRoute,
     ]),
     builderRoute,
+    chatPrototypeRoute,
   ]),
 ])
 
