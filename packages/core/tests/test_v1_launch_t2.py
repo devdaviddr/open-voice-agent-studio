@@ -137,3 +137,11 @@ async def test_question_is_answered_from_the_knowledge_base():  # v1-launch T-2 
     assert "search_knowledge" in tool_names
     assert rec.of("assistant_message")[-1]["text"] == "We open at 9am on Saturday."
     assert not session.ended
+
+
+def test_vet_greeting_is_one_short_sentence():  # natural-call AC-5
+    from ovas_core.templates import vet_clinic
+
+    greeting = vet_clinic().settings.first_message
+    assert len(greeting.split()) <= 15
+    assert greeting.count("?") + greeting.count(".") <= 1

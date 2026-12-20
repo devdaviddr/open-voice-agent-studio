@@ -150,8 +150,10 @@ async def test_unreachable_llm_says_what_to_check(owner, monkeypatch):  # T-7 FR
     agent_id, scenario_id = await persona_scenario(owner)
     res = await owner.post(line_url(agent_id, scenario_id), json=SO_FAR)
     assert res.status_code == 502
-    assert "Settings" in res.json()["detail"]
-    assert SECRET not in res.text
+    detail = res.json()["detail"]
+    # natural-call AC-6: what is wrong and what to check, with no URL or key.
+    assert "Settings → LLM" in detail and "awake" in detail and "could not be reached" in detail
+    assert SECRET not in res.text and BASE_URL not in res.text and "llm.test" not in res.text
 
 
 async def test_a_reply_without_json_is_a_bad_gateway(owner, monkeypatch):  # T-7 FR-11

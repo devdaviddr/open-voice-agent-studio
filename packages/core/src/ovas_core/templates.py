@@ -380,9 +380,9 @@ def vet_clinic() -> AgentSpec:
                 "are warm, calm and brief: one or two short sentences per reply. Never give a "
                 "diagnosis, and never invent prices, hours or advice; look them up."
             ),
+            # One short sentence, so the caller can speak within a few seconds (natural-call FR-7).
             first_message=(
-                "Willow Creek Vet Clinic, after-hours line, this is Riley. Is your pet in "
-                "trouble, or can I help with a booking or a question?"
+                "Willow Creek Vet after-hours, Riley speaking: what's happening with your pet?"
             ),
         ),
         variables=[

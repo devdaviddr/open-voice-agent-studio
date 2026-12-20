@@ -213,6 +213,14 @@ async def next_caller_line(
         say, done = await caller.persona_line(llm, persona, lines)
     except LlmError as e:  # the failure kind only: never the endpoint's reply or the key
         log.warning("Persona caller line failed: %s", e.failure)
+        if e.failure in ("connection", "timeout"):
+            # natural-call FR-8: say what is wrong, never the endpoint, key or reply.
+            raise HTTPException(
+                502,
+                "The LLM endpoint could not be reached for the caller's next line. Check that the "
+                "model host is running and awake, and the endpoint in Settings → LLM, then try "
+                "again.",
+            ) from None
         raise HTTPException(
             502,
             "The workspace LLM did not give the caller's next line "
