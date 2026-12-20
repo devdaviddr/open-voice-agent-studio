@@ -26,6 +26,7 @@ The highest version is current; older ones are frozen history.
 | `v1-launch/` | Path to v1.0: vet clinic demo and simulated caller (0.9.0), fresh install and README (1.0.0-rc.N), then 1.0.0: approved 1.0.0, capability #172, tickets #173–#186; 0.9.0 shipped T-1 to T-9; 1.1.1 approved (0.10.0 and 0.11.0 inserted before rc.1, both shipped); 1.2.1 approved: 0.12.0, a natural-feeling demo call (#236), before rc.1 |
 | `demo-stage/` | Watch a simulated call full window, side by side or beside the live flow (0.10.0): implemented 0.1.1 (shipped in 0.10.0), capability #193, tickets #194–#199, #208, #211 |
 | `live-chat/` | Publish and open a chat view with an animated orb and a panel that reacts to the conversation (0.11.0): implemented 1.0.0 (shipped in 0.11.0), capability #216, tickets #218–#225 |
+| `natural-call/` | A simulated demo call that feels like a natural conversation: the whole caller line, a sooner reply, a brisk greeting (0.12.0): draft 0.1.0, capability #236 |
 
 ## Workflow
 
