@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Literal, NamedTuple
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
@@ -19,6 +19,7 @@ from ovas_api.knowledge.service import knowledge_ids
 from ovas_api.models import Agent, AgentVersion, Recording, Session, SessionEvent
 from ovas_api.routes.agents import get_agent
 from ovas_api.tools.snapshot import snapshot, tool_ids
+from ovas_api.voice_ice import ice_servers
 from ovas_core.spec import AgentSpec
 from ovas_core.tokens import sign_session
 from ovas_core.validate import Issue, validate
@@ -324,6 +325,35 @@ async def delete_session(session_id: uuid.UUID, principal: CurrentUser, db: Db) 
 # The browser only ever talks to the API origin; we verify the session belongs to the
 # caller, then forward to the runtime with a freshly signed session token. Media itself
 # is peer-to-peer WebRTC, never through this process.
+
+
+class IceServer(BaseModel):
+    urls: list[str]
+    username: str
+    credential: str
+
+
+class IceServers(BaseModel):
+    ice_servers: list[IceServer]
+
+
+@router.get("/{session_id}/voice/ice-servers", response_model=IceServers)
+async def voice_ice_servers(
+    session_id: uuid.UUID, request: Request, principal: CurrentUser, db: Db
+) -> IceServers:
+    """ICE servers for this call (voice FR-11): a TCP TURN relay, or none when not configured."""
+    session, _ = await _get(db, principal, session_id)
+    settings = get_settings()
+    # The relay is dialed at the host the browser used for the studio, unless pinned.
+    host = settings.turn_public_host or request.url.hostname or "localhost"
+    servers = ice_servers(
+        secret=settings.turn_secret,
+        host=host,
+        port=settings.turn_port,
+        session_id=str(session.id),
+        ttl_seconds=settings.turn_credential_ttl_seconds,
+    )
+    return IceServers(ice_servers=[IceServer(**s) for s in servers])
 
 
 @router.post("/{session_id}/voice/offer")

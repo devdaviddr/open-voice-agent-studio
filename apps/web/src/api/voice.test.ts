@@ -65,7 +65,9 @@ const fakeStream = (track: MediaStreamTrack) =>
 type Call = { method: string; url: string; body: Record<string, unknown> | undefined }
 
 /** Routes the generated client's fetches like the Vite /api proxy would. */
-function stubApi(opts: { offer?: { status: number; body: unknown } } = {}) {
+function stubApi(
+  opts: { offer?: { status: number; body: unknown }; iceServers?: unknown; iceDown?: boolean } = {},
+) {
   const calls: Call[] = []
   vi.stubGlobal(
     'fetch',
@@ -85,6 +87,12 @@ function stubApi(opts: { offer?: { status: number; body: unknown } } = {}) {
         }
         return Response.json(offer.body, { status: offer.status })
       }
+      if (url.pathname === `/api/v1/sessions/${SID}/voice/ice-servers`) {
+        if (opts.iceDown) throw new TypeError('network down')
+        return opts.iceServers === undefined
+          ? Response.json({ detail: 'no route' }, { status: 404 })
+          : Response.json({ ice_servers: opts.iceServers })
+      }
       if (url.pathname === `/api/v1/sessions/${SID}/voice/ice`) return Response.json({ ok: true })
       return Response.json({ detail: 'no route' }, { status: 404 })
     }),
@@ -92,8 +100,16 @@ function stubApi(opts: { offer?: { status: number; body: unknown } } = {}) {
   return calls
 }
 
-function setup(opts: { offer?: { status: number; body: unknown }; mic?: boolean } = {}) {
-  const calls = stubApi({ offer: opts.offer })
+function setup(
+  opts: {
+    offer?: { status: number; body: unknown }
+    mic?: boolean
+    iceServers?: unknown
+    iceDown?: boolean
+  } = {},
+) {
+  const calls = stubApi({ offer: opts.offer, iceServers: opts.iceServers, iceDown: opts.iceDown })
+  const peerConfigs: unknown[] = []
   const peer = new FakePeer()
   const track = fakeTrack()
   const statuses: string[] = []
@@ -107,14 +123,17 @@ function setup(opts: { offer?: { status: number; body: unknown }; mic?: boolean 
       onRemoteStream: (s) => (remoteSeen = s),
     },
     {
-      peer: () => peer,
+      peer: (servers) => {
+        peerConfigs.push(servers)
+        return peer
+      },
       getUserMedia: async () => {
         if (opts.mic === false) throw new DOMException('Permission denied', 'NotAllowedError')
         return fakeStream(track)
       },
     },
   )
-  return { call, peer, track, statuses, errors, calls, remote: () => remoteSeen }
+  return { call, peer, track, statuses, errors, calls, peerConfigs, remote: () => remoteSeen }
 }
 
 describe('createVoiceCall (voice T-8, FR-8)', () => {
@@ -131,6 +150,28 @@ describe('createVoiceCall (voice T-8, FR-8)', () => {
     expect(ctx.call.pcId).toBe('pc-1')
     expect(ctx.call.sessionId).toBe(SID)
     expect(ctx.peer.addedTracks).toEqual([ctx.track])
+  })
+
+  it('builds the peer with the TURN relay the API hands out (voice FR-11, AC-11)', async () => {
+    const turn = [{ urls: ['turn:localhost:3478?transport=tcp'], username: '9:s', credential: 'c' }]
+    const ctx = setup({ iceServers: turn })
+    await ctx.call.start()
+    expect(ctx.peerConfigs).toEqual([turn])
+    // Fetched before the offer: relay candidates are gathered when the local description is set.
+    const urls = ctx.calls.map((c) => c.url)
+    expect(urls.indexOf(`/api/v1/sessions/${SID}/voice/ice-servers`)).toBeGreaterThan(-1)
+    expect(urls.indexOf(`/api/v1/sessions/${SID}/voice/ice-servers`)).toBeLessThan(
+      urls.indexOf(`/api/v1/sessions/${SID}/voice/offer`),
+    )
+  })
+
+  it('falls back to host ICE when there is no relay or the lookup fails', async () => {
+    for (const opts of [{ iceServers: [] }, {}, { iceDown: true }]) {
+      const ctx = setup(opts)
+      await ctx.call.start()
+      expect(ctx.peerConfigs).toEqual([[]])
+      expect(ctx.statuses).not.toContain('failed')
+    }
   })
 
   it('reaches live only when the peer connection reports connected (FR-8 state)', async () => {

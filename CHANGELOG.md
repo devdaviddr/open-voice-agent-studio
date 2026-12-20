@@ -4,6 +4,15 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Browser voice calls, including **Simulate a caller**, no longer stay on "connecting" on macOS
+  with Colima. Colima forwards only TCP into containers, so the call's UDP media never arrived.
+  The stack now starts a small TURN relay (`turn`, TCP port 3478) and the API hands the browser
+  short-lived credentials for it when a voice session starts (`GET /v1/sessions/{id}/voice/ice-servers`,
+  secret `OVAS_TURN_SECRET`). `spec/voice` 1.2.0 (FR-11, T-11); see the getting started guide.
+
 ## [0.11.0] - 2026-12-20
 
 The third release on the path to 1.0 (`spec/live-chat`, capability #216): when an agent is ready,
