@@ -14,7 +14,7 @@ updated: 2026-12-20
 > process (`docs/agents/issue-tracker.md`): the maintainer's brief and recommended answers in place of
 > a grilling session, then a UI `prototype` (branch `prototype/live-chat`, variant A chosen), then
 > `to-spec`. Terms in bold are defined in `GLOSSARY.md`. Capability issue #216, milestone v0.11.0. Ships as **0.11.0**, before 1.0.0-rc.1 (see
-> `spec/v1-launch/1.1.0`), if the maintainer approves.
+> `spec/v1-launch/1.1.0`). Tickets #218–#225.
 
 ## 1. Problem & context
 
