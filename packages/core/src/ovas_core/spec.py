@@ -75,7 +75,7 @@ class SettingsOverride(Model):
 # --- references -----------------------------------------------------------------------------
 
 BuiltinTool = Literal[
-    "end_session", "go_to_node", "set_variable", "search_knowledge", "recall_memory"
+    "end_session", "go_to_node", "set_variable", "search_knowledge", "recall_memory", "show_card"
 ]
 
 
