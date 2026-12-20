@@ -1640,7 +1640,7 @@ export interface components {
        * Name
        * @enum {string}
        */
-      name: 'end_session' | 'go_to_node' | 'set_variable' | 'search_knowledge' | 'recall_memory'
+      name: 'end_session' | 'go_to_node' | 'set_variable' | 'search_knowledge' | 'recall_memory' | 'show_card'
     }
     /** BuiltinToolRef */
     'BuiltinToolRef-Output': {
@@ -1653,7 +1653,7 @@ export interface components {
        * Name
        * @enum {string}
        */
-      name: 'end_session' | 'go_to_node' | 'set_variable' | 'search_knowledge' | 'recall_memory'
+      name: 'end_session' | 'go_to_node' | 'set_variable' | 'search_knowledge' | 'recall_memory' | 'show_card'
     }
     /**
      * CallLine

@@ -114,6 +114,7 @@ FLUSH_ON = frozenset(
         "variable_rejected",
         "tool_call",
         "tool_result",
+        "card",  # live-chat FR-12
     }
 )
 

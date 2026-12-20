@@ -1,0 +1,172 @@
+"""Behaviour tests for the ``show_card`` tool: card models and the engine (live-chat T-5)."""
+
+import json
+from typing import Any
+
+from ovas_core.cards import (
+    ChoicesCard,
+    ListCard,
+    NoticeCard,
+    SummaryCard,
+    card_tool_spec,
+    parse_card,
+)
+from ovas_core.engine import BUILTIN_TOOLS, TextSession, ToolCall
+from ovas_core.spec import AgentSpec, blank_spec
+from ovas_core.testing import FakeLlm
+
+
+def _show(arguments: dict[str, Any]):
+    return parse_card(arguments)
+
+
+def test_each_card_kind_parses_from_a_valid_dict() -> None:  # live-chat AC-9
+    cases = [
+        ({"kind": "choices", "title": "Pick a time", "options": ["9am", "2pm"]}, ChoicesCard),
+        (
+            {"kind": "summary", "title": "Booking", "fields": [{"label": "Date", "value": "Mon"}]},
+            SummaryCard,
+        ),
+        ({"kind": "list", "title": "Steps", "items": ["one", "two"]}, ListCard),
+        ({"kind": "notice", "title": "Heads up", "text": "The line is busy."}, NoticeCard),
+    ]
+    for arguments, expected in cases:
+        card, message = _show(arguments)
+        assert message is None
+        assert isinstance(card, expected)
+
+
+def test_whitespace_is_stripped_from_titles_and_items() -> None:  # live-chat AC-9
+    card, message = _show(
+        {"kind": "choices", "title": "  Pick a time  ", "options": ["  9am  ", "2pm"]}
+    )
+    assert message is None
+    assert isinstance(card, ChoicesCard)
+    assert card.title == "Pick a time"
+    assert card.options == ["9am", "2pm"]
+
+
+def test_seven_options_is_rejected_with_a_readable_message() -> None:  # live-chat AC-9
+    card, message = _show(
+        {
+            "kind": "choices",
+            "title": "Pick one",
+            "options": ["a", "b", "c", "d", "e", "f", "g"],
+        }
+    )
+    assert card is None
+    assert message is not None
+    assert message.startswith("Card not shown")
+    assert "options" in message
+
+
+def test_an_unknown_kind_is_rejected() -> None:  # live-chat AC-9
+    card, message = _show({"kind": "html", "title": "Raw", "text": "<b>hi</b>"})
+    assert card is None
+    assert message is not None
+    assert message.startswith("Card not shown")
+
+
+def test_an_extra_key_is_forbidden() -> None:  # live-chat AC-9
+    card, message = _show({"kind": "notice", "title": "Note", "text": "ok", "html": "<b>"})
+    assert card is None
+    assert message is not None
+    assert message.startswith("Card not shown")
+
+
+def test_a_title_that_is_empty_after_stripping_is_rejected() -> None:  # live-chat AC-9
+    card, message = _show({"kind": "notice", "title": "   ", "text": "hello"})
+    assert card is None
+    assert message is not None
+    assert "title" in message
+
+
+def test_arguments_must_be_an_object() -> None:  # live-chat AC-9
+    card, message = parse_card(["kind", "notice"])  # type: ignore[arg-type]
+    assert card is None
+    assert message == "Card not shown: arguments must be an object"
+
+
+def test_tool_spec_parameters_mention_all_four_kinds() -> None:  # live-chat AC-9
+
+    parameters = card_tool_spec()["parameters"]
+    assert parameters["type"] == "object"  # a top-level object, as tool servers require
+    assert parameters["required"] == ["kind", "title"]
+    blob = json.dumps(parameters)
+    for kind in ("choices", "summary", "list", "notice"):
+        assert kind in blob
+
+
+# --- the engine (live-chat T-5) ------------------------------------------------------------------
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.events: list[tuple[str, dict[str, Any]]] = []
+
+    async def __call__(self, kind: str, payload: dict[str, Any]) -> None:
+        self.events.append((kind, payload))
+
+    def of(self, kind: str) -> list[dict[str, Any]]:
+        return [p for k, p in self.events if k == kind]
+
+
+async def run(spec: AgentSpec, llm: FakeLlm) -> tuple[TextSession, _Recorder]:
+    rec = _Recorder()
+    session = TextSession(spec=spec, llm=llm, emit=rec, default_model="test-model")
+    await session.start()
+    return session, rec
+
+
+def two_step_spec(tools: list[dict[str, Any]]) -> AgentSpec:
+    spec = blank_spec().model_dump(mode="json")
+    spec["tools"] = tools
+    return AgentSpec.model_validate(spec)
+
+
+async def _session_with_show_card():
+
+    spec = two_step_spec([{"kind": "builtin", "name": "show_card"}])
+
+    session, rec = await run(spec, FakeLlm(replies=["Hi."], choices=[0]))
+    return session, rec
+
+
+async def test_a_valid_show_card_emits_a_card_event() -> None:  # live-chat AC-9
+
+    session, rec = await _session_with_show_card()
+    args = {"kind": "choices", "title": " Pick a time ", "options": ["Monday 9am", "Tuesday 2pm"]}
+    out = await session._run_tool(
+        ToolCall(id="c1", name="show_card", arguments=args), session.nodes["main"]
+    )
+    assert json.loads(out) == {"ok": True, "shown": True}
+    (event,) = rec.of("card")
+    assert event["card"] == {
+        "kind": "choices",
+        "title": "Pick a time",
+        "options": ["Monday 9am", "Tuesday 2pm"],
+    }
+
+
+async def test_an_invalid_show_card_is_rejected_and_shows_nothing() -> None:  # live-chat AC-9
+
+    session, rec = await _session_with_show_card()
+    args = {"kind": "html", "title": "x", "text": "<b>hi</b>"}
+    out = await session._run_tool(
+        ToolCall(id="c2", name="show_card", arguments=args), session.nodes["main"]
+    )
+    result = json.loads(out)
+    assert result["ok"] is False and result["error"].startswith("Card not shown")
+    assert rec.of("card") == []
+
+
+async def test_show_card_is_offered_only_when_the_agent_lists_it() -> None:  # live-chat FR-12
+
+    assert BUILTIN_TOOLS["show_card"]["parameters"]["type"] == "object"
+    with_it, _ = await run(
+        two_step_spec([{"kind": "builtin", "name": "show_card"}]), FakeLlm(replies=["Hi."])
+    )
+    without, _ = await run(two_step_spec([]), FakeLlm(replies=["Hi."]))
+    names = lambda s: [t["function"]["name"] for t in s._tools(s.nodes["main"]) or []]  # noqa: E731
+    assert "show_card" in names(with_it)
+    assert "show_card" not in names(without)
