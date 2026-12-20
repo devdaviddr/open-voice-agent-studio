@@ -170,3 +170,16 @@ async def test_show_card_is_offered_only_when_the_agent_lists_it() -> None:  # l
     names = lambda s: [t["function"]["name"] for t in s._tools(s.nodes["main"]) or []]  # noqa: E731
     assert "show_card" in names(with_it)
     assert "show_card" not in names(without)
+
+
+async def test_a_reply_still_owed_is_given_before_the_exit_condition_is_judged() -> None:
+    """Live-chat: a second piece of the caller's line that arrives while the agent is still
+    running a step (a wait message was said, the real reply is owed) must not fire the step's
+    "understood" exit before the agent has said anything: the agent answers first."""
+    spec = AgentSpec.model_validate(blank_spec().model_dump(mode="json"))
+    session, rec = await run(spec, FakeLlm(replies=["Bring her in now."], choices=[0]))
+    session.reply_owed = True  # "One moment…" was said; the advice itself was never given
+    await session.user_message("please, is she going to be okay?")
+    assert [m["text"] for m in rec.of("assistant_message")][-1] == "Bring her in now."
+    assert not rec.of("ended")
+    assert session.current == "main"

@@ -149,6 +149,21 @@ describe('DemoStage agent card, tools and endings (demo-stage T-3)', () => {
     expect(screen.getByTestId('agent-phase').textContent).toBe('thinking')
   })
 
+  it('keeps showing the last step once the call has ended and the badge has cleared (FR-9)', () => {
+    useBuilder.setState({
+      nodes: [
+        { id: 'n1', type: 'conversation', position: { x: 0, y: 0 }, data: { label: 'Triage' } },
+      ] as never,
+      activity: IDLE,
+    })
+    seed([
+      { type: 'start', caller },
+      { type: 'feed', item: { seq: 1, kind: 'event', event: { type: 'node_enter', node_id: 'n1' } } },
+    ])
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.getByTestId('agent-step').textContent).toBe('Triage')
+  })
+
   it('shows what the agent collected, and not a rejected value (AC-7)', () => {
     seed([
       { type: 'start', caller },

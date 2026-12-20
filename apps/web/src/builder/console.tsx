@@ -514,6 +514,11 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
           caller.kind === 'scripted'
             ? scriptedLines(caller.turns)
             : personaLines({ agentId, scenarioId: caller.scenarioId, callSoFar }),
+        // The agent's reply is done when its line is stored, whatever the model's pace.
+        agentLineCount: async (signal) => {
+          const lines = await callSoFar(signal)
+          return lines.filter((l) => l.speaker === 'agent').length
+        },
         voice: { voice_id: choice.voice, speed: 1 },
         // A script ends after its last line; a persona stops at its own limit (FR-12).
         turnLimit,
