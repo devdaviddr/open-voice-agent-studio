@@ -19,6 +19,7 @@ import {
   CircleAlert,
   CloudOff,
   Loader2,
+  MessageCircle,
   MessageSquare,
   Redo2,
   Sparkles,
@@ -340,6 +341,17 @@ function TopBar({
         >
           <Sparkles className="size-3.5" /> Assistant
         </Button>
+        {liveVersion ? (
+          // live-chat FR-2: talk to the live version.
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link to="/agents/$agentId/chat" params={{ agentId }} />}
+          >
+            <MessageCircle className="size-3.5" /> Open chat
+          </Button>
+        ) : null}
         <PublishButton agentId={agentId} />
       </div>
     </header>

@@ -108,7 +108,7 @@ export interface VoiceSettings {
 }
 export interface BuiltinToolRef {
   kind: 'builtin'
-  name: 'end_session' | 'go_to_node' | 'set_variable' | 'search_knowledge' | 'recall_memory'
+  name: 'end_session' | 'go_to_node' | 'set_variable' | 'search_knowledge' | 'recall_memory' | 'show_card'
 }
 export interface WorkspaceToolRef {
   kind: 'workspace'

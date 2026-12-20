@@ -67,6 +67,8 @@ Save scenarios, typed or spoken on phone-quality audio, and get a pass rate for 
 - **Test** in a console beside the canvas: typed, spoken, or with a simulated caller that follows a
   script or improvises from a persona. Open the **demo stage** to watch that call full window, side
   by side or beside the live flow.
+- **Chat** with a published agent in a view of its own: an animated orb that listens and speaks, and a
+  panel that shows what the conversation is about as it happens.
 - **Evaluate** against saved scenarios, several repeats each, with checks on outcomes, variables,
   tools and the path taken.
 - **Publish** immutable versions, compare them, and roll back.
@@ -100,9 +102,10 @@ and an OpenAI-compatible LLM. The default is [Ollama](https://ollama.com) on the
 6. **Connect services when you need them.** Add API keys under **Settings → Secrets** (they are
    write-only), and sign in to Google, Notion or Obsidian under **Settings → Connections**.
 
-Running it anywhere but your laptop? Copy `.env.example` to `.env` and set `OVAS_SECRET_KEY` and
-`OVAS_INTERNAL_KEY` first. The [getting started guide](docs/getting-started.md) covers every step
-in more detail, with troubleshooting.
+Running it anywhere but your laptop? Copy `.env.example` to `.env` and set `OVAS_SECRET_KEY`,
+`OVAS_INTERNAL_KEY` and `OVAS_TURN_SECRET` first. The
+[getting started guide](docs/getting-started.md) covers every step in more detail, with
+troubleshooting, including voice on a Mac with Colima.
 
 ## Run the vet clinic demo
 

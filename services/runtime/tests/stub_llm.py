@@ -88,8 +88,39 @@ def chat_reply(messages: list[dict[str, Any]]) -> str:
     return f"You said: {said}" if said else "Hello, how can I help?"
 
 
-BUILTINS = {"end_session", "go_to_node", "set_variable", "search_knowledge", "recall_memory"}
+BUILTINS = {
+    "end_session",
+    "go_to_node",
+    "set_variable",
+    "search_knowledge",
+    "recall_memory",
+    "show_card",
+}
 WEEKDAYS = r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
+
+
+def chat_view_call(body: dict[str, Any]) -> dict[str, Any] | None:
+    """The chat view e2e (live-chat AC-11): "options" shows a card, "my name is X" records it."""
+    messages = body["messages"]
+    if not messages or messages[-1]["role"] != "user":
+        return None
+    offered = {t["function"]["name"] for t in body.get("tools") or []}
+    said = _last(messages, "user")
+    if "show_card" in offered and "options" in said.lower():
+        card = {"kind": "choices", "title": "Pick a day", "options": ["Monday", "Tuesday"]}
+        return _call("call_stub_card", "show_card", card)
+    name = re.search(r"\bmy name is ([A-Z][a-z]+)", said)
+    if "set_variable" in offered and name:
+        return _call("call_stub_var", "set_variable", {"name": "owner", "value": name.group(1)})
+    return None
+
+
+def _call(call_id: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": call_id,
+        "type": "function",
+        "function": {"name": name, "arguments": json.dumps(arguments)},
+    }
 
 
 def tool_call_for(body: dict[str, Any]) -> dict[str, Any] | None:
@@ -425,7 +456,7 @@ async def completions(request: Request) -> JSONResponse | StreamingResponse:
     body = await request.json()
     messages = body["messages"]
     schema = _schema(body)
-    call = tool_call_for(body) if schema is None else None
+    call = (chat_view_call(body) or tool_call_for(body)) if schema is None else None
     if call and body.get("stream"):
         return StreamingResponse(_sse_tool(call), media_type="text/event-stream")
     content = (

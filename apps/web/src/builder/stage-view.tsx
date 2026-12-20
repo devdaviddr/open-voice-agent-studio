@@ -168,7 +168,9 @@ function ToolBubble({ tool }: { tool: ToolCard }) {
 function AgentCard({ details }: { details: StageState['details'] }) {
   // The same activity the canvas's active-node badge shows, so the two always agree.
   const { nodeId, phase, tool } = useBuilder((s) => s.activity)
-  const step = useBuilder((s) => stepName(s.nodes, nodeId ?? undefined))
+  // After the call ends the badge's activity clears; the stage still knows the last step.
+  const lastNode = useCall((s) => s.stage.node)
+  const step = useBuilder((s) => stepName(s.nodes, nodeId ?? lastNode ?? undefined))
   const doing = phase === 'tool' && tool ? `calling ${tool}` : phase ? PHASE_LABEL[phase] : null
   return (
     <div className="flex w-full flex-col gap-2 text-sm">

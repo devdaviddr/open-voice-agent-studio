@@ -23,13 +23,7 @@ import { toast } from 'sonner'
 import { cn } from 'cn'
 import { agentQuery } from '@/api/agents'
 import { useSaveSessionAsScenario } from '@/api/evals'
-import {
-  livePollInterval,
-  NotRunnableError,
-  sessionQuery,
-  startSession,
-  type SessionTarget,
-} from '@/api/sessions'
+import { livePollInterval, NotRunnableError, sessionQuery, type SessionTarget } from '@/api/sessions'
 import { SttError, transcribe as speechToText } from '@/api/stt'
 import {
   createSimulatedCall,
@@ -40,7 +34,8 @@ import {
   type SimulatedCall,
   type SimulatedCallEnd,
 } from '@/api/simulated-caller'
-import { synthesize } from '@/api/tts'
+import { createReadAloud, type ReadAloud } from '@/api/read-aloud'
+import { openTextSession, type TextSession } from '@/api/text-session'
 import {
   VoiceError,
   createVoiceCall,
@@ -64,6 +59,13 @@ import type { ActivityEvent } from './activity'
 const MAX_CLIP_MS = 60_000
 
 const track = (e: ActivityEvent) => useBuilder.getState().track(e)
+
+/** Read-aloud (MVP FR-19): replies play one after another while the switch is on (live-chat T-1). */
+const consoleReader = (on: { current: boolean }) =>
+  createReadAloud({
+    enabled: () => on.current,
+    onPlaying: (playing) => track({ type: 'local:audio', playing }),
+  })
 
 type Voice = { voice_id: string; speed: number }
 type Item =
@@ -211,13 +213,15 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     cancelled: boolean
   } | null>(null)
   const language = useBuilder((s) => s.meta.settings?.language)
-  const ws = useRef<WebSocket | null>(null)
-  const audio = useRef<{ queue: Promise<void>; current: HTMLAudioElement | null }>({
-    queue: Promise.resolve(),
-    current: null,
-  })
+  const session = useRef<TextSession | null>(null)
   const readAloudRef = useRef(readAloud)
   readAloudRef.current = readAloud
+  const reader = useRef<ReadAloud | null>(null)
+  useEffect(() => {
+    const r = consoleReader(readAloudRef)
+    reader.current = r
+    return () => r.stop()
+  }, [])
   const bottom = useRef<HTMLDivElement>(null)
   // Voice mode (voice/1.0.0 FR-8, T-8): WebRTC call state, kept out of the text path.
   const [mode, setMode] = useState<'text' | 'voice'>('text')
@@ -291,35 +295,7 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   }, [status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function speak(text: string, voice: Voice) {
-    // Each step catches its own failure: a rejected or stuck promise would silence the queue.
-    audio.current.queue = audio.current.queue.then(async () => {
-      if (!readAloudRef.current) return
-      let url = ''
-      try {
-        url = URL.createObjectURL(await synthesize(text, voice))
-        const el = new Audio(url)
-        audio.current.current = el
-        const ended = new Promise<void>((done) => {
-          el.onended = () => done()
-          el.onpause = () => done()
-          el.onerror = () => done()
-        })
-        track({ type: 'local:audio', playing: true })
-        // A blocked autoplay rejects play() and never fires `ended`: skip instead of waiting.
-        if (
-          await el.play().then(
-            () => true,
-            () => false,
-          )
-        )
-          await ended
-      } catch {
-        // TTS unreachable: the reply is still shown as text.
-      } finally {
-        track({ type: 'local:audio', playing: false })
-        if (url) URL.revokeObjectURL(url)
-      }
-    })
+    reader.current?.speak(text, voice)
   }
 
   function onEvent(e: Record<string, unknown>) {
@@ -406,20 +382,25 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
     setStatus('connecting')
     try {
       const t: SessionTarget = target === 'draft' || target === 'live' ? target : Number(target)
-      const s = await startSession({ agent_id: agentId, target: t, end_user_id: endUser.trim() || null })
-      setSessionId(s.session_id)
-      const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-      const socket = new WebSocket(`${proto}://${location.host}${s.stream_url}`)
-      ws.current = socket
-      socket.onopen = () => setStatus('live')
-      socket.onmessage = (m) => onEvent(JSON.parse(m.data as string))
-      socket.onclose = (ev) => {
-        setStatus('ended')
-        stopRecording(true)
-        track({ type: 'local:reset' })
-        if (ev.code >= 4000)
-          setItems((xs) => [...xs, { kind: 'event', tone: 'error', text: ev.reason || 'Connection refused' }])
-      }
+      const opened = await openTextSession(
+        { agentId, target: t, endUserId: endUser },
+        {
+          onOpen: () => setStatus('live'),
+          onEvent,
+          onClose: (code, reason) => {
+            setStatus('ended')
+            stopRecording(true)
+            track({ type: 'local:reset' })
+            if (code >= 4000)
+              setItems((xs) => [
+                ...xs,
+                { kind: 'event', tone: 'error', text: reason || 'Connection refused' },
+              ])
+          },
+        },
+      )
+      session.current = opened
+      setSessionId(opened.sessionId)
     } catch (e) {
       setStatus('idle')
       const message =
@@ -533,6 +514,11 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
           caller.kind === 'scripted'
             ? scriptedLines(caller.turns)
             : personaLines({ agentId, scenarioId: caller.scenarioId, callSoFar }),
+        // The agent's reply is done when its line is stored, whatever the model's pace.
+        agentLineCount: async (signal) => {
+          const lines = await callSoFar(signal)
+          return lines.filter((l) => l.speaker === 'agent').length
+        },
         voice: { voice_id: choice.voice, speed: 1 },
         // A script ends after its last line; a persona stops at its own limit (FR-12).
         turnLimit,
@@ -575,12 +561,9 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   }
 
   function stop() {
-    if (ws.current && ws.current.readyState === WebSocket.OPEN)
-      ws.current.send(JSON.stringify({ type: 'end' }))
-    ws.current?.close()
-    ws.current = null
-    audio.current.current?.pause()
-    audio.current.queue = Promise.resolve()
+    session.current?.end()
+    session.current = null
+    reader.current?.stop()
     stopRecording(true)
     // Voice: end the call, close the peer, stop the mic and the level watchers.
     // A simulated caller hangs up first, cutting the line it is speaking (FR-15).
@@ -597,9 +580,8 @@ export function TestConsole({ agentId, onClose }: { agentId: string; onClose: ()
   }
 
   function sendText(t: string, voice = false) {
-    if (!t || !ws.current || ws.current.readyState !== WebSocket.OPEN) return false
-    audio.current.current?.pause()
-    ws.current.send(JSON.stringify({ type: 'user_message', text: t }))
+    reader.current?.current()?.pause()
+    if (!session.current?.send(t)) return false
     setItems((xs) => [...xs, { kind: 'user', text: t, voice }])
     track({ type: 'local:user_sent' })
     return true

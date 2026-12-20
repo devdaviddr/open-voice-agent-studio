@@ -14,6 +14,14 @@ An immutable, numbered snapshot of a **Draft**.
 One conversation with an agent, stored with its transcript and events.
 _Avoid_: Call, conversation (as a stored thing)
 
+**Chat view**:
+The page for talking to an agent's live **Version**, voice first, with an orb and a panel of **Panel cards**.
+_Avoid_: Playground, preview
+
+**Panel card**:
+One item in the **Chat view**'s panel: collected details, a tool result, a knowledge source, or a card the agent showed with `show_card`.
+_Avoid_: Widget (the dropped embeddable widget, ADR-0023)
+
 ## Models
 
 **Reference stack**:

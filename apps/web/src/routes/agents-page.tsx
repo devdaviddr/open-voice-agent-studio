@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { Bot, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Bot, Copy, MessageCircle, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import type { AgentSummary, AgentTemplate } from '@/gen/api'
@@ -114,6 +114,17 @@ export function AgentsPage() {
               <Badge variant={a.live_version ? 'secondary' : 'outline'} className="font-normal">
                 {a.live_version ? `live v${a.live_version}` : 'not published'}
               </Badge>
+              {a.live_version ? (
+                // live-chat FR-2: talk to the live version.
+                <Button
+                  variant="outline"
+                  size="sm"
+                  nativeButton={false}
+                  render={<Link to="/agents/$agentId/chat" params={{ agentId: a.id }} />}
+                >
+                  <MessageCircle className="size-3.5" /> Open chat
+                </Button>
+              ) : null}
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${a.name}`} />}

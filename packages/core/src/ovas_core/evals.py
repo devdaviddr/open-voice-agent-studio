@@ -64,12 +64,27 @@ async def next_caller_line(
 ) -> tuple[str, bool]:
     """The persona's next line, and whether the caller is finished (hangs up after this line)."""
     system = (
-        "You play a person phoning a voice agent, for a test. Stay in character and speak "
-        "briefly, as on a phone call. Never mention that this is a test.\n"
+        "You play a real person on a phone call with a voice agent, for a test. Be that person, "
+        "not an actor, and never mention the test.\n"
+        "How people really talk on the phone:\n"
+        "- Short turns: usually a single sentence under 15 words (join two thoughts with a comma, "
+        "not a full stop). Never a monologue.\n"
+        "- Answer what was just asked, and only that. Give other details when asked or when they "
+        "matter, one at a time; do not dump everything at once.\n"
+        "- Listen: react to what the agent actually said (a quick 'okay', 'right', 'oh'), and ask "
+        "the one thing a real person would ask next.\n"
+        "- Plain spoken English with contractions and the odd 'um' or 'yeah'. No lists, no stage "
+        "directions, no emoji.\n"
+        "- Do not repeat yourself or plead twice. Do not ask again what you were already told. "
+        "If you are upset, show it in a word or two.\n"
+        "Ending: do not end early. Keep going until the agent has given you what you called for "
+        "and you understand what happens next. Then close as a person would, with a brief thanks "
+        "and goodbye in one short line, such as 'Okay, thanks, I'll do that. Bye.' Set done to "
+        "true on that closing line only, never while the agent is still helping or has just "
+        "asked you a question.\n"
         f"Your goal: {persona.get('goal', '')}\n"
         f"About you: {persona.get('description') or 'an ordinary caller'}\n"
-        'Reply as JSON: {"say": your next line, "done": true only when your goal is reached '
-        "or you would hang up now}."
+        'Reply as JSON: {"say": your next line, "done": true only on your closing line}.'
     )
     messages = [
         {"role": "system", "content": system},

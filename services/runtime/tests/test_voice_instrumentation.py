@@ -152,3 +152,78 @@ async def test_t6_failed_flush_on_edge_requeues_events() -> None:
     fail = False
     await ev.emit("variable_set", {"name": "pet"})
     assert [e["type"] for e in sent[0]] == ["edge", "variable_set"]
+
+
+async def test_idle_time_does_not_count_the_agent_speaking_or_the_caller_mid_sentence() -> None:
+    """A call is idle only when nobody is talking (the stage showed a call ended at turn 3 of 8)."""
+    from ovas_runtime.api_client import ApiClient
+    from ovas_runtime.pipeline.session import VoiceEvents
+
+    ev = VoiceEvents("s1", ApiClient())
+    ev.last_user_activity = 100.0
+    assert ev.quiet_for(now=140.0) == 40.0  # nothing said for 40 s: idle
+
+    await ev.emit("speaking_started", {"ts": 1.0})
+    assert ev.quiet_for(now=500.0) == 0.0  # the agent is mid-reply, however long it takes
+
+    await ev.emit("speaking_stopped", {"ts": 2.0})
+    ev.last_user_activity = 600.0
+    assert ev.quiet_for(now=610.0) == 10.0  # the silence counts from the end of the reply
+
+    await ev.emit("user_speaking", {"state": "started", "ts": 3.0})
+    assert ev.quiet_for(now=1000.0) == 0.0  # the caller is mid-sentence, not yet transcribed
+    await ev.emit("user_speaking", {"state": "stopped", "ts": 4.0})
+    assert ev.quiet_for(now=ev.last_user_activity + 5.0) == 5.0
+
+
+async def test_hang_up_waits_for_the_goodbye_to_finish_speaking():  # live-chat: no abrupt ending
+    """The End step's line is stored before it is voiced: the call must not be cut at a fixed
+    delay (it used to hang up 2 s after "ended", mid-sentence)."""
+    import asyncio
+
+    from ovas_runtime.pipeline.session import VoiceSessionManager
+
+    class Events:
+        agent_speaking = False
+        agent_spoke = 0
+
+    class Vs:
+        events = Events()
+
+    mgr = VoiceSessionManager()
+    mgr.drain_on_end_secs, mgr.drain_tail_secs = 1.0, 0.0
+    vs = Vs()
+    stopped_at: list[float] = []
+
+    async def goodbye() -> None:  # TTS lag 0.3 s, then 1.5 s of speech
+        await asyncio.sleep(0.3)
+        Events.agent_speaking, Events.agent_spoke = True, 1
+        await asyncio.sleep(1.5)
+        Events.agent_speaking = False
+        stopped_at.append(asyncio.get_running_loop().time())
+
+    task = asyncio.create_task(goodbye())
+    await mgr._drain_goodbye(vs)  # type: ignore[arg-type]
+    hung_up = asyncio.get_running_loop().time()
+    await task
+    assert stopped_at and hung_up >= stopped_at[0] - 0.01  # not before it finished
+    Events.agent_speaking, Events.agent_spoke = False, 1
+
+
+async def test_hang_up_does_not_wait_when_there_is_no_goodbye():
+    import asyncio
+
+    from ovas_runtime.pipeline.session import VoiceSessionManager
+
+    class Events:
+        agent_speaking = False
+        agent_spoke = 0
+
+    class Vs:
+        events = Events()
+
+    mgr = VoiceSessionManager()
+    mgr.drain_on_end_secs, mgr.drain_tail_secs = 0.3, 0.0
+    t0 = asyncio.get_running_loop().time()
+    await mgr._drain_goodbye(Vs())  # type: ignore[arg-type]
+    assert asyncio.get_running_loop().time() - t0 < 1.0

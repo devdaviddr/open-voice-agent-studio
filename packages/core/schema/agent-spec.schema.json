@@ -175,7 +175,8 @@
             "go_to_node",
             "set_variable",
             "search_knowledge",
-            "recall_memory"
+            "recall_memory",
+            "show_card"
           ],
           "type": "string"
         }

@@ -113,6 +113,12 @@ export type SimulatedCallOptions = {
   greetingGraceMs?: number
   /** How long the caller waits for a reply after its line before speaking again (default 10 s). */
   replyWaitMs?: number
+  /**
+   * How many lines the agent has said in this call so far, read from the stored session. Given it,
+   * the caller waits for the agent's reply to its line to be complete before answering, instead of
+   * guessing from pauses in the audio, and has its next line ready while the agent talks.
+   */
+  agentLineCount?: (signal: AbortSignal) => Promise<number>
 }
 
 export type SimulatedCallHandlers = VoiceCallHandlers & {
@@ -155,6 +161,11 @@ const DEFAULT_GREETING_GRACE_MS = 3000 // the voice eval player's grace (evals F
 // back, so after this long with the agent quiet the caller speaks again instead of the call
 // stalling (0.9.0 review). Long enough for a slow local model's reply to start.
 const DEFAULT_REPLY_WAIT_MS = 10_000
+// With the session readable: how often to look for the agent's reply, how long to wait for one at
+// most, and the pause between the agent finishing and the caller answering (a real caller's beat).
+const REPLY_POLL_MS = 400
+const REPLY_CAP_MS = 60_000
+const HANDOFF_PAUSE_MS = 500
 
 /**
  * A voice call in which the studio plays the caller (v1-launch T-6; FR-9, FR-12–FR-15). The caller
@@ -217,27 +228,112 @@ export function createSimulatedCall(
     },
   )
 
+  // Hand-off, when the console can read the session (`agentLineCount`): the caller waits until the
+  // agent's reply is *complete* (its line is stored: the model has finished, so a slow model's pause
+  // between sentences is not taken for the end) and has been heard, then speaks after a short
+  // pause. The next line is written and voiced while the agent is still talking, so it is ready to
+  // play the moment the agent stops. Without it, the older timer rules apply.
+  let replyBase: number | null = null // the agent's line count when the caller last spoke
+  let replyDone = false
+  let agentSpokeSince = false
+  let poll: number | undefined
+  let prepared: Promise<ReadyLine> | null = null
+
+  type ReadyLine = { text: string; buffer: unknown } | { text: null }
+
+  function stopPoll() {
+    window.clearInterval(poll)
+    poll = undefined
+  }
+
+  async function countAgentLines(): Promise<number | null> {
+    if (!opts.agentLineCount) return null
+    try {
+      return await opts.agentLineCount(abort.signal)
+    } catch {
+      return null // cannot read the session: fall back to the timer rules
+    }
+  }
+
+  function watchForReply() {
+    stopPoll()
+    const since = Date.now()
+    poll = window.setInterval(() => {
+      void (async () => {
+        if (finished) return stopPoll()
+        const n = await countAgentLines()
+        if (finished || poll === undefined) return
+        const capped = Date.now() - since > REPLY_CAP_MS
+        if (!capped && (n === null || replyBase === null || n <= replyBase)) return
+        stopPoll()
+        replyDone = true
+        if (capped) agentSpokeSince = true
+        prepare()
+        handOff()
+      })()
+    }, REPLY_POLL_MS)
+  }
+
+  /** Write and voice the next line now, while the agent is still talking. */
+  function prepare() {
+    if (prepared || callerTurn || finished || turn >= turnLimit) return
+    const next = makeLine(turn + 1)
+    prepared = next
+    next.catch(() => {}) // a failure surfaces when the turn consumes it
+  }
+
+  function handOff() {
+    if (finished || callerTurn || agentSpeaking || !replyDone || !agentSpokeSince) return
+    window.clearTimeout(timer)
+    timer = window.setTimeout(() => void takeTurn(), opts.pauseMs ?? HANDOFF_PAUSE_MS)
+  }
+
   function onAgentSpeaking(speaking: boolean) {
     if (finished) return
     agentSpeaking = speaking
     handlers.onAgentSpeaking?.(speaking)
     window.clearTimeout(timer)
+    if (replyBase !== null) {
+      // Waiting on the agent's reply to the caller's line.
+      if (speaking) agentSpokeSince = true
+      else handOff()
+      return
+    }
     // Only the agent going quiet *after* the caller's line hands the turn back.
     if (!speaking && !callerTurn) timer = window.setTimeout(() => void takeTurn(), pauseMs)
+  }
+
+  /** The line for a turn, written and voiced: a `null` text means the caller has nothing to say. */
+  async function makeLine(forTurn: number): Promise<ReadyLine> {
+    const text = await opts.lines({ turn: forTurn, signal: abort.signal })
+    if (text === null) return { text: null }
+    return { text, buffer: await voice(text) }
   }
 
   async function takeTurn() {
     if (agentSpeaking || callerTurn) return
     callerTurn = true
+    stopPoll()
     try {
       if (turn >= turnLimit) return finish('turn_limit')
       turn += 1
-      const text = await opts.lines({ turn, signal: abort.signal })
+      const ready = await (prepared ?? makeLine(turn))
+      prepared = null
       if (abort.signal.aborted) return
-      if (text === null) return finish('script_done')
-      handlers.onCallerLine?.(text, turn)
-      await say(text)
+      if (ready.text === null) return finish('script_done')
+      const { text } = ready
+      replyBase = await countAgentLines() // before speaking: the reply to this line is the next one
+      replyDone = false
+      agentSpokeSince = false
+      // The agent may have started its reply while the line was being written and voiced (a slow
+      // model answers late): then the line is dropped, not spoken over it, and written afresh,
+      // with the whole reply to go on, once the agent is quiet again (FR-12).
+      if (!(await play(ready.buffer, () => handlers.onCallerLine?.(text, turn)))) {
+        turn -= 1
+        replyBase = null
+      }
     } catch (e) {
+      prepared = null
       if (abort.signal.aborted) return // Stop cut the request short.
       handlers.onError?.(`The simulated caller could not speak: ${(e as Error).message}`)
       finish('failed')
@@ -245,19 +341,27 @@ export function createSimulatedCall(
       callerTurn = false
       if (!finished && !agentSpeaking) {
         window.clearTimeout(timer)
-        timer = window.setTimeout(() => void takeTurn(), replyWaitMs)
-      }
+        if (replyBase !== null) watchForReply()
+        else timer = window.setTimeout(() => void takeTurn(), replyWaitMs)
+      } else if (!finished && replyBase !== null) watchForReply()
     }
   }
 
-  async function say(text: string) {
+  /** Voice one line into a decoded clip. */
+  async function voice(text: string): Promise<unknown> {
     const signal = abort.signal
-    if (!ctx || !mic) return
+    if (!ctx) return null
     const clip = await synth(text, opts.voice, signal)
     const data = await clip.arrayBuffer()
-    if (signal.aborted) return
-    const buffer = await ctx.decodeAudioData(data)
-    if (signal.aborted) return
+    if (signal.aborted) return null
+    return ctx.decodeAudioData(data)
+  }
+
+  /** Play a clip; false when the agent began to speak first, so nothing was said. */
+  async function play(buffer: unknown, onStart: () => void): Promise<boolean> {
+    if (!ctx || !mic || abort.signal.aborted || buffer === null) return true
+    if (agentSpeaking) return false
+    onStart()
     const source = ctx.createBufferSource()
     source.buffer = buffer
     // One clip, two outputs: into the call as its microphone, and out of the speakers (FR-13).
@@ -271,6 +375,7 @@ export function createSimulatedCall(
     })
     playing = null
     handlers.onCallerSpeaking?.(false)
+    return true
   }
 
   /** Hang up: the closed peer is the runtime's cue to end and store the session (FR-14). */
@@ -278,6 +383,7 @@ export function createSimulatedCall(
     if (finished) return
     finished = true
     window.clearTimeout(timer)
+    stopPoll()
     abort.abort()
     playing?.stop()
     playing = null

@@ -85,13 +85,14 @@ new listener protocol, and the console would show a call it didn't make.
 | --- | --- | --- | --- |
 | 0.9.0 | Pre-release support in the version tooling, vet clinic template, Slack alert, calendar booking, vet evals, simulated caller (scripted and persona), `ROADMAP.md` and `RELEASE.md` | T-1 to T-9 | Maintainer |
 | 0.9.x | Fixes found while building 1.0, if any | as needed | Maintainer |
-| 0.10.0 | The demo stage: a simulated call side by side or beside the live flow (`spec/demo-stage`, #193) | demo-stage T-1 to T-7 | Maintainer |
+| 0.10.0 | The demo stage: a simulated call side by side or beside the live flow (`spec/demo-stage`, #193) | demo-stage T-1 to T-9 | Maintainer |
+| 0.11.0 | Live chat: publish and open a chat view with an animated orb and a panel that reacts to the conversation (`spec/live-chat`, #216) | live-chat T-1 to T-8 | Maintainer |
 | 1.0.0-rc.1 | Fresh-install check in CI, polished README, stability promise; feature freeze starts | T-10 to T-12 | Maintainer, pre-release |
 | 1.0.0-rc.N | Only fixes from the fresh install and the demo rehearsal | T-13, fixes | Maintainer, pre-release |
 | 1.0.0 | Last rc's code, plus version, CHANGELOG, release notes and the demo clip | T-14 | Maintainer |
 
 - 0.9.0 is a minor: new features, nothing that worked breaks. Fixes after it are 0.9.x patches.
-- 0.10.0 is a minor too, with the same release steps. Shipping it doesn't start the release
+- 0.10.0 and 0.11.0 are minors too, with the same release steps. Shipping them doesn't start the release
   candidates: T-10 to T-12 wait until the maintainer decides to begin rc.1.
 - Pre-release form: semver `1.0.0-rc.1` in `package.json`, CHANGELOG and the tag; PEP 440
   `1.0.0rc1` in the Python packages, which is what `uv` writes to the lock file. The version check

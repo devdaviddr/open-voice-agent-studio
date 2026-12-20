@@ -4,6 +4,59 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-20
+
+The third release on the path to 1.0 (`spec/live-chat`, capability #216): when an agent is ready,
+publish it and talk to it in a chat view with an animated orb and a panel that reacts to the
+conversation.
+
+### Added
+- Chat view at `/agents/:id/chat`, talking to the agent's live version. **Publish and open chat**
+  in the Publish dialog goes straight there; **Open chat** in the builder header and on the Agents
+  list opens it for any published agent. **New chat** starts a fresh session, and every chat is an
+  ordinary session in Sessions.
+- Typed turns, push-to-talk (the Talk button, or hold Space in an empty message box) and **Call**, a
+  real-time voice session against the live version. Replies are read aloud in the agent's voice
+  unless muted. While a call is live the message box is off until **End call**.
+- An orb with four states (ready, listening, thinking, speaking), one colour each, that grows with
+  the measured audio level of whoever is talking, with the state and the current step in words
+  under it. Under reduced motion it only changes colour.
+- A panel that reacts as you talk: the details the agent collects (one card, updated in place), the
+  workspace tools it runs (running, done or failed, with a short result) and the documents it
+  looks up. The newest card is highlighted.
+- `show_card`, a new built-in tool: an agent step can show choices (click one to send it as your
+  turn), a summary, a list or a notice. Off unless the agent lists it, validated, and text only.
+- Three columns from 1280px; narrower, the orb moves into the header and the panel goes under the
+  chat.
+
+### Changed
+- The test console's text session, read-aloud and push-to-talk are shared hooks the chat view also
+  uses. Voice sessions flush `card` events live.
+- The end-to-end suite covers the chat view on the stub model, which now calls `show_card` and
+  `set_variable` on cue.
+
+### Fixed
+- Browser voice calls, including **Simulate a caller** and the chat view's **Call**, no longer stay
+  on "connecting" on macOS with Colima. Colima forwards only TCP into containers, so the call's UDP
+  media never arrived. The stack now starts a small TURN relay (`turn`, TCP port 3478) and the API
+  hands the browser short-lived credentials for it when a voice session starts
+  (`GET /v1/sessions/{id}/voice/ice-servers`, secret `OVAS_TURN_SECRET`). `spec/voice` 1.2.1
+  (FR-11, T-11); see the getting started guide (#192).
+- A voice call no longer ends as `idle_timeout` while someone is talking: the idle limit counts
+  silence only. The demo stage keeps the last step on the agent card after a call ends (#235).
+- The simulated caller waits until the agent's reply is complete before it answers, has its next
+  line ready while the agent talks, and never speaks over the agent. Persona callers talk in short
+  natural turns and close with a brief thanks and goodbye instead of hanging up mid-help (#235).
+- A call now hangs up only after the agent has finished saying its goodbye; it used to be cut
+  2 seconds after the End step. A reply the caller is still owed is given before a step's exit
+  condition is judged, so a small model cannot skip the agent's advice (#235).
+
+### Upgrading
+- No database migration. One new service, `turn` (TCP port 3478), starts with `make up`. Set
+  `OVAS_TURN_SECRET` (`openssl rand -hex 32`) for anything shared; without it the stack uses a
+  development secret. To let an agent show cards, add `show_card` to the agent's built-in tools in
+  its spec; the builder has no switch for it yet.
+
 ## [0.10.0] - 2026-12-20
 
 The second release on the path to 1.0 (`spec/demo-stage`, capability #193): a demo stage that

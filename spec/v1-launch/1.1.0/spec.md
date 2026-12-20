@@ -157,7 +157,7 @@ the reference stack's local model.
   who it's for, how to upgrade and known issues. Each release PR rewrites it and moves the previous
   one to `docs/releases/<version>.md`; the GitHub release's notes come from it. `CHANGELOG.md` stays
   the full technical record.
-- **FR-24** `ROADMAP.md` at the repo root, linked from the README, shows the path to 1.0 (0.9.0, 0.10.0,
+- **FR-24** `ROADMAP.md` at the repo root, linked from the README, shows the path to 1.0 (0.9.0, 0.10.0, 0.11.0,
   the release candidates, 1.0.0) and what comes after: phone numbers and SIP, Skills (#127–#133), MCP tools
   (#91), handoff to a person and using an agent from another device (#135). Each release PR marks
   what shipped.
@@ -232,6 +232,8 @@ reference stack's local model; the release path is 0.9.0, then 1.0.0 release can
 Decided by the maintainer on 2026-12-18: 0.10.0, the demo stage (`spec/demo-stage`, #193), ships
 before 1.0.0-rc.1 so the demo clip is recorded on it. The release candidates stay as planned, with
 no date: the maintainer decides when rc.1 starts, and more 0.x releases may come first.
+Decided by the maintainer on 2026-12-20: 0.11.0, live chat (`spec/live-chat`, #216: publish and
+open a chat view), also ships before 1.0.0-rc.1.
 
 ## Changelog
 
@@ -240,4 +242,4 @@ no date: the maintainer decides when rc.1 starts, and more 0.x releases may come
 
 | 1.0.0 | 2026-12-17 | major | Approved by the maintainer (David) on the 2026-12-17 call |
 
-| 1.1.0 | 2026-12-18 | minor | Insert 0.10.0 (demo stage, spec/demo-stage) before 1.0.0-rc.1 |
+| 1.1.0 | 2026-12-18 | minor | Insert 0.10.0 (demo stage, spec/demo-stage) before 1.0.0-rc.1; 2026-12-20: add 0.11.0 (live chat, spec/live-chat) |

@@ -24,6 +24,7 @@ from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
 from jsonpath_ng.parser import parse as jsonpath
 
 from ovas_core.caps import cap_for
+from ovas_core.cards import card_tool_spec, parse_card
 from ovas_core.spec import (
     AgentSpec,
     AgentStepNode,
@@ -247,6 +248,7 @@ BUILTIN_TOOLS: dict[str, dict[str, Any]] = {
             "required": ["name", "value"],
         },
     },
+    "show_card": card_tool_spec(),  # live-chat FR-12
     "recall_memory": {
         "description": "Search what you remember about this caller from earlier conversations.",
         "parameters": {
@@ -329,7 +331,11 @@ class TextSession:
         if isinstance(node, ExtractNode):
             await self._run_extract(node)
             return
-        moved = await self._take_edge(node)
+        # A reply the caller is still owed (a wait message was said, then the turn was cut short by
+        # the caller speaking on) comes before any exit is judged: the step has said nothing yet,
+        # so "the caller understood" cannot be true, whatever a small model answers.
+        owed = isinstance(node, AgentStepNode) and self.reply_owed
+        moved = None if owed else await self._take_edge(node)
         if moved:
             await self._advance(moved)
         else:
@@ -693,6 +699,14 @@ class TextSession:
             result = await self._set_from_tool(
                 call.arguments.get("name"), call.arguments.get("value")
             )
+        elif call.name == "show_card":
+            # live-chat FR-12: a valid card is shown; an invalid one goes back to the model only.
+            card, problem = parse_card(call.arguments)
+            if card is None:
+                result = {"ok": False, "error": problem}
+            else:
+                await self.emit("card", {"card": card.model_dump(), "node_id": self.current})
+                result = {"ok": True, "shown": True}
         elif call.name == "recall_memory" and self.recall_memory:
             result = await self.recall_memory(str(call.arguments.get("query", "")), 5)
             await self.emit("memory", {"recalled": [{"fact": f} for f in result]})

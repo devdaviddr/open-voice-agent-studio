@@ -16,6 +16,7 @@ from ovas_core.caps import with_reasoning
 from ovas_core.engine import LlmError
 from ovas_core.evals import next_caller_line
 
+PERSONA_TEMPERATURE = 0.7
 TIMEOUT_S = 60.0  # one short line; a cold local model can still take a while
 
 # Tests swap this for an httpx.MockTransport that answers like an OpenAI-compatible server.
@@ -29,8 +30,9 @@ class WorkspaceLlm:
     answer 400, some answer 5xx), the same fallback the runtime's adapter uses.
     """
 
-    def __init__(self, llm: ResolvedLlm) -> None:
+    def __init__(self, llm: ResolvedLlm, temperature: float = 0) -> None:
         self.llm = llm
+        self.temperature = temperature
 
     async def json(
         self,
@@ -54,7 +56,7 @@ class WorkspaceLlm:
                 body: dict[str, Any] = {
                     "model": model or self.llm.model,
                     "messages": msgs,
-                    "temperature": 0,
+                    "temperature": self.temperature,
                     "response_format": response_format,
                 }
                 if max_tokens:
@@ -97,4 +99,8 @@ async def persona_line(
     llm: ResolvedLlm, persona: dict[str, Any], lines: list[tuple[str, str]]
 ) -> tuple[str, bool]:
     """The persona's next line given the call so far, and whether it hangs up after it."""
-    return await next_caller_line(WorkspaceLlm(llm), llm.model, persona, lines)
+    # A person does not say the same thing the same way twice: the persona runs warm (the judge and
+    # the engine's structured calls stay at 0).
+    return await next_caller_line(
+        WorkspaceLlm(llm, temperature=PERSONA_TEMPERATURE), llm.model, persona, lines
+    )

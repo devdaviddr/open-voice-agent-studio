@@ -1080,6 +1080,26 @@ export interface paths {
     patch: operations['voice_ice_v1_sessions__session_id__voice_ice_patch']
     trace?: never
   }
+  '/v1/sessions/{session_id}/voice/ice-servers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Voice Ice Servers
+     * @description ICE servers for this call (voice FR-11): a TCP TURN relay, or none when not configured.
+     */
+    get: operations['voice_ice_servers_v1_sessions__session_id__voice_ice_servers_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/sessions/{session_id}/voice/offer': {
     parameters: {
       query?: never
@@ -1640,7 +1660,7 @@ export interface components {
        * Name
        * @enum {string}
        */
-      name: 'end_session' | 'go_to_node' | 'set_variable' | 'search_knowledge' | 'recall_memory'
+      name: 'end_session' | 'go_to_node' | 'set_variable' | 'search_knowledge' | 'recall_memory' | 'show_card'
     }
     /** BuiltinToolRef */
     'BuiltinToolRef-Output': {
@@ -1653,7 +1673,7 @@ export interface components {
        * Name
        * @enum {string}
        */
-      name: 'end_session' | 'go_to_node' | 'set_variable' | 'search_knowledge' | 'recall_memory'
+      name: 'end_session' | 'go_to_node' | 'set_variable' | 'search_knowledge' | 'recall_memory' | 'show_card'
     }
     /**
      * CallLine
@@ -2339,6 +2359,20 @@ export interface components {
       source_id: string
       /** Text */
       text: string
+    }
+    /** IceServer */
+    IceServer: {
+      /** Credential */
+      credential: string
+      /** Urls */
+      urls: string[]
+      /** Username */
+      username: string
+    }
+    /** IceServers */
+    IceServers: {
+      /** Ice Servers */
+      ice_servers: components['schemas']['IceServer'][]
     }
     /** Issue */
     Issue: {
@@ -4173,6 +4207,8 @@ export type HandoffDataOutput = components['schemas']['HandoffData-Output']
 export type HandoffNodeInput = components['schemas']['HandoffNode-Input']
 export type HandoffNodeOutput = components['schemas']['HandoffNode-Output']
 export type Hit = components['schemas']['Hit']
+export type IceServer = components['schemas']['IceServer']
+export type IceServers = components['schemas']['IceServers']
 export type Issue = components['schemas']['Issue']
 export type JudgedCheck = components['schemas']['JudgedCheck']
 export type KnowledgeQuery = components['schemas']['KnowledgeQuery']
@@ -6800,6 +6836,39 @@ export interface operations {
         }
         content: {
           'application/json': unknown
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  voice_ice_servers_v1_sessions__session_id__voice_ice_servers_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        session_id: string
+      }
+      cookie?: {
+        ovas_session?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['IceServers']
         }
       }
       /** @description Validation Error */
