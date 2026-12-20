@@ -232,8 +232,8 @@ reference stack's local model; the release path is 0.9.0, then 1.0.0 release can
 Decided by the maintainer on 2026-12-18: 0.10.0, the demo stage (`spec/demo-stage`, #193), ships
 before 1.0.0-rc.1 so the demo clip is recorded on it. The release candidates stay as planned, with
 no date: the maintainer decides when rc.1 starts, and more 0.x releases may come first.
-Proposed on 2026-12-20, pending the maintainer's approval of `spec/live-chat`: 0.11.0, live chat
-(publish and open a chat view), also before 1.0.0-rc.1.
+Decided by the maintainer on 2026-12-20: 0.11.0, live chat (`spec/live-chat`, #216: publish and
+open a chat view), also ships before 1.0.0-rc.1.
 
 ## Changelog
 
@@ -242,4 +242,4 @@ Proposed on 2026-12-20, pending the maintainer's approval of `spec/live-chat`: 0
 
 | 1.0.0 | 2026-12-17 | major | Approved by the maintainer (David) on the 2026-12-17 call |
 
-| 1.1.0 | 2026-12-18 | minor | Insert 0.10.0 (demo stage, spec/demo-stage) before 1.0.0-rc.1; 2026-12-20, still draft: propose 0.11.0 (live chat, spec/live-chat) |
+| 1.1.0 | 2026-12-18 | minor | Insert 0.10.0 (demo stage, spec/demo-stage) before 1.0.0-rc.1; 2026-12-20: add 0.11.0 (live chat, spec/live-chat) |
