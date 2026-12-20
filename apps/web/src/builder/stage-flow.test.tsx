@@ -66,6 +66,51 @@ describe('DemoStage flow layout (demo-stage T-4)', () => {
     expect(screen.getByRole('group', { name: 'Agent flow' })).toBeTruthy()
   })
 
+  it('gives both speakers a ring, waveform and speaking state, and the hops their ms (demo-stage T-8, AC-14)', () => {
+    seed('flow')
+    useCall.setState({
+      stage: [
+        ...[{ type: 'callerSpeaking', on: true } as StageInput],
+        {
+          type: 'feed',
+          item: { seq: 6, kind: 'latency', text: '', ms: { stt: 120, llm: 800, tts: 300, e2e: 1300 } },
+        } as StageInput,
+      ].reduce(nextStage, useCall.getState().stage),
+    })
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.getByRole('img', { name: `${caller.name} is speaking` })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Vet is quiet' })).toBeTruthy()
+    expect(screen.getAllByTestId('waveform')).toHaveLength(2)
+    expect(screen.getByTestId('hop-ms-model').textContent).not.toBe('')
+    // The call column uses the same bubbles as side by side.
+    expect(screen.getByText('Hello, vet clinic.').closest('li')?.getAttribute('data-side')).toBe('agent')
+  })
+
+  it('keeps the active step and the path marked after the call ends (demo-stage T-8, AC-15)', () => {
+    seed('flow')
+    // The console clears its activity when a call ends; the stage's own record stays.
+    useBuilder.setState({ activity: IDLE })
+    useCall.setState({
+      stage: nextStage(useCall.getState().stage, { type: 'finished', reason: 'agent_ended' }),
+    })
+    const { container } = render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(container.ownerDocument.querySelector('[data-current]')).toBeTruthy()
+    expect(container.ownerDocument.querySelector('[data-visited]')).toBeTruthy()
+  })
+
+  it('draws the flow without sticky notes (demo-stage T-8, AC-15)', () => {
+    seed('flow')
+    useBuilder.setState({
+      nodes: [
+        node('greet', 'Greeting', 0),
+        node('triage', 'Triage', 300),
+        { id: 'n1', type: 'note', position: { x: 0, y: 200 }, data: { text: 'A sticky note' } } as never,
+      ],
+    })
+    render(<DemoStage agentName="Vet" agentVoice="af_heart" />)
+    expect(screen.queryByText('A sticky note')).toBeNull()
+  })
+
   it('highlights a line’s step while it is pointed at (AC-10)', () => {
     seed('flow')
     render(<DemoStage agentName="Vet" agentVoice="af_heart" />)

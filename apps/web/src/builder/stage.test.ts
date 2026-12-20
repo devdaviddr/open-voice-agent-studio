@@ -160,6 +160,27 @@ describe('demo stage message journey (demo-stage T-2)', () => {
     expect(s.messages[1]).toMatchObject({ text: 'About ten minutes ago.', heardAs: 'About 10 minutes ago' })
   })
 
+  it('updates one caller line when Whisper delivers a turn in pieces (demo-stage T-8, AC-16)', () => {
+    const s = fold([
+      start,
+      { type: 'callerLine', text: 'My dog ate chocolate about ten minutes ago.', turn: 1 },
+      said(2, 'My dog ate chocolate'),
+      said(3, 'My dog ate chocolate about ten'),
+      said(4, 'minutes ago.'),
+    ])
+    const lines = s.messages.filter((m) => m.side === 'caller')
+    expect(lines).toHaveLength(1)
+    expect(lines[0].text).toBe('My dog ate chocolate about ten minutes ago.')
+    expect(lines[0].heardAs).toBeUndefined()
+    // The same transcript polled again is not a new piece.
+    expect(nextStage(s, { type: 'feed', item: { seq: 3, kind: 'user', text: 'x' } })).toBe(s)
+  })
+
+  it('starts a new caller line after the agent has replied (demo-stage T-8, AC-16)', () => {
+    const s = fold([start, said(2, 'Hello'), replied(3, 'Hi there'), said(4, 'Hello again')])
+    expect(s.messages.filter((m) => m.side === 'caller').map((m) => m.text)).toEqual(['Hello', 'Hello again'])
+  })
+
   it('shows the stored text as said when no line was paired with it (AC-6)', () => {
     const s = fold([start, said(2, 'Hello there')])
     expect(s.messages[0]).toMatchObject({ text: 'Hello there' })
