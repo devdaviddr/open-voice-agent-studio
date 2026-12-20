@@ -20,6 +20,9 @@ every detail.
 - **Cards the agent chooses to show.** A new `show_card` tool lets an agent put choices, a summary,
   a list or a notice in the panel. Click a choice and it is sent as your next turn.
 - **Narrow windows.** Below 1280px the orb moves into the header and the panel sits under the chat.
+- **Fixes.** Browser voice now works on macOS with Colima. The simulated caller no longer talks
+  over the agent, keeps its lines short and says goodbye properly, and a call no longer cuts off
+  the agent's last words.
 
 ## Who it's for
 
@@ -28,15 +31,19 @@ canvas and test console in the way.
 
 ## How to upgrade
 
-Pull the release and run `make up`. There is no database migration and nothing new to set up. To
-let an agent show cards, add `show_card` to its built-in tools in the spec.
+Pull the release and run `make up`. There is no database migration. A small TURN relay (`turn`, TCP
+port 3478) now starts with the stack so browser voice works on macOS with Colima; for anything
+shared, set `OVAS_TURN_SECRET` in `.env` (`openssl rand -hex 32`). To let an agent show cards, add
+`show_card` to its built-in tools in the spec.
 
 ## Known issues
 
 - The builder has no switch for `show_card` yet; it is turned on in the agent's spec.
 - A small local model may never call `show_card`, or call it with arguments that are rejected. The
   agent still answers normally, and the card does not appear.
-- Call uses the test console's WebRTC setup: it needs the microphone permission, and there is no
-  STUN or TURN server by default.
+- Call needs the microphone permission. It goes through the stack's own TURN relay over TCP.
+- A simulated demo call still doesn't feel like a natural conversation: the agent can answer half
+  of a caller's line, and the first reply waits on several model calls. That's the next release,
+  0.12.0 (#236).
 
 Notes for earlier releases are in [docs/releases](docs/releases).
