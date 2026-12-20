@@ -1,46 +1,41 @@
-# Release 0.9.0
+# Release 0.10.0
 
-**Released 2026-12-17.** 0.9.0 is the first step on the path to 1.0. It brings a vet clinic agent
-that sorts after-hours calls, books routine visits and alerts the on-call vet, and a simulated
-caller, so you can watch two AI voices hold a whole call in the studio. The [roadmap](ROADMAP.md)
-shows what comes next, and the [changelog](CHANGELOG.md) has every detail.
+**Released 2026-12-20.** 0.10.0 adds a demo stage: open a simulated call full window and watch it
+as two agents talking, either face to face or beside your agent's flow as each step fires. It is
+made for showing an agent to someone, and for seeing what it does on a call without reading logs.
+The [roadmap](ROADMAP.md) shows what comes next, and the [changelog](CHANGELOG.md) has every
+detail.
 
 ## What's new
 
-- **Vet clinic triage template.** Create an agent from it and you get the whole call flow:
-  emergencies, bookings and questions, plus an example clinic document in Knowledge that answers
-  questions about hours, prices and common poisons.
-- **Urgent calls alert the vet in Slack.** When a pet is in danger, the agent posts the details to
-  your on-call channel while telling the caller to come in. Without Slack set up, the caller still
-  gets the right advice.
-- **Routine calls book in Cal.com.** The agent looks up free times on the caller's day, offers
-  them and books the one they pick. Without a Cal.com key it reads a booking request back instead.
-- **Simulate a caller.** In the test console, pick a scenario and a voice, and the studio plays the
-  caller, either from a script or improvising from a persona, taking turns with your agent. Both
-  voices play aloud.
-- **Ready-made checks.** The vet agent comes with six scenarios, three of them spoken on
-  phone-quality audio, so you can run evals as soon as you create it.
-- **Initial values on the canvas.** The Start step's initial values, such as the Cal.com event
-  type, can now be edited in the inspector.
+- **Demo stage.** Start a simulated call in the test console, then press **Demo stage**. The call
+  fills the window. Esc closes it, F goes full screen, and Stop ends the call.
+- **Side by side.** The caller on one side, your agent on the other, and the conversation between
+  them. Each line travels from one to the other through every hop of the call (the caller's voice,
+  speech-to-text, the model, text-to-speech), with how long each one took.
+- **What the agent is doing.** The agent's card shows which step it is on and whether it is
+  listening, thinking or speaking, the details it has collected so far, and any tool it calls with
+  the result.
+- **Beside the flow.** Press 2 to see the call rolling next to your agent's flow. The view glides
+  to each step as it becomes active, lights the path taken and the way out it is likely to take
+  next, and a ticker under the flow lists every step, branch and detail in order.
+- **Live within half a second.** With the stage open, what the agent does reaches the screen
+  within about 500 ms, including branches and tool calls in the middle of a turn.
 
 ## Who it's for
 
-Anyone who wants to see a complete voice agent at work before building their own, and builders
-who want to test an agent by listening to a full call without speaking it themselves.
+Anyone showing a voice agent to a client or a team, and builders who want to watch a whole call
+play out against their flow.
 
 ## How to upgrade
 
-Pull the release and run `make up`. There is no database migration. To try the alert and the
-booking, add two secrets in Settings, `SLACK_WEBHOOK_PATH` (the part of your Slack incoming
-webhook address after `/services/`) and `CALCOM_API_KEY`, then put your Cal.com event type's
-number in the vet agent's Start step.
+Pull the release and run `make up`. There is no database migration and nothing new to set up.
 
 ## Known issues
 
-- Cal.com sends free times in UTC, and the agent says them in the clinic's time zone itself.
-  Check on your model that it reads them out right before relying on it.
-- A booking in Cal.com needs the caller's email, which the agent asks for.
-- The simulated caller waits about a second after the agent stops before it speaks, so calls have
-  slightly longer pauses than a real one.
+- The speakers' waveforms are an animation while each side speaks, not the real audio level.
+- When a step has a loop or two ways out to the same column, edge labels in the flow can sit close
+  together.
+- The simulated caller still waits about a second after the agent stops before it speaks.
 
 Notes for earlier releases are in [docs/releases](docs/releases).

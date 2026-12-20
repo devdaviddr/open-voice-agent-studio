@@ -65,7 +65,8 @@ Save scenarios, typed or spoken on phone-quality audio, and get a pass rate for 
   Airtable), sign in to Google, Notion and Obsidian, or describe any web API. Risky actions wait
   for the caller's yes.
 - **Test** in a console beside the canvas: typed, spoken, or with a simulated caller that follows a
-  script or improvises from a persona.
+  script or improvises from a persona. Open the **demo stage** to watch that call full window, side
+  by side or beside the live flow.
 - **Evaluate** against saved scenarios, several repeats each, with checks on outcomes, variables,
   tools and the path taken.
 - **Publish** immutable versions, compare them, and roll back.
@@ -121,7 +122,7 @@ Cal.com, and answers from an example clinic document.
    Without them the agent still gives the right advice and reads booking requests back.
 3. **Simulate a call.** Press **Test**, switch the console to **Voice**, pick a scenario and a
    caller voice, and press **Simulate a caller**. Two voices hold the whole call while the canvas
-   follows.
+   follows. Press **Demo stage** to watch it full window.
 4. **Check it.** Open **Scenarios** and press **Run all on the draft** for a pass rate.
 
 The [guide](docs/getting-started.md#10-run-the-vet-clinic-demo) has the details.

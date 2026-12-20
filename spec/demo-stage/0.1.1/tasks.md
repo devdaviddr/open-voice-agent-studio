@@ -2,8 +2,8 @@
 feature: demo-stage
 title: Demo stage: watch a simulated call as two agents talking
 version: 0.1.1
-status: approved
-updated: 2026-12-19
+status: implemented
+updated: 2026-12-20
 ---
 # Demo stage: watch a simulated call as two agents talking — Task Backlog
 

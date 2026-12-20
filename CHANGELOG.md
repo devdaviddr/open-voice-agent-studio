@@ -4,6 +4,42 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-20
+
+The second release on the path to 1.0 (`spec/demo-stage`, capability #193): a demo stage that
+shows a simulated call full window, as two agents talking.
+
+### Added
+- Demo stage: during a simulated call, **Demo stage** in the console's call bar opens the call full
+  window. Esc closes it, F goes full screen, and Stop on the stage ends the call like the console's
+  Stop. When the call ends the stage says how.
+- Side-by-side layout (key 1): the caller on the left (voice, script or persona goal, turn), the
+  agent on the right (voice, current step and phase), the conversation between them. Each line
+  travels through its hops (caller voice, call audio, Whisper, model, Kokoro, agent voice) with
+  the ms each one took, and a caller line shows what Whisper heard when it differs.
+- The agent card shows the step and its phase (listening, thinking, speaking, looking up), the
+  details collected so far, and workspace tool calls as cards with what was sent and the result.
+- Flow layout (key 2): the call rolling on the left, with both speakers' avatar, waveform and
+  speaking state, and the agent's flow on the right, read-only. The view glides to each new active
+  step with the path lit and the next way out highlighted, and stays on the last step after the
+  call ends. Each line is tagged with the step that said or heard it, and a ticker under the flow
+  lists each step entered, branch taken and detail collected.
+- An open stage polls the session every 500 ms (the console keeps 2 s).
+- The end-to-end suite runs a simulated voice call: the stub server fakes Kokoro and Whisper.
+
+### Changed
+- Voice sessions store branch, collected-detail and tool events as they happen, not only at the
+  end of a turn, so the console and the stage see them within one poll.
+- Under `prefers-reduced-motion` nothing on the stage travels or pulses.
+
+### Fixed
+- A caller turn that Whisper stores in several pieces shows as one line on the stage.
+- The vet clinic voice eval test no longer fails now and then when one caller line reaches the
+  test's fake speech-to-text in two pieces.
+
+### Upgrading
+- No database migration and no new settings.
+
 ## [0.9.0] - 2026-12-17
 
 The first release on the path to 1.0 (`spec/v1-launch`, capability #172): a vet clinic triage
