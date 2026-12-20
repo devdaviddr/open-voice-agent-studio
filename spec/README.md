@@ -25,6 +25,7 @@ The highest version is current; older ones are frozen history.
 | `reference-stack/` | Warmup, setup check and published benchmark for Strata + Whisper + Kokoro (product FR-41; #136, #138): approved 1.0.2 (FR-3 clarified), tickets #152–#154 |
 | `v1-launch/` | Path to v1.0: vet clinic demo and simulated caller (0.9.0), fresh install and README (1.0.0-rc.N), then 1.0.0: approved 1.0.0, capability #172, tickets #173–#186; 0.9.0 shipped T-1 to T-9; 1.1.0 (draft) inserts 0.10.0 before rc.1 |
 | `demo-stage/` | Watch a simulated call full window, side by side or beside the live flow (0.10.0): implemented 0.1.1 (shipped in 0.10.0), capability #193, tickets #194–#199, #208, #211 |
+| `live-chat/` | Publish and open a chat view with an animated orb and a panel that reacts to the conversation (0.11.0): draft 0.1.0 |
 
 ## Workflow
 
