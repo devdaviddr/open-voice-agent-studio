@@ -4,6 +4,41 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-20
+
+The third release on the path to 1.0 (`spec/live-chat`, capability #216): when an agent is ready,
+publish it and talk to it in a chat view with an animated orb and a panel that reacts to the
+conversation.
+
+### Added
+- Chat view at `/agents/:id/chat`, talking to the agent's live version. **Publish and open chat**
+  in the Publish dialog goes straight there; **Open chat** in the builder header and on the Agents
+  list opens it for any published agent. **New chat** starts a fresh session, and every chat is an
+  ordinary session in Sessions.
+- Typed turns, push-to-talk (the Talk button, or hold Space in an empty message box) and **Call**, a
+  real-time voice session against the live version. Replies are read aloud in the agent's voice
+  unless muted. While a call is live the message box is off until **End call**.
+- An orb with four states (ready, listening, thinking, speaking), one colour each, that grows with
+  the measured audio level of whoever is talking, with the state and the current step in words
+  under it. Under reduced motion it only changes colour.
+- A panel that reacts as you talk: the details the agent collects (one card, updated in place), the
+  workspace tools it runs (running, done or failed, with a short result) and the documents it
+  looks up. The newest card is highlighted.
+- `show_card`, a new built-in tool: an agent step can show choices (click one to send it as your
+  turn), a summary, a list or a notice. Off unless the agent lists it, validated, and text only.
+- Three columns from 1280px; narrower, the orb moves into the header and the panel goes under the
+  chat.
+
+### Changed
+- The test console's text session, read-aloud and push-to-talk are shared hooks the chat view also
+  uses. Voice sessions flush `card` events live.
+- The end-to-end suite covers the chat view on the stub model, which now calls `show_card` and
+  `set_variable` on cue.
+
+### Upgrading
+- No database migration and no new settings. To let an agent show cards, add `show_card` to the
+  agent's built-in tools in its spec; the builder has no switch for it yet.
+
 ## [0.10.0] - 2026-12-20
 
 The second release on the path to 1.0 (`spec/demo-stage`, capability #193): a demo stage that

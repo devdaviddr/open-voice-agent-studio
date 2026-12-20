@@ -2,7 +2,7 @@
 feature: live-chat
 title: Live chat: talk to a published agent with an animated orb and a reacting panel
 version: 1.0.0
-status: approved
+status: implemented
 updated: 2026-12-20
 ---
 # Live chat: talk to a published agent with an animated orb and a reacting panel — Task Backlog
@@ -27,7 +27,7 @@ green.
 
 ## Definition of done (this version)
 
-- [ ] Every functional requirement (FR-N) has at least one ticket.
-- [ ] Every acceptance criterion (AC-N) has a verifying test.
-- [ ] All tickets closed and tests passing.
-- [ ] `spec.md` and `plan.md` still match what was built (else bump and reconcile).
+- [x] Every functional requirement (FR-N) has at least one ticket.
+- [x] Every acceptance criterion (AC-N) has a verifying test.
+- [x] All tickets closed and tests passing.
+- [x] `spec.md` and `plan.md` still match what was built (else bump and reconcile).
