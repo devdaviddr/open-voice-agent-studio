@@ -405,3 +405,10 @@ describe('chat reducer', () => {
     expect(s.nextId).toBe(5)
   })
 })
+
+describe('notes', () => {
+  it('adds a note line of the view’s own, e.g. where a call starts (live-chat FR-6)', () => {
+    const s = nextChat(initialChat(), { type: 'note', text: 'Call started' })
+    expect(s.lines).toEqual([{ id: 1, who: 'note', text: 'Call started', streaming: false }])
+  })
+})

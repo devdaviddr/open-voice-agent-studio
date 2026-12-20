@@ -1,13 +1,14 @@
 import { memo, useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowLeft, RotateCcw, Send, Volume2, VolumeX } from 'lucide-react'
+import { ArrowLeft, Loader2, Mic, Phone, PhoneOff, RotateCcw, Send, Volume2, VolumeX } from 'lucide-react'
 import { cn } from 'cn'
 import { agentQuery } from '@/api/agents'
 import { createReadAloud, type ReadAloud, type Voice } from '@/api/read-aloud'
 import { NotRunnableError } from '@/api/sessions'
 import { openTextSession, type TextSession } from '@/api/text-session'
 import { versionQuery } from '@/api/versions'
+import { usePushToTalk } from '@/builder/use-push-to-talk'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,6 +16,7 @@ import { watchLevel } from './audio-level'
 import { initialChat, nextChat, ORB_LABEL, stepLabels, type ChatLine } from './chat'
 import { Orb } from './orb'
 import { Panel } from './panel'
+import { useChatCall } from './use-chat-call'
 
 /** The chat view (live-chat FR-1–FR-5, FR-7, FR-10): talk to an agent's live version. */
 export function ChatPage({ agentId }: { agentId: string }) {
@@ -99,7 +101,29 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
     }
   }, [agentId, round])
 
-  /** Send a turn: typed, or a choice clicked in the panel (live-chat FR-14). */
+  // Push-to-talk (FR-4): the clip is transcribed and sent as a turn in the same session; the orb
+  // listens, and grows with the microphone's level, while it records.
+  const micLevel = useRef<(() => void) | null>(null)
+  const mic = usePushToTalk({
+    language: v?.spec.settings.language,
+    onText: (t) => void say(t),
+    onError: (m) => {
+      setError(m)
+      dispatch({ type: 'audio', playing: false }) // back to ready
+    },
+    onListening: (on, stream) => {
+      dispatch({ type: 'mic', on })
+      micLevel.current?.()
+      micLevel.current =
+        on && stream ? watchLevel(stream, (value) => dispatch({ type: 'level', value })) : null
+    },
+  })
+  useEffect(() => () => micLevel.current?.(), [])
+
+  // Call (FR-6): a real-time voice session against live; typing waits until it ends.
+  const call = useChatCall({ agentId, dispatch, onError: setError })
+
+  /** Send a turn: typed, spoken, or a choice clicked in the panel (live-chat FR-4, FR-14). */
   function say(t: string) {
     reader.current?.current()?.pause()
     if (!session.current?.send(t)) return false
@@ -113,6 +137,8 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
   }
 
   function newChat() {
+    call.end()
+    mic.stop(true)
     dispatch({ type: 'reset' })
     setError(null)
     setOpen(false)
@@ -155,6 +181,24 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
             {state.speakReplies ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
             {state.speakReplies ? 'Replies spoken' : 'Replies muted'}
           </Button>
+          {call.active ? (
+            <Button variant="destructive" size="sm" onClick={call.end}>
+              <PhoneOff className="size-4" /> End call
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={state.ended}
+              onClick={() => {
+                setError(null)
+                reader.current?.stop()
+                void call.start()
+              }}
+            >
+              <Phone className="size-4" /> Call
+            </Button>
+          )}
           <Button variant="ghost" size="sm" onClick={newChat}>
             <RotateCcw className="size-4" /> New chat
           </Button>
@@ -166,20 +210,60 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
           </p>
         )}
         <form onSubmit={send} className="flex items-center gap-2 border-t p-3">
+          <Button
+            type="button"
+            size="icon"
+            variant={mic.state === 'recording' ? 'destructive' : 'outline'}
+            aria-label={mic.state === 'recording' ? 'Stop and send' : 'Talk'}
+            aria-pressed={mic.state === 'recording'}
+            title="Talk (or hold Space in an empty message box)"
+            disabled={!open || state.ended || call.active || mic.state === 'transcribing'}
+            onClick={() => {
+              if (mic.state === 'recording') return mic.stop()
+              setError(null)
+              reader.current?.stop()
+              void mic.start()
+            }}
+          >
+            {mic.state === 'transcribing' ? (
+              <Loader2 className="size-4 motion-safe:animate-spin" />
+            ) : (
+              <Mic className="size-4" />
+            )}
+          </Button>
           <Input
             aria-label="Message"
             placeholder={
-              state.ended
-                ? 'The chat has ended. Start a new chat.'
-                : open
-                  ? 'Type to the agent'
-                  : 'Connecting…'
+              call.active
+                ? 'On a call. End call to type again.'
+                : state.ended
+                  ? 'The chat has ended. Start a new chat.'
+                  : open
+                    ? 'Type, or hold Space to talk'
+                    : 'Connecting…'
             }
             value={text}
-            disabled={state.ended}
+            disabled={state.ended || call.active}
             onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              // Hold Space in an empty box to talk (FR-4).
+              if (e.key !== ' ' || text || !open || mic.state === 'transcribing') return
+              e.preventDefault()
+              if (!e.repeat && mic.state === 'idle') {
+                reader.current?.stop()
+                void mic.start()
+              }
+            }}
+            onKeyUp={(e) => {
+              if (e.key === ' ' && mic.state === 'recording') mic.stop()
+            }}
           />
-          <Button type="submit" size="icon" aria-label="Send" disabled={!open || !text.trim() || state.ended}>
+          <Button
+            type="submit"
+            size="icon"
+            aria-label="Send"
+            disabled={!open || !text.trim() || state.ended || call.active}
+          >
             <Send className="size-4" />
           </Button>
         </form>
@@ -200,18 +284,24 @@ const Lines = memo(function Lines({ lines, ended }: { lines: ChatLine[]; ended: 
   }, [lines.length, last?.text])
   return (
     <ol aria-label="Conversation" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-6">
-      {lines.map((l) => (
-        <li
-          key={l.id}
-          data-who={l.who}
-          className={cn(
-            'max-w-[80%] rounded-2xl px-4 py-2',
-            l.who === 'you' ? 'bg-secondary self-end' : 'bg-primary text-primary-foreground self-start',
-          )}
-        >
-          {l.text}
-        </li>
-      ))}
+      {lines.map((l) =>
+        l.who === 'note' ? (
+          <li key={l.id} className="text-muted-foreground self-center text-xs">
+            {l.text}
+          </li>
+        ) : (
+          <li
+            key={l.id}
+            data-who={l.who}
+            className={cn(
+              'max-w-[80%] rounded-2xl px-4 py-2',
+              l.who === 'you' ? 'bg-secondary self-end' : 'bg-primary text-primary-foreground self-start',
+            )}
+          >
+            {l.text}
+          </li>
+        ),
+      )}
       {ended && (
         <li role="status" className="text-muted-foreground self-center pt-2 text-sm">
           The agent ended the chat.

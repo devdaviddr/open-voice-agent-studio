@@ -17,7 +17,7 @@ export function usePushToTalk({
   onText: (text: string) => void
   onError: (message: string) => void
   /** The microphone opened (true) or closed (false), e.g. for the chat view's orb (live-chat T-1). */
-  onListening?: (on: boolean) => void
+  onListening?: (on: boolean, stream?: MediaStream) => void
 }) {
   const [state, setState] = useState<'idle' | 'recording' | 'transcribing'>('idle')
   const rec = useRef<{ mr: MediaRecorder; stream: MediaStream; timer: number; cancelled: boolean } | null>(
@@ -52,7 +52,7 @@ export function usePushToTalk({
     }
     mr.start()
     setState('recording')
-    onListening?.(true)
+    onListening?.(true, stream)
   }
 
   function stop(cancel = false) {
