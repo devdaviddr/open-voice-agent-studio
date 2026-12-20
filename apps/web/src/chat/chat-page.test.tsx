@@ -122,4 +122,19 @@ describe('chat view', () => {
     expect(links).toHaveLength(1)
     expect(links[0]).toHaveAttribute('href', '/agents/a1/chat')
   })
+
+  it('shows what the agent collects and sends a clicked choice (live-chat AC-8, AC-10)', async () => {
+    renderAt('/agents/a1/chat', 3)
+    await vi.waitFor(() => expect(session.handlers).not.toBeNull())
+    act(() => session.handlers?.onOpen?.())
+    emit({ type: 'variable_set', name: 'pet_name', value: 'Rex' })
+    expect(screen.getByRole('region', { name: 'What I know so far' })).toHaveTextContent('Rex')
+    emit({
+      type: 'card',
+      card: { kind: 'choices', title: 'Pick a time', options: ['Monday 9am', 'Tuesday 2pm'] },
+    })
+    expect(screen.getByRole('region', { name: 'Pick a time' })).toHaveAttribute('aria-current', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Tuesday 2pm' }))
+    expect(session.sent).toEqual(['Tuesday 2pm'])
+  })
 })

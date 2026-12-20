@@ -11,6 +11,7 @@ import { versionQuery } from '@/api/versions'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Panel } from './panel'
 import { initialChat, nextChat, ORB_LABEL, stepLabels, type ChatState } from './chat'
 
 /** The chat view (live-chat FR-1–FR-5, FR-7, FR-10): talk to an agent's live version. */
@@ -89,13 +90,17 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
     }
   }, [agentId, round])
 
+  /** Send a turn: typed, or a choice clicked in the panel (live-chat FR-14). */
+  function say(t: string) {
+    reader.current?.current()?.pause()
+    if (!session.current?.send(t)) return false
+    dispatch({ type: 'sent' })
+    return true
+  }
+
   function send(e: FormEvent) {
     e.preventDefault()
-    reader.current?.current()?.pause()
-    if (session.current?.send(text)) {
-      dispatch({ type: 'sent' })
-      setText('')
-    }
+    if (say(text)) setText('')
   }
 
   function newChat() {
@@ -170,12 +175,9 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
           </Button>
         </form>
       </main>
-      <aside
-        aria-label="What the agent is working on"
-        className="flex min-h-0 flex-col gap-3 overflow-y-auto border-l p-4"
-      >
-        <p className="text-muted-foreground text-sm">Things the agent finds or needs will show up here.</p>
-      </aside>
+      <div className="min-h-0 border-l p-4">
+        <Panel cards={state.cards} onChoice={say} />
+      </div>
     </div>
   )
 }
