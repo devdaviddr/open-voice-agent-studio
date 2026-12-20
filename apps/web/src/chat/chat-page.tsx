@@ -1,0 +1,222 @@
+import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { ArrowLeft, RotateCcw, Send, Volume2, VolumeX } from 'lucide-react'
+import { cn } from 'cn'
+import { agentQuery } from '@/api/agents'
+import { createReadAloud, type ReadAloud, type Voice } from '@/api/read-aloud'
+import { NotRunnableError } from '@/api/sessions'
+import { openTextSession, type TextSession } from '@/api/text-session'
+import { versionQuery } from '@/api/versions'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { initialChat, nextChat, ORB_LABEL, stepLabels, type ChatState } from './chat'
+
+/** The chat view (live-chat FR-1–FR-5, FR-7, FR-10): talk to an agent's live version. */
+export function ChatPage({ agentId }: { agentId: string }) {
+  const { data: agent } = useQuery(agentQuery(agentId))
+  const live = agent?.live_version ?? null
+  if (!agent) return null
+  if (!live)
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-3 p-6 text-center">
+        <h1 className="text-lg font-semibold">{agent.name} isn’t published yet</h1>
+        <p className="text-muted-foreground max-w-sm text-sm">
+          The chat view talks to the live version. Publish the agent from the builder first.
+        </p>
+        <Button nativeButton={false} render={<Link to="/agents/$agentId" params={{ agentId }} />}>
+          Back to the builder
+        </Button>
+      </div>
+    )
+  return <LiveChat agentId={agentId} name={agent.name} version={live} />
+}
+
+function LiveChat({ agentId, name, version }: { agentId: string; name: string; version: number }) {
+  const { data: v } = useQuery(versionQuery(agentId, version))
+  const labels = useMemo(() => stepLabels(v?.spec), [v])
+  const [state, dispatch] = useReducer(nextChat, undefined, () => initialChat(true))
+  const [text, setText] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [open, setOpen] = useState(false) // the session's stream is connected
+  const [round, setRound] = useState(0) // bumped by New chat
+  const session = useRef<TextSession | null>(null)
+  const reader = useRef<ReadAloud | null>(null)
+  const speakRef = useRef(state.speakReplies)
+  useEffect(() => {
+    speakRef.current = state.speakReplies
+    if (!state.speakReplies) reader.current?.stop()
+  }, [state.speakReplies])
+
+  // One text session against live per round; replies are read aloud in the agent's voice (FR-3–FR-5).
+  useEffect(() => {
+    const r = createReadAloud({
+      enabled: () => speakRef.current,
+      onPlaying: (playing) => dispatch({ type: 'audio', playing }),
+    })
+    reader.current = r
+    let closed = false
+    let opened: TextSession | null = null
+    openTextSession(
+      { agentId, target: 'live' },
+      {
+        onOpen: () => setOpen(true),
+        onEvent: (event) => {
+          dispatch({ type: 'event', event })
+          if (event.type === 'assistant_message' && typeof event.text === 'string')
+            r.speak(event.text, (event.voice as Voice | undefined) ?? { voice_id: 'af_heart', speed: 1 })
+        },
+        onClose: (code, reason) => {
+          setOpen(false)
+          if (code >= 4000) setError(reason || 'The session was refused.')
+        },
+      },
+    )
+      .then((s) => {
+        if (closed) return s.end()
+        opened = s
+        session.current = s
+      })
+      .catch((e: unknown) =>
+        setError(e instanceof NotRunnableError ? `${e.message} (${e.issues.length} problems)` : String(e)),
+      )
+    return () => {
+      closed = true
+      opened?.end()
+      session.current = null
+      r.stop()
+    }
+  }, [agentId, round])
+
+  function send(e: FormEvent) {
+    e.preventDefault()
+    reader.current?.current()?.pause()
+    if (session.current?.send(text)) {
+      dispatch({ type: 'sent' })
+      setText('')
+    }
+  }
+
+  function newChat() {
+    dispatch({ type: 'reset' })
+    setError(null)
+    setOpen(false)
+    setRound((n) => n + 1)
+  }
+
+  return (
+    <div className="bg-background grid h-screen grid-cols-[320px_minmax(0,1fr)_380px]">
+      <aside className="flex flex-col border-r">
+        <div className="flex items-center gap-2 p-3">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            nativeButton={false}
+            render={<Link to="/agents/$agentId" params={{ agentId }} aria-label="Back to the builder" />}
+          >
+            <ArrowLeft className="size-4" />
+          </Button>
+          <Badge variant="outline" className="font-normal">
+            live v{version}
+          </Badge>
+        </div>
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+          <OrbPlaceholder state={state} />
+          <h1 className="text-2xl font-semibold">{name}</h1>
+          <p className="text-muted-foreground text-sm" aria-live="polite">
+            {ORB_LABEL[state.orb]}
+            {state.stepId && labels[state.stepId] ? ` · ${labels[state.stepId]}` : ''}
+          </p>
+        </div>
+      </aside>
+      <main className="flex min-h-0 flex-col">
+        <header className="flex items-center justify-end gap-1 border-b px-4 py-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={state.speakReplies}
+            onClick={() => dispatch({ type: 'speak', on: !state.speakReplies })}
+          >
+            {state.speakReplies ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+            {state.speakReplies ? 'Replies spoken' : 'Replies muted'}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={newChat}>
+            <RotateCcw className="size-4" /> New chat
+          </Button>
+        </header>
+        <Lines state={state} />
+        {error && (
+          <p role="alert" className="text-destructive px-6 pb-2 text-sm">
+            {error}
+          </p>
+        )}
+        <form onSubmit={send} className="flex items-center gap-2 border-t p-3">
+          <Input
+            aria-label="Message"
+            placeholder={
+              state.ended
+                ? 'The chat has ended. Start a new chat.'
+                : open
+                  ? 'Type to the agent'
+                  : 'Connecting…'
+            }
+            value={text}
+            disabled={state.ended}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <Button type="submit" size="icon" aria-label="Send" disabled={!open || !text.trim() || state.ended}>
+            <Send className="size-4" />
+          </Button>
+        </form>
+      </main>
+      <aside
+        aria-label="What the agent is working on"
+        className="flex min-h-0 flex-col gap-3 overflow-y-auto border-l p-4"
+      >
+        <p className="text-muted-foreground text-sm">Things the agent finds or needs will show up here.</p>
+      </aside>
+    </div>
+  )
+}
+
+function Lines({ state }: { state: ChatState }) {
+  const end = useRef<HTMLDivElement>(null)
+  const last = state.lines.at(-1)
+  useEffect(() => {
+    void end.current?.scrollIntoView?.({ block: 'end' })
+  }, [state.lines.length, last?.text])
+  return (
+    <ol aria-label="Conversation" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-6">
+      {state.lines.map((l) => (
+        <li
+          key={l.id}
+          data-who={l.who}
+          className={cn(
+            'max-w-[80%] rounded-2xl px-4 py-2',
+            l.who === 'you' ? 'bg-secondary self-end' : 'bg-primary text-primary-foreground self-start',
+          )}
+        >
+          {l.text}
+        </li>
+      ))}
+      {state.ended && (
+        <li role="status" className="text-muted-foreground self-center pt-2 text-sm">
+          The agent ended the chat.
+        </li>
+      )}
+      <div ref={end} />
+    </ol>
+  )
+}
+
+/** A still orb until T-3 animates it. */
+function OrbPlaceholder({ state }: { state: ChatState }) {
+  return (
+    <div
+      role="img"
+      aria-label={`${ORB_LABEL[state.orb]}`}
+      className="size-36 rounded-full bg-gradient-to-br from-violet-400 to-indigo-600 shadow-xl"
+    />
+  )
+}
