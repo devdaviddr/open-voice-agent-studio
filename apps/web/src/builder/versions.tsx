@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider } from '@xyflow/react'
 import { Eye, FlaskConical, GitCompare, History, RotateCcw, Rocket } from 'lucide-react'
@@ -60,15 +61,18 @@ export function PublishButton({ agentId }: { agentId: string }) {
   const issues = useBuilder((s) => s.issues.length)
   const saveState = useBuilder((s) => s.saveState)
   const publish = usePublish(agentId)
+  const navigate = useNavigate()
   const blocked = issues > 0 || saveState === 'conflict'
 
-  async function submit(e: FormEvent) {
+  /** Publish; with `openChat`, go on to the chat view for the new live version (live-chat FR-1). */
+  async function submit(e: FormEvent, openChat = false) {
     e.preventDefault()
     try {
       const v = await publish.mutateAsync(message.trim())
       toast.success(`Published v${v.number}. It is now live.`)
       setOpen(false)
       setMessage('')
+      if (openChat) void navigate({ to: '/agents/$agentId/chat', params: { agentId } })
     } catch (err) {
       toast.error(
         err instanceof PublishRejectedError
@@ -113,6 +117,14 @@ export function PublishButton({ agentId }: { agentId: string }) {
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
                 Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={publish.isPending || !message.trim() || saveState !== 'saved'}
+                onClick={(e) => void submit(e, true)}
+              >
+                Publish and open chat
               </Button>
               <Button type="submit" disabled={publish.isPending || !message.trim() || saveState !== 'saved'}>
                 {saveState !== 'saved' ? 'Saving draft…' : 'Publish and go live'}

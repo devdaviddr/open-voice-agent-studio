@@ -16,6 +16,7 @@ import { connectionErrorMessage, connectionNotice } from '@/lib/connections'
 import { AppShell } from '@/components/layout/app-shell'
 import { AuthPage } from './routes/auth-page'
 import { BuilderPage } from './builder/builder-page'
+import { ChatPage } from './chat/chat-page'
 import { AgentsPage } from './routes/agents-page'
 import { KnowledgePage } from './routes/knowledge-page'
 import { ToolEditorPage } from './routes/tool-editor'
@@ -180,6 +181,16 @@ const settingsRoute = createRoute({
   },
 })
 
+/** The chat view (live-chat FR-3): full screen, beside the builder, talking to the live version. */
+const chatRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/agents/$agentId/chat',
+  loader: ({ context, params }) => context.queryClient.ensureQueryData(agentQuery(params.agentId)),
+  component: function Chat() {
+    return <ChatPage agentId={chatRoute.useParams().agentId} />
+  },
+})
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   signUpRoute,
@@ -197,6 +208,7 @@ const routeTree = rootRoute.addChildren([
       settingsRoute,
     ]),
     builderRoute,
+    chatRoute,
   ]),
 ])
 

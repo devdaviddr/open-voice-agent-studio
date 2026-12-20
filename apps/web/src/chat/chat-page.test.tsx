@@ -1,0 +1,125 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
+import { ThemeProvider } from '@/components/layout/theme'
+import { makeRouter } from '@/router'
+import type { SessionEvent, TextSessionHandlers } from '@/api/text-session'
+
+// The chat view's session: capture the handlers and what was sent, no socket.
+const session = vi.hoisted(() => ({
+  handlers: null as TextSessionHandlers | null,
+  opts: null as unknown,
+  sent: [] as string[],
+}))
+vi.mock('@/api/text-session', () => ({
+  openTextSession: vi.fn(async (opts: unknown, handlers: TextSessionHandlers) => {
+    session.opts = opts
+    session.handlers = handlers
+    return {
+      sessionId: 's1',
+      send: (t: string) => (t.trim() ? (session.sent.push(t.trim()), true) : false),
+      end: () => {},
+    }
+  }),
+}))
+
+const me = {
+  id: '1',
+  email: 'ana@example.com',
+  display_name: 'Ana',
+  role: 'owner',
+  workspace_id: 'w',
+  workspace_name: 'W',
+}
+const agent = (live: number | null) => ({
+  id: 'a1',
+  name: 'Riverside Vets',
+  live_version: live,
+  node_count: 3,
+  draft_revision: 4,
+  updated_at: '2026-12-20T00:00:00Z',
+  created_at: '2026-12-20T00:00:00Z',
+})
+const version = {
+  number: 3,
+  message: 'v3',
+  created_at: '2026-12-20T00:00:00Z',
+  spec: { graph: { nodes: [{ id: 'greet', type: 'agent_step', data: { label: 'Greeting' } }], edges: [] } },
+}
+
+function renderAt(path: string, live: number | null) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (req: Request) => {
+      const p = new URL(req.url).pathname
+      if (p.endsWith('/v1/agents/a1/versions/3')) return Response.json(version)
+      if (p.endsWith('/v1/agents/a1')) return Response.json(agent(live))
+      if (p.endsWith('/v1/agents'))
+        return Response.json([agent(live), { ...agent(null), id: 'a2', name: 'Draft only' }])
+      if (p.endsWith('/v1/tts')) return new Response('no tts', { status: 503 })
+      return Response.json(me)
+    }),
+  )
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = makeRouter(queryClient)
+  router.update({ ...router.options, history: createMemoryHistory({ initialEntries: [path] }) })
+  render(
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </ThemeProvider>,
+  )
+}
+
+const emit = (event: SessionEvent) => act(() => session.handlers?.onEvent(event))
+
+afterEach(() => {
+  session.handlers = null
+  session.sent = []
+  vi.unstubAllGlobals()
+})
+
+describe('chat view', () => {
+  it('explains and links back when the agent has no live version (live-chat AC-2)', async () => {
+    renderAt('/agents/a1/chat', null)
+    expect(await screen.findByText(/isn’t published yet/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Back to the builder' })).toHaveAttribute('href', '/agents/a1')
+  })
+
+  it('talks to the live version: a typed turn is sent and both lines show (live-chat AC-3)', async () => {
+    renderAt('/agents/a1/chat', 3)
+    expect(await screen.findByText('live v3')).toBeInTheDocument()
+    await vi.waitFor(() => expect(session.handlers).not.toBeNull())
+    expect(session.opts).toEqual({ agentId: 'a1', target: 'live' })
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled() // not connected yet
+    act(() => session.handlers?.onOpen?.())
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Hi there' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(session.sent).toEqual(['Hi there'])
+    expect(screen.getByRole('img', { name: 'Thinking' })).toBeInTheDocument()
+
+    emit({ type: 'node_enter', node_id: 'greet' })
+    emit({ type: 'user_message', text: 'Hi there' })
+    emit({ type: 'assistant_message', text: 'Hello! How can I help?', node_id: 'greet' })
+    const lines = screen.getByRole('list', { name: 'Conversation' })
+    expect(lines).toHaveTextContent('Hi there')
+    expect(lines).toHaveTextContent('Hello! How can I help?')
+    expect(screen.getByText(/Greeting/)).toBeInTheDocument() // the current step under the orb (FR-10)
+  })
+
+  it('mutes replies with the switch (live-chat AC-4)', async () => {
+    renderAt('/agents/a1/chat', 3)
+    fireEvent.click(await screen.findByRole('button', { name: /Replies spoken/ }))
+    expect(screen.getByRole('button', { name: /Replies muted/ })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('offers Open chat only for agents with a live version (live-chat AC-2)', async () => {
+    renderAt('/agents', 3)
+    const links = await screen.findAllByRole('button', { name: 'Open chat' })
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', '/agents/a1/chat')
+  })
+})
