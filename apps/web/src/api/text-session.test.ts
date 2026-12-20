@@ -12,7 +12,7 @@ class FakeSocket {
   onmessage: ((m: { data: string }) => void) | null = null
   onclose: ((ev: { code: number; reason: string }) => void) | null = null
 
-  constructor(readyState = WebSocket.OPEN) {
+  constructor(readyState: number = WebSocket.OPEN) {
     this.readyState = readyState
   }
   send(data: string): void {

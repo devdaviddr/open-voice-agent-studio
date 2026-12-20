@@ -3,7 +3,7 @@ import { createReadAloud, type Voice } from './read-aloud'
 
 type FakeAudio = {
   url: string
-  play: ReturnType<typeof vi.fn>
+  play: () => Promise<void>
   pause: ReturnType<typeof vi.fn>
   onended?: () => void
   onpause?: () => void
@@ -24,7 +24,7 @@ function makeFakes(overrides: Fakes = {}) {
   return {
     played,
     revoked,
-    synthesize: overrides.synthesize ?? vi.fn(async (text: string) => new Blob([text])),
+    synthesize: vi.fn(overrides.synthesize ?? (async (text: string) => new Blob([text]))),
     createAudio: vi.fn((url: string) => {
       const el: FakeAudio = {
         url,
