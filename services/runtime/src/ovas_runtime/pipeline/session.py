@@ -145,6 +145,7 @@ class VoiceEvents:
         # Someone is talking right now: the agent mid-reply or the caller mid-sentence. The idle
         # limit measures silence, so it does not run while either side speaks.
         self._agent_speaking = False
+        self._agent_spoke = 0  # how many times the agent has started speaking
         self._user_speaking = False
         # Sees every event as it happens, before it is batched for the API: the eval player
         # (evals FR-10) waits on the agent's speaking state without polling stored events.
@@ -204,6 +205,14 @@ class VoiceEvents:
             except Exception:
                 log.exception("could not re-apply turn strategies for node %s", node_id)
 
+    @property
+    def agent_speaking(self) -> bool:
+        return self._agent_speaking
+
+    @property
+    def agent_spoke(self) -> int:
+        return self._agent_spoke
+
     def quiet_for(self, now: float | None = None) -> float:
         """Seconds of silence: 0 while the agent or the caller is speaking (idle limit)."""
         if self._agent_speaking or self._user_speaking:
@@ -223,6 +232,7 @@ class VoiceEvents:
             return
         if kind == "speaking_started":
             self._agent_speaking = True
+            self._agent_spoke += 1
         elif kind == "speaking_stopped":
             self._agent_speaking = False
             self.last_user_activity = time.monotonic()
@@ -281,9 +291,13 @@ class VoiceSession:
 class VoiceSessionManager:
     """Tracks live voice sessions by ``pc_id`` (offer/PATCH/disconnect lifecycle)."""
 
-    # Grace for the goodbye line's audio to drain after the engine says "ended"
-    # before the peer connection is torn down.
-    drain_on_end_secs = 2.0
+    # After the engine says "ended" the goodbye line is still to be voiced and played: hang up only
+    # once the agent has finished speaking it. `drain_on_end_secs` is how long to wait for it to
+    # start (TTS lag), `drain_max_secs` the most to wait for it to finish, `drain_tail_secs` the
+    # beat that lets the last of the audio reach the caller.
+    drain_on_end_secs = 3.0
+    drain_max_secs = 20.0
+    drain_tail_secs = 0.6
 
     def __init__(self) -> None:
         self._sessions: dict[str, VoiceSession] = {}
@@ -562,8 +576,24 @@ class VoiceSessionManager:
             return
         await vs.events.flush()
         await self._end_api_session(vs)
-        await asyncio.sleep(self.drain_on_end_secs)
+        await self._drain_goodbye(vs)
         await self._close(pc_id, reason)
+
+    async def _drain_goodbye(self, vs: VoiceSession) -> None:
+        """Wait for the agent to say its last line to the end, so the call is not cut off."""
+        spoke_before = vs.events.agent_spoke
+        waited = 0.0
+        step = 0.1
+        while waited < self.drain_max_secs:
+            await asyncio.sleep(step)
+            waited += step
+            if vs.events.agent_speaking:
+                continue
+            if vs.events.agent_spoke > spoke_before:
+                break  # it spoke and has finished
+            if waited >= self.drain_on_end_secs:
+                break  # nothing to say after all
+        await asyncio.sleep(self.drain_tail_secs)
 
     async def _close(self, pc_id: str, reason: str = "hung_up") -> None:
         vs = self._sessions.pop(pc_id, None)
