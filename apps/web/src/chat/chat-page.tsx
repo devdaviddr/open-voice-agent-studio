@@ -46,6 +46,7 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false) // the session's stream is connected
   const [round, setRound] = useState(0) // bumped by New chat
+  const wide = useWide()
   const session = useRef<TextSession | null>(null)
   const reader = useRef<ReadAloud | null>(null)
   const speakRef = useRef(state.speakReplies)
@@ -146,8 +147,8 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
   }
 
   return (
-    <div className="bg-background grid h-screen grid-cols-[320px_minmax(0,1fr)_380px]">
-      <aside className="flex flex-col overflow-hidden border-r">
+    <div className="bg-background flex h-screen flex-col overflow-y-auto xl:grid xl:grid-cols-[320px_minmax(0,1fr)_380px] xl:overflow-hidden">
+      <aside className="flex shrink-0 flex-row items-center overflow-hidden border-b xl:flex-col xl:items-stretch xl:border-r xl:border-b-0">
         <div className="flex items-center gap-2 p-3">
           <Button
             variant="ghost"
@@ -161,16 +162,16 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
             live v{version}
           </Badge>
         </div>
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
-          <Orb state={state.orb} level={state.level} />
-          <h1 className="text-2xl font-semibold">{name}</h1>
+        <div className="flex flex-1 items-center gap-3 p-3 xl:flex-col xl:justify-center xl:gap-4 xl:p-6 xl:text-center">
+          <Orb state={state.orb} level={state.level} size={wide ? 220 : 64} />
+          <h1 className="text-lg font-semibold xl:text-2xl">{name}</h1>
           <p className="text-muted-foreground text-sm" aria-live="polite">
             {ORB_LABEL[state.orb]}
             {state.stepId && labels[state.stepId] ? ` · ${labels[state.stepId]}` : ''}
           </p>
         </div>
       </aside>
-      <main className="flex min-h-0 flex-col">
+      <main className="flex h-[70vh] shrink-0 flex-col xl:h-auto xl:min-h-0 xl:shrink">
         <header className="flex items-center justify-end gap-1 border-b px-4 py-2">
           <Button
             variant="ghost"
@@ -268,7 +269,7 @@ function LiveChat({ agentId, name, version }: { agentId: string; name: string; v
           </Button>
         </form>
       </main>
-      <div className="min-h-0 border-l p-4">
+      <div className="shrink-0 border-t p-4 xl:min-h-0 xl:border-t-0 xl:border-l">
         <Panel cards={state.cards} onChoice={say} />
       </div>
     </div>
@@ -311,3 +312,17 @@ const Lines = memo(function Lines({ lines, ended }: { lines: ChatLine[]; ended: 
     </ol>
   )
 })
+
+/** Three columns from 1280px (live-chat FR-16); narrower, the orb shrinks into the header. */
+function useWide(): boolean {
+  const query = '(min-width: 1280px)'
+  const [wide, setWide] = useState(() => (window.matchMedia ? window.matchMedia(query).matches : true))
+  useEffect(() => {
+    if (!window.matchMedia) return
+    const m = window.matchMedia(query)
+    const on = () => setWide(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return wide
+}
