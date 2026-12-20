@@ -4,15 +4,6 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
-
-### Fixed
-- Browser voice calls, including **Simulate a caller**, no longer stay on "connecting" on macOS
-  with Colima. Colima forwards only TCP into containers, so the call's UDP media never arrived.
-  The stack now starts a small TURN relay (`turn`, TCP port 3478) and the API hands the browser
-  short-lived credentials for it when a voice session starts (`GET /v1/sessions/{id}/voice/ice-servers`,
-  secret `OVAS_TURN_SECRET`). `spec/voice` 1.2.0 (FR-11, T-11); see the getting started guide.
-
 ## [0.11.0] - 2026-12-20
 
 The third release on the path to 1.0 (`spec/live-chat`, capability #216): when an agent is ready,
@@ -44,9 +35,27 @@ conversation.
 - The end-to-end suite covers the chat view on the stub model, which now calls `show_card` and
   `set_variable` on cue.
 
+### Fixed
+- Browser voice calls, including **Simulate a caller** and the chat view's **Call**, no longer stay
+  on "connecting" on macOS with Colima. Colima forwards only TCP into containers, so the call's UDP
+  media never arrived. The stack now starts a small TURN relay (`turn`, TCP port 3478) and the API
+  hands the browser short-lived credentials for it when a voice session starts
+  (`GET /v1/sessions/{id}/voice/ice-servers`, secret `OVAS_TURN_SECRET`). `spec/voice` 1.2.1
+  (FR-11, T-11); see the getting started guide (#192).
+- A voice call no longer ends as `idle_timeout` while someone is talking: the idle limit counts
+  silence only. The demo stage keeps the last step on the agent card after a call ends (#235).
+- The simulated caller waits until the agent's reply is complete before it answers, has its next
+  line ready while the agent talks, and never speaks over the agent. Persona callers talk in short
+  natural turns and close with a brief thanks and goodbye instead of hanging up mid-help (#235).
+- A call now hangs up only after the agent has finished saying its goodbye; it used to be cut
+  2 seconds after the End step. A reply the caller is still owed is given before a step's exit
+  condition is judged, so a small model cannot skip the agent's advice (#235).
+
 ### Upgrading
-- No database migration and no new settings. To let an agent show cards, add `show_card` to the
-  agent's built-in tools in its spec; the builder has no switch for it yet.
+- No database migration. One new service, `turn` (TCP port 3478), starts with `make up`. Set
+  `OVAS_TURN_SECRET` (`openssl rand -hex 32`) for anything shared; without it the stack uses a
+  development secret. To let an agent show cards, add `show_card` to the agent's built-in tools in
+  its spec; the builder has no switch for it yet.
 
 ## [0.10.0] - 2026-12-20
 
