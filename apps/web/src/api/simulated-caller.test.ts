@@ -141,7 +141,14 @@ function stubApi() {
   return tts
 }
 
-function setup(opts: { turns?: string[]; lines?: LineSource; turnLimit?: number } = {}) {
+function setup(
+  opts: {
+    turns?: string[]
+    lines?: LineSource
+    turnLimit?: number
+    agentLineCount?: (signal: AbortSignal) => Promise<number>
+  } = {},
+) {
   const tts = stubApi()
   const peer = new FakePeer()
   const ctx = new FakeAudioContext()
@@ -155,6 +162,7 @@ function setup(opts: { turns?: string[]; lines?: LineSource; turnLimit?: number 
       lines: opts.lines ?? scriptedLines(opts.turns ?? ['My dog ate chocolate.', 'About ten minutes ago.']),
       voice: { voice_id: 'am_adam', speed: 1 },
       turnLimit: opts.turnLimit,
+      agentLineCount: opts.agentLineCount,
     },
     {
       onCallerLine: (text, turn) => lines.push({ text, turn }),
@@ -277,6 +285,70 @@ describe('createSimulatedCall (v1-launch T-6)', () => {
     await vi.advanceTimersByTimeAsync(1500)
     expect(c.ctx.said()).toEqual(['My dog ate chocolate.', 'About ten minutes ago.'])
     expect(c.lines.map((l) => l.turn)).toEqual([1, 2]) // written again as turn 2, not turn 3
+  })
+
+  describe('with the session readable (live-chat run: a slow model must not be talked over)', () => {
+    it('keeps quiet through a long gap mid-reply until the reply is complete, then answers after a short beat', async () => {
+      let agentLines = 1 // the greeting
+      const c = setup({ agentLineCount: async () => agentLines })
+      await c.sim.start()
+      c.peer.connect()
+      await c.agentReply()
+      await vi.advanceTimersByTimeAsync(1500)
+      c.ctx.playing()?.finish() // line 1 said
+      expect(c.ctx.said()).toEqual(['My dog ate chocolate.'])
+
+      // The model is slow: the agent says a first sentence, then nothing for 6 s (more than the old
+      // 1.2 s pause and the old 10 s patience combined would have forgiven).
+      await vi.advanceTimersByTimeAsync(3000)
+      c.agent(true)
+      await vi.advanceTimersByTimeAsync(600)
+      c.agent(false)
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(c.ctx.said()).toEqual(['My dog ate chocolate.']) // no butting in
+
+      // The reply completes (its line is stored) and is spoken; the caller answers a beat after.
+      agentLines = 2
+      c.agent(true)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(c.ctx.said()).toHaveLength(1)
+      c.agent(false)
+      await vi.advanceTimersByTimeAsync(300)
+      expect(c.ctx.said()).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(300)
+      expect(c.ctx.said()).toEqual(['My dog ate chocolate.', 'About ten minutes ago.'])
+    })
+
+    it('has its next line written while the agent is still talking, so it answers at once (near real time)', async () => {
+      let agentLines = 1
+      const asked: number[] = []
+      const source = scriptedLines(['My dog ate chocolate.', 'About ten minutes ago.'])
+      const c = setup({
+        agentLineCount: async () => agentLines,
+        lines: async (ctx) => {
+          asked.push(ctx.turn)
+          return source(ctx)
+        },
+      })
+      await c.sim.start()
+      c.peer.connect()
+      await c.agentReply()
+      await vi.advanceTimersByTimeAsync(1500)
+      c.ctx.playing()?.finish()
+      expect(asked).toEqual([1])
+
+      c.agent(true) // the agent starts its reply, and the reply's line is stored while it talks
+      await vi.advanceTimersByTimeAsync(500)
+      agentLines = 2
+      await vi.advanceTimersByTimeAsync(1000) // the next poll sees the stored reply
+      expect(asked).toEqual([1, 2]) // line 2 is already written, voiced and waiting
+      expect(c.ctx.said()).toHaveLength(1) // but not spoken over the agent
+
+      c.agent(false)
+      await vi.advanceTimersByTimeAsync(600) // one short beat later: no fetching, no voicing to wait for
+      expect(c.ctx.said()).toEqual(['My dog ate chocolate.', 'About ten minutes ago.'])
+      expect(asked).toEqual([1, 2])
+    })
   })
 
   it('takes its next turn after a long silence when the agent answered while its line still played (0.9.0 review)', async () => {
