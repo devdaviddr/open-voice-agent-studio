@@ -7,9 +7,9 @@ import sys
 
 RULES = [
     (
-        r"\bgit\s+push\b.*(\s--force\b|\s-f\b|\s--force-with-lease\b).*\b(main|master)\b"
-        r"|\bgit\s+push\b.*\b(main|master)\b.*(\s--force\b|\s-f\b|\s--force-with-lease\b)",
-        "Force-pushing main is blocked. Push a branch and open a pull request.",
+        r"\bgit\s+push\b.*(\s--force\b|\s-f\b|\s--force-with-lease\b).*\b(main|master|develop)\b"
+        r"|\bgit\s+push\b.*\b(main|master|develop)\b.*(\s--force\b|\s-f\b|\s--force-with-lease\b)",
+        "Force-pushing main or develop is blocked. Push a branch and open a pull request.",
     ),
     (
         r"\bgit\s+(commit|push)\b.*--no-verify",

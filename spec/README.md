@@ -14,7 +14,7 @@ The highest version is current; older ones are frozen history.
 | `product/` | The v1 product contract: FR-1–FR-41, what v1.0.0 needs vs v1.x, milestones (3.0.1 drops the widget; 3.1.1 re-plans v1 around the reference stack and evals; 3.2.1 moves skills to v1.x and re-syncs the backlog with `spec/v1-launch`) |
 | `mvp/` | The first usable release (0.3.0): implemented |
 | `m0-foundation/` | Repo foundations (layout, checks, Claude setup) |
-| `agent-skills/` | Matt Pocock's process skills vendored in `.agents/skills/` with this repo's tracker conventions: implemented |
+| `agent-skills/` | Matt Pocock's process skills vendored in `.agents/skills/` with this repo's tracker conventions; 1.1.0 (Claude Code setup) in draft |
 | `voice/` | Real-time voice sessions over WebRTC (M2; #90): implemented, 1.2.1 (1.1.1: per-tier latency targets, 5 concurrent sessions; 1.2.1: TCP TURN relay for macOS with Colima, 0.11.0) |
 | `tools/` | Webhook tools, secrets, gallery, Tool call node (first slice of M3): implemented, 0.4.0 |
 | `builder-assistant/` | Build and edit agents by chatting (FR-36): implemented, 0.5.0 |

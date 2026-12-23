@@ -51,6 +51,12 @@ Two orthogonal axes. Both are needed on a ticket.
 A skill filing a ticket picks the deepest label on the first axis that fits (`feature` usually), and
 exactly one role from the second.
 
+## Project board
+
+[Project 16](https://github.com/users/devdaviddr/projects/16) tracks open work. Add each new ticket
+to it (`gh project item-add 16 --owner devdaviddr --url <issue-url>`). Set **Status** to
+`In progress` when you claim a ticket, `In review` when its PR opens and `Done` when it closes.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature

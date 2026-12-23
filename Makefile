@@ -53,7 +53,10 @@ gen: ## Regenerate JSON Schema and TS types from ovas-core
 gen-check: ## Fail if generated files are stale
 	scripts/gen.sh check
 
-check: version-check lint typecheck gen-check test ## Everything CI runs
+agent-check: ## Vendored skills are linked for Claude Code
+	python3 scripts/check_agent_setup.py
+
+check: version-check agent-check lint typecheck gen-check test ## Everything CI runs
 
 E2E := docker compose -p ovas-e2e -f docker-compose.yml -f docker-compose.e2e.yml
 E2E_WEB_PORT ?= 5173

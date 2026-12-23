@@ -10,6 +10,10 @@
       "Bash(python3 scripts/spec_tool.py:*)",
       "Bash(docker compose ps:*)",
       "Bash(docker compose logs:*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./**/.env)"
     ]
   },
   "hooks": {
