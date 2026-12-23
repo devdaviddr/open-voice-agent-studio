@@ -24,6 +24,9 @@ The 27 promoted skills: 20 under `engineering/`, 7 under `productivity/`. Upstre
 | `engineering/` | ask-matt, code-review, codebase-design, diagnosing-bugs, domain-modeling, grill-with-docs, implement, implement-spec, improve-codebase-architecture, pr, prototype, research, retro, setup-matt-pocock-skills, tdd, to-spec, to-tickets, triage, wayfinder, wizard |
 | `productivity/` | grill-me, grilling, handoff, teach, to-questionnaire, wait-what, writing-for-agents |
 
+Claude Code does not read `.agents/skills/`, so `.claude/skills/` holds one symlink per skill. Add the
+link when you vendor a new one; `make agent-check` fails without it.
+
 ## Do not edit the skill bodies
 
 They are byte-identical to upstream so an update stays a plain diff. Every repo-specific answer

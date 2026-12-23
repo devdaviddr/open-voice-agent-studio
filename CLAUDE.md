@@ -54,7 +54,10 @@ New Python dependency: `uv add --package <ovas-api|ovas-core|…> <dep>`. New JS
 ## Agent skills
 
 Process skills are vendored in `.agents/skills/` and apply to every agent, not only Claude. Read
-`docs/agents/README.md` before using one; that is also where the upstream pin lives.
+`docs/agents/README.md` before using one; that is also where the upstream pin lives. Claude Code
+reads them through the links in `.claude/skills/`.
+
+Project subagents are in `.claude/agents/`: `invariants-reviewer` and `check-runner`.
 
 ### Issue tracker
 
